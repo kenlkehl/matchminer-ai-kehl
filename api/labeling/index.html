@@ -2291,7 +2291,9 @@ settings, and a run whose teacher identity differs is refused: use a new directo
 <p>Requests go through the adaptive teacher pool (<code>matchminer_ai.llm.teacher_pool</code>). Prompts are rendered on the
 client with the teacher's chat template (<code>--teacher-tokenizer</code>) and sent to <code>/v1/completions</code> on a live server
 registry, with per-server concurrency that follows vLLM's <code>/metrics</code>. Each server must advertise <code>--teacher-model</code>
-with a root in the teacher's model family (<code>EQUIVALENT_TEACHER_ROOTS</code> lists approved quantizations of one model).
+with a root in the teacher's model family, or one approved equivalent quantization of it (<code>EQUIVALENT_TEACHER_ROOTS</code>),
+which then answers under its own model ID; one registry may mix them. Each label records its endpoint and served
+model.
 The prompts carry patient text to the configured servers: use synthetic or authorized data and endpoints only.</p>
 <p>The full list of flags:</p>
 <div class="highlight"><pre><span></span><code>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"import argparse; from matchminer_ai.labeling import add_label_cli_args; add_label_cli_args(argparse.ArgumentParser()).print_help()"</span>
@@ -2358,16 +2360,7 @@ prompt.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/labeling/runner.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">405</span>
-<span class="normal">406</span>
-<span class="normal">407</span>
-<span class="normal">408</span>
-<span class="normal">409</span>
-<span class="normal">410</span>
-<span class="normal">411</span>
-<span class="normal">412</span>
-<span class="normal">413</span>
-<span class="normal">414</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">414</span>
 <span class="normal">415</span>
 <span class="normal">416</span>
 <span class="normal">417</span>
@@ -2385,7 +2378,16 @@ prompt.</p>
 <span class="normal">429</span>
 <span class="normal">430</span>
 <span class="normal">431</span>
-<span class="normal">432</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">add_label_cli_args</span><span class="p">(</span><span class="n">parser</span><span class="p">):</span>
+<span class="normal">432</span>
+<span class="normal">433</span>
+<span class="normal">434</span>
+<span class="normal">435</span>
+<span class="normal">436</span>
+<span class="normal">437</span>
+<span class="normal">438</span>
+<span class="normal">439</span>
+<span class="normal">440</span>
+<span class="normal">441</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">add_label_cli_args</span><span class="p">(</span><span class="n">parser</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""The labeler's command-line flags, with the teacher pool's (as training's label stage passes them)."""</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">matchminer_ai.llm.teacher_pool</span><span class="w"> </span><span class="kn">import</span> <span class="n">add_remote_cli_args</span>
     <span class="n">add_remote_cli_args</span><span class="p">(</span><span class="n">parser</span><span class="p">)</span>
@@ -2437,11 +2439,11 @@ prompt.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/labeling/runner.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">435</span>
-<span class="normal">436</span>
-<span class="normal">437</span>
-<span class="normal">438</span>
-<span class="normal">439</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">run_label</span><span class="p">(</span><span class="n">args</span><span class="p">):</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">444</span>
+<span class="normal">445</span>
+<span class="normal">446</span>
+<span class="normal">447</span>
+<span class="normal">448</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">run_label</span><span class="p">(</span><span class="n">args</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Label ``args.candidates`` (flags of :func:`add_label_cli_args`) to completion or a resumable failure."""</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">args</span><span class="o">.</span><span class="n">scheduler_metrics_file</span><span class="p">:</span>
         <span class="n">args</span><span class="o">.</span><span class="n">scheduler_metrics_file</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">output</span><span class="p">)</span> <span class="o">/</span> <span class="s1">'concurrency_status.json'</span><span class="p">)</span>
@@ -2471,9 +2473,7 @@ pairs without cohort boilerplate criteria have nothing to judge and are skipped.
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/labeling/runner.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">61</span>
-<span class="normal">62</span>
-<span class="normal">63</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">63</span>
 <span class="normal">64</span>
 <span class="normal">65</span>
 <span class="normal">66</span>
@@ -2492,7 +2492,9 @@ pairs without cohort boilerplate criteria have nothing to judge and are skipped.
 <span class="normal">79</span>
 <span class="normal">80</span>
 <span class="normal">81</span>
-<span class="normal">82</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">questions</span><span class="p">(</span><span class="n">pairs</span><span class="p">,</span> <span class="n">patients</span><span class="p">,</span> <span class="n">cohorts</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">task</span><span class="o">=</span><span class="s1">'match'</span><span class="p">,</span> <span class="n">sources</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="normal">82</span>
+<span class="normal">83</span>
+<span class="normal">84</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">questions</span><span class="p">(</span><span class="n">pairs</span><span class="p">,</span> <span class="n">patients</span><span class="p">,</span> <span class="n">cohorts</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">task</span><span class="o">=</span><span class="s1">'match'</span><span class="p">,</span> <span class="n">sources</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""One item per pair: key texts for ``match``; boilerplate texts for ``boilerplate``, whose</span>
 <span class="sd">    pairs without cohort boilerplate criteria have nothing to judge and are skipped."""</span>
     <span class="n">patients</span> <span class="o">=</span> <span class="n">patients</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">patients</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="p">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'id'</span><span class="p">]:</span> <span class="n">r</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">patients</span><span class="p">}</span>
