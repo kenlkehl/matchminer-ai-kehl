@@ -87,7 +87,7 @@ to these endpoints instead of loading a model in-process. Model names and reques
 | `max_retries` | `6` | Attempts per request on the direct transport (below), and for structured requests such as guideline extraction |
 | `batch_size` | `1000` | Prompts per server batch on the direct transport |
 | `retry_backoff_base` | `1.0` | Base, in seconds, of the direct transport's exponential backoff |
-| `recovery_timeout` | unset (86,400) | Seconds the endpoint pool keeps retrying a request after transient failures |
+| `recovery_timeout` | unset (86,400) | Seconds the endpoint pool keeps retrying a request after its first transient failure |
 | `pool_max_workers` | unset (1,536) | Client threads of the endpoint pool |
 | `trace_dir` | unset | Directory for complete response archives ([LLM runtime](llm-runtime.md#reasoning-trace-archives)) |
 | `google_project_id` | unset | Google Cloud quota project for `google_agent_platform` |
@@ -100,11 +100,13 @@ files. The endpoint must return the final answer in `message.content`. A vLLM se
 parser does this; endpoints that put reasoning text in `message.content` are not supported.
 
 **Transport.** With `adaptive_concurrency.enabled` (the default) or a `server_urls_file`, requests go through the
-shared endpoint pool. The pool retries transient failures (connection errors, timeouts, HTTP 408, 409, 429 and 5xx)
-on whichever endpoint is free until `recovery_timeout` passes; other errors fail at once. With the pool off, and for
-providers whose credentials refresh per request (`google_agent_platform`), the direct transport sends `batch_size`
-prompts per server and retries each request up to `max_retries` times. The OpenAI SDK's own retries are disabled in
-both. Limits are per process: separate processes have separate limits.
+shared endpoint pool. The pool retries transient failures (connection errors, timeouts, HTTP 408, 409, 429 and 5xx) on
+whichever endpoint is free until `recovery_timeout` passes, counted from the request's first transient failure or from
+when no endpoint is usable (none listed, or all cooling down after failures); waiting for a slot on a busy endpoint
+has no time limit. Other errors fail at once. With the pool off, and for providers whose credentials refresh per
+request (`google_agent_platform`), the direct transport sends `batch_size` prompts per server and retries each request
+up to `max_retries` times. The OpenAI SDK's own retries are disabled in both. Limits are per process: separate
+processes have separate limits.
 
 **`adaptive_concurrency`** starts each endpoint at `initial` requests and moves between `minimum` and
 `max_concurrent_requests` (or a registry server's `upstream_concurrency`):

@@ -24,8 +24,10 @@ class EndpointPool:
 
     Registry entries may specify upstream_concurrency. A failed endpoint cools
     down, allowing healthy workers to take its requests. Registry updates admit
-    returning Spot workers without restarting the caller. Only transient errors
-    consume the recovery window; invalid requests fail immediately.
+    returning Spot workers without restarting the caller. Invalid requests fail
+    immediately. A request's recovery window starts at its first transient
+    error, or when it finds no usable endpoint (none listed, or all cooling
+    down); waiting for a slot on a busy, healthy endpoint never consumes it.
     """
     def __init__(self, urls=(), *, registry=None, per_server=96, timeout=7200,
                  recovery_timeout=86400, api_key='EMPTY', refresh_seconds=1,
@@ -161,14 +163,26 @@ class EndpointPool:
                 self.waiters -= 1
 
     def _acquire(self, deadline, check_cancelled):
+        # deadline: the request's recovery deadline, None before its first
+        # transient error. A wait counts against it only while no endpoint is
+        # usable; queueing behind a busy, healthy endpoint has no time limit
+        # (slots go to whichever waiter wakes first, so one request can wait
+        # far longer than the average).
+        outage = None
         while True:
             check_cancelled()
             self._refresh()
             now = time.monotonic()
-            if now >= deadline:
-                raise TimeoutError('Teacher pool recovery deadline exceeded')
-            available = [url for url, limit in self.entries.items()
-                         if self.states[url]['active'] < self._limit(url) and self.states[url]['until'] <= now]
+            healthy = [url for url in self.entries if self.states[url]['until'] <= now]
+            available = [url for url in healthy if self.states[url]['active'] < self._limit(url)]
+            if not available:
+                if healthy:
+                    outage = limit = None
+                else:
+                    outage = now + self.recovery_timeout if outage is None else outage
+                    limit = outage if deadline is None else min(outage, deadline)
+                    if now >= limit:
+                        raise TimeoutError('Teacher pool recovery deadline exceeded')
             if available:
                 url = least_loaded_endpoint((u, self.states[u]['active'], self._limit(u), self.states[u]['last'])
                                             for u in available)
@@ -183,7 +197,8 @@ class EndpointPool:
                 state['last'] = self.sequence
                 self.sequence += 1
                 return url, state['client']
-            self.condition.wait(timeout=min(max(self.refresh_seconds, 0.01), deadline - now))
+            wait = max(self.refresh_seconds, 0.01)
+            self.condition.wait(timeout=wait if limit is None else min(wait, limit - now))
 
     def release(self, url, *, failed=False, successful=True):
         with self.condition:
@@ -210,7 +225,9 @@ class EndpointPool:
         return self.request_with_metadata(**request)[0]
 
     def request_with_metadata(self, **request):
-        deadline = time.monotonic() + self.recovery_timeout
+        # Set at the first transient error: neither queueing for a slot nor a
+        # long request that then fails uses up the window for its retries.
+        deadline = None
         while True:
             url, client = self.acquire(deadline)
             failed, successful = False, False
@@ -230,6 +247,11 @@ class EndpointPool:
                 failed = retryable(error)
                 if not failed:
                     raise
+                now = time.monotonic()
+                if deadline is None:
+                    deadline = now + self.recovery_timeout
+                elif now >= deadline:
+                    raise TimeoutError('Teacher pool recovery deadline exceeded') from error
             finally:
                 self.release(url, failed=failed, successful=successful)
 

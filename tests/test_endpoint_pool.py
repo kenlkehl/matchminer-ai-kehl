@@ -155,6 +155,27 @@ def test_recovery_window_expires_without_any_available_server(tmp_path):
         pool.request(model='teacher')
 
 
+def test_recovery_window_starts_at_the_first_transient_error():
+    """Queueing for a busy endpoint, or a slow request that then fails, never uses up the window (a long build
+    stopped when one request waited a day for a slot)."""
+    def busy(url, request):
+        time.sleep(0.2)
+        return url
+    pool = EndpointPool(['http://a/v1'], per_server=1, recovery_timeout=0.05, client_factory=client_factory(busy))
+    assert len(pool.map([{'model': 'teacher'}] * 2, max_workers=2)) == 2  # the second waits 0.2 s for the slot
+    calls = []
+    def slow_failure(url, request):
+        calls.append(url)
+        if url == 'http://slow/v1':
+            time.sleep(0.1)
+            raise TimeoutError('request timed out')
+        return 'valid final answer'
+    pool = EndpointPool(['http://slow/v1', 'http://b/v1'], recovery_timeout=0.05,
+                        client_factory=client_factory(slow_failure))
+    assert pool.request(model='teacher') == 'valid final answer'
+    assert calls == ['http://slow/v1', 'http://b/v1']
+
+
 def test_metrics_feedback_does_not_wait_for_a_slow_peer(monkeypatch):
     import httpx
     from matchminer_ai.llm import endpoint_pool
