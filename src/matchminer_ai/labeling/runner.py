@@ -41,12 +41,14 @@ EQUIVALENT_TEACHER_ROOTS = (
 
 
 def validate_served_teacher(models, *, requested, tokenizer):
-    """Check the advertised root, including the approved equivalent quantizations."""
-    matches = [model for model in models if model['id'] == requested]
+    """The endpoint's teacher model: the requested ID, else the one advertised approved equivalent quantization
+    (an endpoint serving another quantization of the same model answers under its own ID). Checks the root."""
+    allowed = next((roots for roots in EQUIVALENT_TEACHER_ROOTS if tokenizer in roots), {tokenizer})
+    matches = ([model for model in models if model['id'] == requested]
+               or [model for model in models if model.get('root', model['id']) in allowed])
     if len(matches) != 1:
         raise ValueError('Requested teacher model is not uniquely advertised: ' + requested)
     served = matches[0]
-    allowed = next((roots for roots in EQUIVALENT_TEACHER_ROOTS if tokenizer in roots), {tokenizer})
     if served.get('root', served['id']) not in allowed:
         raise ValueError('Served teacher root differs from the configured model family')
     return served
@@ -162,10 +164,17 @@ async def _label(args, output, client=None):
     checkpoint_dir = output / 'responses'
     checkpoint_dir.mkdir(exist_ok=True)
     served_name = getattr(args, 'teacher_served_model', None) or args.teacher_model
-    base = make_completion_work_fn(replace(sampling, model=served_name),
-                                   resolve_parser_name(args.teacher_tokenizer, 'auto'), tokenizer)
+    parser_name = resolve_parser_name(args.teacher_tokenizer, 'auto')
+    # One request function per served model ID: an endpoint may serve an approved equivalent quantization under its
+    # own ID (validate_served_teacher); each answer records its endpoint and served model.
+    bases = {}
     server_models = {}
     model_locks = {}
+
+    def base(model_id):
+        if model_id not in bases:
+            bases[model_id] = make_completion_work_fn(replace(sampling, model=model_id), parser_name, tokenizer)
+        return bases[model_id]
 
     async def work(client, payload):
         endpoint = str(client.base_url)
@@ -183,7 +192,7 @@ async def _label(args, output, client=None):
         if timing['first_request_at'] is None:
             timing['first_request_at'] = datetime.now(timezone.utc).isoformat()
         timing['attempts_started'] += 1
-        reasoning, answer, metadata = await base(client, payload)
+        reasoning, answer, metadata = await base(server_models[endpoint]['id'])(client, payload)
         trace = dict(endpoint=endpoint, served_model=server_models[endpoint], reasoning=reasoning,
                      raw_answer=answer, rendered_prompt=payload['prompt'], **metadata)
         try:

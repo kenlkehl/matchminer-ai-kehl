@@ -34,7 +34,9 @@ settings, and a run whose teacher identity differs is refused: use a new directo
 Requests go through the adaptive teacher pool (`matchminer_ai.llm.teacher_pool`). Prompts are rendered on the
 client with the teacher's chat template (`--teacher-tokenizer`) and sent to `/v1/completions` on a live server
 registry, with per-server concurrency that follows vLLM's `/metrics`. Each server must advertise `--teacher-model`
-with a root in the teacher's model family (`EQUIVALENT_TEACHER_ROOTS` lists approved quantizations of one model).
+with a root in the teacher's model family, or one approved equivalent quantization of it (`EQUIVALENT_TEACHER_ROOTS`),
+which then answers under its own model ID; one registry may mix them. Each label records its endpoint and served
+model.
 The prompts carry patient text to the configured servers: use synthetic or authorized data and endpoints only.
 
 The full list of flags:

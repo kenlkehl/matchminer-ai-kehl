@@ -111,6 +111,17 @@ def test_criteria_labels_ask_one_tagged_line_with_the_complete_summary():
         list(questions([dict(rows[0], criterion_type='exclusion')], patients, cohorts, task='criteria'))
 
 
+def test_an_endpoint_may_serve_an_approved_equivalent_quantization():
+    from matchminer_ai.labeling import validate_served_teacher
+    nvfp4 = 'nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4'
+    fp8 = dict(id='RedHatAI/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-FP8',
+               root='RedHatAI/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-FP8')
+    assert validate_served_teacher([dict(id=nvfp4, root=nvfp4), fp8], requested=nvfp4, tokenizer=nvfp4)['id'] == nvfp4
+    assert validate_served_teacher([fp8], requested=nvfp4, tokenizer=nvfp4) == fp8  # answers under its own ID
+    with pytest.raises(ValueError, match='not uniquely advertised'):
+        validate_served_teacher([dict(id='other/model', root='other/model')], requested=nvfp4, tokenizer=nvfp4)
+
+
 def test_client_processes_label_what_one_process_labels(tmp_path, monkeypatch):
     """--label-client-processes 2 (its clients run as threads here) publishes the one-process outputs; the number
     of clients enters no identity."""
