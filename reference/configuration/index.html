@@ -2831,7 +2831,7 @@ to these endpoints instead of loading a model in-process. Model names and reques
 <tr>
 <td><code>recovery_timeout</code></td>
 <td>unset (86,400)</td>
-<td>Seconds the endpoint pool keeps retrying a request after transient failures</td>
+<td>Seconds the endpoint pool keeps retrying a request after its first transient failure</td>
 </tr>
 <tr>
 <td><code>pool_max_workers</code></td>
@@ -2869,11 +2869,13 @@ to these endpoints instead of loading a model in-process. Model names and reques
 files. The endpoint must return the final answer in <code>message.content</code>. A vLLM server with the model's reasoning
 parser does this; endpoints that put reasoning text in <code>message.content</code> are not supported.</p>
 <p><strong>Transport.</strong> With <code>adaptive_concurrency.enabled</code> (the default) or a <code>server_urls_file</code>, requests go through the
-shared endpoint pool. The pool retries transient failures (connection errors, timeouts, HTTP 408, 409, 429 and 5xx)
-on whichever endpoint is free until <code>recovery_timeout</code> passes; other errors fail at once. With the pool off, and for
-providers whose credentials refresh per request (<code>google_agent_platform</code>), the direct transport sends <code>batch_size</code>
-prompts per server and retries each request up to <code>max_retries</code> times. The OpenAI SDK's own retries are disabled in
-both. Limits are per process: separate processes have separate limits.</p>
+shared endpoint pool. The pool retries transient failures (connection errors, timeouts, HTTP 408, 409, 429 and 5xx) on
+whichever endpoint is free until <code>recovery_timeout</code> passes, counted from the request's first transient failure or from
+when no endpoint is usable (none listed, or all cooling down after failures); waiting for a slot on a busy endpoint
+has no time limit. Other errors fail at once. With the pool off, and for providers whose credentials refresh per
+request (<code>google_agent_platform</code>), the direct transport sends <code>batch_size</code> prompts per server and retries each request
+up to <code>max_retries</code> times. The OpenAI SDK's own retries are disabled in both. Limits are per process: separate
+processes have separate limits.</p>
 <p><strong><code>adaptive_concurrency</code></strong> starts each endpoint at <code>initial</code> requests and moves between <code>minimum</code> and
 <code>max_concurrent_requests</code> (or a registry server's <code>upstream_concurrency</code>):</p>
 <table>
