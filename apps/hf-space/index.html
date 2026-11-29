@@ -2333,10 +2333,13 @@ folder the revision does not have reads as a missing path, so that feature is un
   are the dataset's own when it publishes them (<code>trialspace/trialspace_round3/mining/{patients,cohorts}.npy</code> and the
   mining <code>manifest.json</code>, checked against the corpus rows); otherwise the app embeds the corpus with the preset's
   pinned TrialSpace-1226 (the model that made them). The decision model is the preset's pinned MatchEval-1226.</li>
-<li><code>dashboard.synthetic.trial_cohorts</code> and <code>trial_tables</code>: the trials the Space shows, the dataset's cohort table
-  (<code>trials/retrieval_cohorts.parquet</code>) and trial tables, now the run's 5,000 trials. Another trial set in the dataset
-  (a fresh ClinicalTrials.gov extraction in its own folder, in the same table form) is a change of these lines and a
-  restart. The patients stay the run's.</li>
+<li><code>dashboard.synthetic.trial_cohorts</code> and <code>trial_tables</code>: the trials the Space shows, the dataset's
+  <code>trials_ctgov_all/</code> (every ClinicalTrials.gov cancer treatment trial in the pool, extracted afresh;
+  <code>cohorts.parquet</code> and <code>trials.parquet</code>). Another trial set in the dataset, in the same table form, is a change of
+  these lines and a restart. The patients stay the run's.</li>
+<li><code>dashboard.synthetic.trial_vectors</code>: <code>trials_ctgov_all/cohort_vectors.npz</code>, those cohorts' vectors from the
+  pinned TrialSpace-1226, so the Space (no persistent storage) does not embed about 30,000 cohorts on its CPU at
+  every start. They are taken only when they match the round's encoder; cohorts they lack are embedded.</li>
 <li><code>dashboard.synthetic.population_summaries</code>, <code>population_notes</code>, <code>extraction_records</code>, <code>good_options_catalog</code>: files
   and folders of the dataset. A new extraction store in another folder is a change of that line.</li>
 <li><code>dashboard.guideline_catalogs</code>: the dataset's <code>guideline_catalogs/pdq/</code>, the NCI PDQ catalogs, shown in the

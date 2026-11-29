@@ -2408,6 +2408,11 @@ other's folders); shared values sit directly under <code>dashboard</code>.</p>
 <td>Tables (Parquet or CSV) of those trials' <code>phases</code>, <code>overall_status</code>, <code>title</code>, <code>brief_summary</code> and <code>detailed_description</code>, merged by <code>nct_id</code></td>
 </tr>
 <tr>
+<td><code>synthetic.trial_vectors</code></td>
+<td>none</td>
+<td>Published TrialSpace vectors of those cohorts (<code>apps.dashboard.vectors.write_vectors</code> format: cohort text keys, vectors, encoder identity), taken at startup when the round's encoder made them; cohorts they lack are embedded</td>
+</tr>
+<tr>
 <td><code>synthetic.frame_ancestors</code></td>
 <td>none</td>
 <td>https origins whose pages may show synthetic mode in a frame, e.g. <code>[https://huggingface.co]</code> for a Space page (as <code>--frame-ancestors</code>)</td>

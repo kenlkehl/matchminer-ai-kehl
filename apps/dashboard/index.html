@@ -2712,6 +2712,12 @@ expire after an hour unused.</p>
 <td>Another trial set: a cohort table (or corpus JSON lines) and trial tables merged by <code>nct_id</code>; cohorts without the round's vectors are embedded at startup (<code>--embedding-device</code>)</td>
 </tr>
 <tr>
+<td><code>dashboard.synthetic.trial_vectors</code></td>
+<td>synthetic</td>
+<td>none</td>
+<td>Published TrialSpace vectors of that trial set's cohorts (the store's own <code>cohort_vectors_*.npz</code> format, <code>vectors.write_vectors</code>), taken at startup when the round's encoder made them; cohorts they lack are embedded</td>
+</tr>
+<tr>
 <td><code>dashboard.real.population_cache</code></td>
 <td>real</td>
 <td>beside the population database</td>
