@@ -201,3 +201,24 @@ def test_another_trial_set_from_a_cohort_table_and_trial_tables(dataset, tmp_pat
     assert (trial["short_title"], trial["status"], trial["is_open"]) == ("Melanoma A", "Recruiting", True)
     assert [store["cohorts"][c]["name"] for c in trial["cohort_ids"]] == ["Arm A", "Arm B"]
     assert store["cohorts"][trial["cohort_ids"][0]]["items"][0]["text"] == "Metastatic melanoma."
+
+
+def test_published_trial_vectors_are_taken_only_from_the_same_encoder(tmp_path):
+    """dashboard.synthetic.trial_vectors: a published cohort vectors file seeds the cohorts it covers when the
+    round's encoder made it, and is ignored otherwise (those cohorts are then embedded as usual)."""
+    import numpy as np
+
+    from matchminer_ai.apps.dashboard.vectors import CohortVectors, cohort_text_key, write_vectors
+
+    ours, theirs = {"model": "org/TrialSpace", "revision": "abc"}, {"model": "org/TrialSpace", "revision": "def"}
+    key = cohort_text_key("Metastatic melanoma.")
+    published = tmp_path / "cohort_vectors.npz"
+    write_vectors(published, {key: np.ones(4, np.float32)}, ours, mode=0o644)
+    vectors = CohortVectors(tmp_path / "store", ours)
+    assert vectors.seed_from(published) == (1, None)
+    store = {"cohorts": {"C1": {"key": "Metastatic melanoma.", "primary": True},
+                         "C2": {"key": "Prior anti-PD-1.", "primary": True}}}
+    assert [text for _, text in vectors.missing(store)] == ["Prior anti-PD-1."]
+    other = CohortVectors(tmp_path / "other", theirs)
+    taken, why = other.seed_from(published)
+    assert taken == 0 and "another encoder" in why and not other.vectors

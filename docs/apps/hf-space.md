@@ -74,10 +74,13 @@ folder the revision does not have reads as a missing path, so that feature is un
   are the dataset's own when it publishes them (`trialspace/trialspace_round3/mining/{patients,cohorts}.npy` and the
   mining `manifest.json`, checked against the corpus rows); otherwise the app embeds the corpus with the preset's
   pinned TrialSpace-1226 (the model that made them). The decision model is the preset's pinned MatchEval-1226.
-- `dashboard.synthetic.trial_cohorts` and `trial_tables`: the trials the Space shows, the dataset's cohort table
-  (`trials/retrieval_cohorts.parquet`) and trial tables, now the run's 5,000 trials. Another trial set in the dataset
-  (a fresh ClinicalTrials.gov extraction in its own folder, in the same table form) is a change of these lines and a
-  restart. The patients stay the run's.
+- `dashboard.synthetic.trial_cohorts` and `trial_tables`: the trials the Space shows, the dataset's
+  `trials_ctgov_all/` (every ClinicalTrials.gov cancer treatment trial in the pool, extracted afresh;
+  `cohorts.parquet` and `trials.parquet`). Another trial set in the dataset, in the same table form, is a change of
+  these lines and a restart. The patients stay the run's.
+- `dashboard.synthetic.trial_vectors`: `trials_ctgov_all/cohort_vectors.npz`, those cohorts' vectors from the
+  pinned TrialSpace-1226, so the Space (no persistent storage) does not embed about 30,000 cohorts on its CPU at
+  every start. They are taken only when they match the round's encoder; cohorts they lack are embedded.
 - `dashboard.synthetic.population_summaries`, `population_notes`, `extraction_records`, `good_options_catalog`: files
   and folders of the dataset. A new extraction store in another folder is a change of that line.
 - `dashboard.guideline_catalogs`: the dataset's `guideline_catalogs/pdq/`, the NCI PDQ catalogs, shown in the

@@ -27,8 +27,8 @@ tags:
 
 The [MatchMiner-AI](https://github.com/kenlkehl/matchminer-ai-kehl) dashboard on the synthetic data of the
 [MatchMiner-AI 1226 release](https://huggingface.co/collections/ksg-dfci/matchminer-ai-1226-6b02079780cbeb2146ee081c):
-the 5,000 sampled ClinicalTrials.gov cancer trials and their cohorts, and 87,890 synthetic patients with their notes
-and summaries. MatchMiner-AI ranks patient-cohort pairs for human review: it is a research tool, not an eligibility
+about 22,800 ClinicalTrials.gov cancer treatment trials and their cohorts, and 87,890 synthetic patients with their
+notes and summaries. MatchMiner-AI ranks patient-cohort pairs for human review: it is a research tool, not an eligibility
 engine, and nothing it shows is medical advice.
 
 **All patients here are synthetic.** Do not enter real patient information.

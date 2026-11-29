@@ -227,6 +227,12 @@ class DashState:
             self.cohort_vectors._matrix = None
         if added:
             self.log(f"  {added:,} cohort vectors taken from round {self.round.number}")
+        published = getattr(self.settings, "trial_vectors", None)
+        if published is not None:  # the trial set's published vectors (dashboard.synthetic.trial_vectors)
+            taken, why = self.cohort_vectors.seed_from(published)
+            self.log(f"  {taken:,} cohort vectors taken from {published.name}" if why is None else
+                     f"  {published.name} not used: {why}")
+            added += taken
         return added
 
     # ------------------------------------------------------------------ the trial store

@@ -139,6 +139,10 @@ class DashSettings(Settings):
     # and .trial_tables; ``synthetic_trials``): its cohorts (corpus JSON lines or a cohort table) and trial tables.
     trial_cohorts: Path | None = None
     trial_tables: tuple[Path, ...] = ()
+    # Synthetic mode only: published TrialSpace vectors of those cohorts (site config dashboard.synthetic.trial_vectors;
+    # ``vectors.CohortVectors.seed_from``), taken at startup when the round's encoder made them, so an app without
+    # persistent storage does not embed the cohorts again at every start.
+    trial_vectors: Path | None = None
     # Synthetic mode only: origins whose pages may show the app in a frame (CSP frame-ancestors), e.g. a Hugging Face
     # Space page (https://huggingface.co). Its session cookie is then a partitioned third-party cookie (SameSite=None,
     # Secure), so a framed app keeps its session. Default: no framing.
@@ -204,6 +208,8 @@ class DashSettings(Settings):
                 tables = site.get("dashboard.synthetic.trial_tables") or ()
                 self.trial_tables = tuple(Path(t).expanduser() for t in ([tables] if isinstance(tables, str)
                                                                           else tables))
+            if self.trial_vectors is None and site.get("dashboard.synthetic.trial_vectors"):
+                self.trial_vectors = Path(site.get("dashboard.synthetic.trial_vectors")).expanduser()
         if self.trial_management is None:
             # Beside the store, not in it: the store folder is rebuildable, the users' edits are not.
             self.trial_management = site_default(self.mode, "trial_management",
@@ -222,7 +228,7 @@ class DashSettings(Settings):
             if error:
                 raise ValueError(f"{error} Choose another --{name.replace('_', '-')}.")
         if not real:
-            for name in ("trial_data", "oa_db", "good_options_catalog", "trial_cohorts"):
+            for name in ("trial_data", "oa_db", "good_options_catalog", "trial_cohorts", "trial_vectors"):
                 value = getattr(self, name)
                 if value is not None and mode_side_error(self.mode, value):
                     raise ValueError(f"Synthetic mode never reads a phi folder: {name}.")

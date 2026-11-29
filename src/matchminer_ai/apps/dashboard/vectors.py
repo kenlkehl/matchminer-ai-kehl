@@ -27,6 +27,30 @@ def cohort_text_key(text: str) -> str:
     return text_key("cohort", COHORT_PROMPT, text.strip())
 
 
+def read_vectors(path: Path) -> tuple[dict, dict[str, np.ndarray]]:
+    """(encoder identity, {cohort text key: vector}) of a cohort vectors file."""
+    with np.load(path, allow_pickle=False) as data:
+        return (json.loads(str(data["identity"])),
+                dict(zip(data["keys"].tolist(), np.asarray(data["vectors"], dtype=np.float32))))
+
+
+def write_vectors(path: Path, vectors: dict[str, np.ndarray], identity: dict, mode: int = 0o600):
+    """Write a cohort vectors file atomically: keys (``cohort_text_key``), vectors and the encoder identity."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    keys = list(vectors)
+    matrix = np.stack([vectors[k] for k in keys]) if keys else np.zeros((0, 0), np.float32)
+    fd, temporary = tempfile.mkstemp(prefix=".cohort_vectors.", suffix=".npz", dir=path.parent)
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "wb") as stream:
+            np.savez(stream, keys=np.array(keys), vectors=matrix, identity=np.array(json.dumps(identity)))
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
 class CohortVectors:
     def __init__(self, directory: Path, identity: dict | None):
         self.directory = Path(directory)
@@ -48,26 +72,34 @@ class CohortVectors:
         if not self.path.exists():
             return
         try:
-            with np.load(self.path, allow_pickle=False) as data:
-                if json.loads(str(data["identity"])) != self.identity:
-                    return
-                self.vectors = dict(zip(data["keys"].tolist(), np.asarray(data["vectors"], dtype=np.float32)))
+            identity, vectors = read_vectors(self.path)
+            if identity == self.identity:
+                self.vectors = vectors
         except (OSError, ValueError, KeyError) as exc:
             self.error = f"could not read {self.path.name}: {exc}"
 
-    def _save(self):
-        self.directory.mkdir(parents=True, exist_ok=True)
-        keys = list(self.vectors)
-        matrix = np.stack([self.vectors[k] for k in keys]) if keys else np.zeros((0, 0), np.float32)
-        fd, temporary = tempfile.mkstemp(prefix=".cohort_vectors.", suffix=".npz", dir=self.directory)
+    def seed_from(self, path: Path) -> tuple[int, str | None]:
+        """Take the vectors of a published file (this class's own format: ``write_vectors``) when this encoder made
+        them: (vectors added, why none were taken). Cohorts it lacks are embedded as usual."""
+        if not self.key:
+            return 0, "no TrialSpace round"
         try:
-            os.fchmod(fd, 0o600)
-            with os.fdopen(fd, "wb") as stream:
-                np.savez(stream, keys=np.array(keys), vectors=matrix, identity=np.array(json.dumps(self.identity)))
-            os.replace(temporary, self.path)
-        except BaseException:
-            Path(temporary).unlink(missing_ok=True)
-            raise
+            identity, vectors = read_vectors(path)
+        except (OSError, ValueError, KeyError) as exc:
+            return 0, f"could not read it ({type(exc).__name__})"
+        if identity != self.identity:
+            return 0, "made by another encoder than this round's"
+        added = 0
+        with self.lock:
+            for key, vector in vectors.items():
+                if key not in self.vectors:
+                    self.vectors[key] = vector
+                    added += 1
+            self._matrix = None
+        return added, None
+
+    def _save(self):
+        write_vectors(self.path, self.vectors, self.identity)
 
     def missing(self, store: dict, extra=()) -> list[tuple[str, str]]:
         """(text key, text) of every store cohort without a vector, dashboard cohorts first, then of the ``extra``
