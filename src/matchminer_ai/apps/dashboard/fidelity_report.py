@@ -714,7 +714,10 @@ def methods_section(metrics: dict, demographics: bool) -> list:
         "<b>Rankers.</b> (a) base EmbeddingGemma 2 and (b) TrialSpace round 2: cosine top 20. (c) the full pipeline: "
         "TrialSpace's top K reranked by the decision model's reasonableness P(yes), top 20."
         + (" (d) the app's ordering: the same top K reranked by the composite match score P(reasonable) x (1 + "
-           "P(cancer type) + P(burden) + P(treatment history) + 2 P(biomarker)) / 6, top 20."
+           "P(cancer type) + P(burden) + P(treatment history) + 2 P(biomarker)) / 6, top 20, where each P is the "
+           "decision model's P(yes) for that question (a yes on a dimension means the cohort specifically requires "
+           "it and the patient documentedly meets it): the teacher's 0-6 score scaled to 0-1, with probabilities in "
+           "place of the teacher's answers. Ties go by TrialSpace rank."
            if any(k.endswith("/trialspace_round2_composite") for k in (metrics.get("retrieval") or {}).get("table", {}))
            else ""),
         "<b>Decision model.</b> AUROC, AUPRC, Brier score, expected calibration error (equal-mass bins), calibration "

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { cn } from "cn";
 import { DownloadIcon } from "lucide-react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -560,7 +560,12 @@ function Results({
   return (
     <>
       {metrics.retrieval ? (
-        <Retrieval retrieval={metrics.retrieval} full={metrics.full_pipeline} kBinding={kBinding} />
+        <Retrieval
+          retrieval={metrics.retrieval}
+          full={metrics.full_pipeline}
+          kBinding={kBinding}
+          k={k}
+        />
       ) : null}
       {metrics.decision ? <Decision decision={metrics.decision} /> : null}
       {byRanker && Object.keys(byRanker).length ? (
@@ -574,10 +579,12 @@ function Retrieval({
   retrieval,
   full,
   kBinding,
+  k,
 }: {
   retrieval: NonNullable<FidelityMetrics["retrieval"]>;
   full: FidelityMetrics["full_pipeline"];
   kBinding: FidelityRun["k_binding"];
+  k: number | null;
 }) {
   const top = retrieval.top;
   const rows = Object.values(retrieval.table);
@@ -599,14 +606,16 @@ function Retrieval({
         <>
           P@{top}: the share of each query's top {top} that the teacher judged a reasonable match,
           over the list's labeled pairs (unlabeled pairs are counted beside it). Mean score: the
-          teacher's 0–6 match score of the list. 95% intervals bootstrap the queries; paired
-          differences resample the same queries.
+          teacher's 0–6 match score of the list, from its yes/no answers: 0 unless the pair is
+          reasonable, else 1 + cancer type + burden + treatment history + 2 × biomarker. 95% intervals
+          bootstrap the queries; paired differences resample the same queries.
           {full
             ? " These ranker comparisons cover the seeded comparison queries; the full pipeline's table covers every query."
             : ""}
         </>
       }
     >
+      <RankerDefinitions retrieval={retrieval} k={k} />
       <div className="flex flex-col gap-8">
         {WORKFLOWS.map(([workflow, title]) => (
           <div key={workflow} className="flex flex-col gap-4">
@@ -626,6 +635,60 @@ function Retrieval({
         ))}
       </div>
     </Section>
+  );
+}
+
+/** What each ranker in the run's retrieval table is, with (d)'s composite formula (lists.py ``composite``). */
+function RankerDefinitions({
+  retrieval,
+  k,
+}: {
+  retrieval: NonNullable<FidelityMetrics["retrieval"]>;
+  k: number | null;
+}) {
+  const top = retrieval.top;
+  const depth = k === null ? "K" : String(k);
+  const present = new Set(Object.keys(retrieval.table).map((key) => key.split("/").pop()));
+  const definitions: [string, ReactNode][] = [
+    ["embeddinggemma2", <>base EmbeddingGemma 2: cosine top {top}.</>],
+    ["trialspace_round2", <>TrialSpace round 2: cosine top {top}.</>],
+    [
+      "trialspace_round2_decision",
+      <>
+        TrialSpace's top {depth}, reranked by the decision model's P(reasonable); top {top}.
+      </>,
+    ],
+    [
+      "trialspace_round2_composite",
+      <>
+        the app's ordering: TrialSpace's top {depth}, reranked by the composite match score; top{" "}
+        {top}. Composite ={" "}
+        <span className="font-medium whitespace-nowrap text-gray-900">
+          P(reasonable) × (1 + P(cancer type) + P(burden) + P(treatment history) + 2 × P(biomarker))
+          / 6
+        </span>
+        , where each P is the decision model's P(yes) for that question. A yes on cancer type,
+        burden, treatment history or biomarker means the cohort specifically requires that
+        dimension and the patient documentedly meets it. This is the teacher's 0–6 score scaled to
+        0–1, with the decision model's probabilities in place of the teacher's yes/no answers, so it
+        moves up pairs that meet a cohort's specific requirements, not only reasonable ones. Ties go
+        by TrialSpace rank.
+      </>,
+    ],
+  ];
+  const shown = definitions.filter(([ranker]) => present.has(ranker));
+  if (!shown.length) return null;
+  return (
+    <div className="max-w-4xl text-sm text-gray-600">
+      <p className="font-medium text-gray-900">Rankers</p>
+      <ul className="mt-1 flex list-none flex-col gap-1">
+        {shown.map(([ranker, text]) => (
+          <li key={ranker}>
+            <span className="font-medium text-gray-900">{SHORT[ranker]}</span> {text}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -1140,8 +1203,9 @@ function DecisionByRanker({
       title="Decision model by ranker denominator"
       description={
         <>
-          The decision model against the teacher on each ranker's own top {20} lists instead of
-          their merged union: one row per unique pair of the ranker's lists (boilerplate: per unique
+          The decision model against the teacher on each ranker's own top {20} lists (the rankers
+          are defined under Retrieval, D with its composite formula) instead of their merged union:
+          one row per unique pair of the ranker's lists (boilerplate: per unique
           combination of the two boilerplate texts). Prevalence is the teacher's yes rate. 95%
           intervals{draws ? ` from ${draws.toLocaleString()} draws` : ""} resample{" "}
           {scope === "pooled" ? "patients" : "queries"}.
