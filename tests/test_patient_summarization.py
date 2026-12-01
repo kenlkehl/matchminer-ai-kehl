@@ -861,6 +861,9 @@ def test_summarize_patients_retains_existing_without_usable_notes(
             "patient_summary": "History\n\nOther relevant history:\nEvidence",
             "cancer_history_summary": "History",
             "general_exclusion_criteria_evidence": "Evidence",
+            "new_treatment_reasonable_text": None,
+            "new_treatment_reasonable": None,
+            "new_treatment_reasonable_as_of": None,
         }
     ]
     backend.generate_llm_outputs.assert_not_called()

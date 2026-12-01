@@ -35,8 +35,17 @@ current or prior participation in any clinical trial, whatever treatment it stud
 enrollment in hospice, or a documented decision not to pursue further anti-cancer therapy.
 Omit items the record does not document.)
 
+New treatment reasonable:
+(whether considering a new anti-cancer treatment is reasonable for the patient as of the most recent note in the record. Write "Yes" or "No", then a colon, then a one-sentence reason that names the events it rests on with their dates. Write Yes when any of the following holds as of the most recent note:
+1. there is a new cancer diagnosis for which anti-cancer treatment has not yet been started, even if treatment is already planned;
+2. there is tumor growth, relapse, recurrence, or other progression of disease, based on imaging, pathologic, or clinical assessment, and no other anti-cancer treatment has yet been started since;
+3. toxicity has ended the current anti-cancer treatment (it was discontinued, or the patient was declared intolerant to it), and no other anti-cancer treatment has yet been started since. A temporary hold or a dose reduction with planned resumption of the same treatment does not end it, and neither does stopping one agent of a combination while the others continue; treat the other agents as continuing unless the record says they were stopped.
+Write No, even if a condition above holds, when the patient has enrolled in hospice or there is a documented decision (by the patient or the care team) not to pursue further anti-cancer therapy; say so in the reason. Write No also when there is a documented plan to observe the cancer or defer its treatment (eg watch-and-wait, active surveillance, or treatment deferred until it is indicated, including by the patient's preference); progression or a change in that plan makes it Yes. Otherwise write No when no condition holds.
+A treatment counts as started only once it has actually been given; planned, recommended, scheduled or prescribed treatment that has not been given has not been started. When a Yes rests on a condition for which a treatment is already planned but not yet started, name the planned treatment in the reason. If the patient has more than one active cancer, write Yes if any of them meets a condition, and say which. This section describes the patient's status as of the most recent note, so re-evaluate it from the whole record at every update: a Yes in the prior summary becomes No once a new treatment has started, and a No becomes Yes when a new diagnosis, progression, or toxicity that ends treatment is documented.)
+
 Clearly separate the "Other relevant history" section by adding a newline after the patient history; then the "Other relevant history:" text VERBATIM; then another newline; and then the other relevant history text.
-Always include Other relevant history, even if it is only "Not documented." Keep the cancer history and other relevant history together in one continuous summary.
+Then clearly separate the "New treatment reasonable" section the same way: a newline after the other relevant history; then the "New treatment reasonable:" text VERBATIM; then another newline; and then that section's text.
+Always include Other relevant history, even if it is only "Not documented.", and always include New treatment reasonable. Keep the cancer history, other relevant history and new treatment reasonable sections together in one continuous summary, in that order.
 --(end of sections)
 
 Do not consider localized basal cell or squamous carcinomas of the skin, or colon polyps, to be cancers for your purposes.
@@ -59,6 +68,9 @@ Treatment history:
 
 Other relevant history:
 ECOG 1 as of 3/2021. Most recent labs 3/15/2021: WBC 6.1, ANC 4.2, hemoglobin 11.2, platelets 245, INR 1.0, creatinine 0.9, total bilirubin 0.5, AST 24, ALT 19. LVEF 60% on echocardiogram 12/2019. Grade 2 immune-related hypothyroidism from pembrolizumab, diagnosed 10/2020, on levothyroxine. Grade 1 peripheral neuropathy from docetaxel, ongoing. Hypertension. No brain metastases on brain MRI 2/2021. Remote history of prostate cancer (inactive).
+
+New treatment reasonable:
+No: docetaxel started 3/2021 after progression on carboplatin/pemetrexed/pembrolizumab and is ongoing with partial response, with no later progression or toxicity that ended it.
 
 Reference: common systemic therapy regimen abbreviations (use this list to expand abbreviations into generic drug names whenever they appear in the clinical record):
 - AC: doxorubicin + cyclophosphamide

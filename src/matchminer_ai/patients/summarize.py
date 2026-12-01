@@ -889,6 +889,13 @@ def summarize_patient_notes(
         1, "last_note_date",
         [last_dates.get(pid) for pid in final_rows["patient_id"].astype(str)],
     )
+    # The New treatment reasonable section describes the patient as of the last note the summary covers. The
+    # date comes from the notes, not from the model, so the prompt asks for no date format.
+    if "new_treatment_reasonable_text" in final_rows.columns:
+        final_rows["new_treatment_reasonable_as_of"] = [
+            date if isinstance(text, str) else None
+            for date, text in zip(final_rows["last_note_date"], final_rows["new_treatment_reasonable_text"])
+        ]
 
     metadata = {
         "package": package_metadata(),
