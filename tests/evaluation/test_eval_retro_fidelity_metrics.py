@@ -84,6 +84,30 @@ def test_criteria_sample_reaches_each_stratum_target_once_per_line():
     assert again == []
 
 
+def test_query_criteria_sample_takes_seeded_lines_of_sampled_persons_and_cohorts_once():
+    items = [dict(number=n, heading='', text=f'line {n}', criterion_type='inclusion' if n % 2 else 'exclusion',
+                  boilerplate=False) for n in range(1, 6)]
+    cohorts = {'c1': dict(trial_id='NCT1', items=items), 'c2': dict(trial_id='NCT1', items=items),  # siblings
+               'c3': dict(trial_id='NCT2', items=items[:1])}
+    d = 'trialspace_round2_composite'
+    lists = frame([('patient_centric', 'p1', d, 1, 'p1', 'c1', 0.0), ('patient_centric', 'p1', d, 2, 'p1', 'c2', 0.0),
+                   ('patient_centric', 'p2', d, 1, 'p2', 'c3', 0.0), ('patient_centric', 'p1', 'trialspace_round2', 1,
+                                                                    'p1', 'c3', 0.0),
+                   ('trial_centric', 'c1', d, 1, 'p1', 'c1', 0.0), ('trial_centric', 'c3', d, 1, 'p3', 'c3', 0.0)])
+    person_of = {'p1': 7, 'p2': 7, 'p3': 8}  # p1 and p2: index events of one person
+    rows, counts = rf_lists.query_criteria_sample(lists, cohorts, person_of, 1.0, 2, seed=1)
+    keys = [(r['patient_id'], r['number'], r['stratum'].split('/')[0]) for r in rows]
+    # p1's two seeded lines once (sibling c2 and the trial-centric c1 pair add none); c3 has one line; (b) is ignored
+    assert len(rows) == len({r['line_key'] for r in rows}) == 4
+    assert sum(k[0] == 'p1' for k in keys) == 2 and ('p2', 1, 'patient_centric') in keys and ('p3', 1, 'trial_centric') in keys
+    again, _ = rf_lists.query_criteria_sample(lists, cohorts, person_of, 1.0, 2, seed=1)
+    assert again == rows  # seeded
+    assert counts['patient_centric/' + d] == dict(queries=2, queries_available=2, persons=1, persons_available=1,
+                                                  pairs=3, pairs_with_new_lines=2, lines=3)
+    none, counts = rf_lists.query_criteria_sample(lists, cohorts, person_of, 1e-9, 2, seed=1)
+    assert none == [] and counts['trial_centric/' + d]['queries'] == 0
+
+
 def test_label_polarity_of_boilerplate_and_criteria():
     assert rf_metrics.boilerplate_yes(False) is True and rf_metrics.boilerplate_yes(True) is False
     assert rf_metrics.criterion_yes('yes') is True and rf_metrics.criterion_yes('no') is False
@@ -188,8 +212,11 @@ def test_corpus_default_identity_is_unchanged_and_all_queries_keeps_the_default_
 def test_full_denominator_lists_and_metrics_without_criteria(tmp_path, umask):
     rng, draw = np.random.default_rng(0), random.Random(0)
     patients = [dict(id=f'p{i:02d}', text='key', boilerplate=f'b{i % 3}', split='val', person=i // 2) for i in range(24)]
+    items = [dict(number=n, heading='', text=f'line {n}', criterion_type='inclusion' if n % 2 else 'exclusion',
+                  boilerplate=False) for n in range(1, 4)]
     cohorts = [dict(id=f'NCT{i // 2}-ctgov-cohort-{i % 2 + 1}', trial_id=f'NCT{i // 2}', text='key',
-                    boilerplate='cb' if i % 3 else '', items=[], split='val') for i in range(22)]
+                    boilerplate='cb' if i % 3 else '', items=[dict(it, text=f'{it["text"]} of {i}') for it in items],
+                    split='val') for i in range(22)]
     sample = dict(patient_queries=[r['id'] for r in patients], cohort_queries=[r['id'] for r in cohorts],
                   comparison_patient_queries=['p03', 'p11'], comparison_cohort_queries=['NCT4-ctgov-cohort-1'])
     corpus = made(tmp_path / 'corpus', [('patients.jsonl', patients), ('cohorts.jsonl', cohorts), ('sample.json', sample)])
@@ -293,6 +320,35 @@ def test_full_denominator_lists_and_metrics_without_criteria(tmp_path, umask):
     assert '## Decision model by ranker denominator' in (out / 'report.md').read_text()
     assert 'C: TrialSpace top 24 reranked by the decision model' in (out / 'report.md').read_text()  # lists' K
     assert 'D: TrialSpace top 24 reranked by the composite match score' in (out / 'report.md').read_text()
+    # per-criterion lines of (d)'s lists for a seeded half of the persons and cohorts, 2 per pair (lists criteria-d)
+    rf_lists.main(['criteria-d', '--lists', str(tmp_path / 'lists_d'), '--corpus', corpus, '--query-fraction', '0.5',
+                   '--lines-per-pair', '2', '--output', str(tmp_path / 'criteria_d')])
+    lines = rf_lists.read_jsonl(tmp_path / 'criteria_d' / 'criteria_lines.jsonl')
+    assert lines and {r['stratum'].split('/')[1] for r in lines} == {'trialspace_round2_composite'}
+    assert pd.Series([(r['patient_id'], r['cohort_id']) for r in lines]).value_counts().max() == 2
+    crit_scores = pd.DataFrame(lines).assign(p_yes=[draw.random() for _ in lines])
+    crit_labels = [dict(task='criteria', patient_id=r['patient_id'], cohort_id=r['cohort_id'], number=r['number'],
+                        criterion_type=r['criterion_type'], criterion=dict(answer=draw.choice(['yes', 'no'])))
+                   for r in lines]
+    out2 = tmp_path / 'metrics_criteria'
+    rf_metrics.main(['--corpus', corpus, '--lists', str(tmp_path / 'lists_d'), '--lists-ab', str(tmp_path / 'lists_ab'),
+                     '--retrieval', retrieval, '--match-labels', *match,
+                     '--boilerplate-labels', str(tmp_path / 'bp'), '--decide-match', decide,
+                     '--decide-boilerplate', str(tmp_path / 'decide_bp'),
+                     '--criteria-labels', made(tmp_path / 'crit_labels', [('labels.jsonl', crit_labels)]),
+                     '--decide-criteria', made(tmp_path / 'decide_crit', [('scores.parquet', crit_scores)]),
+                     '--criteria-sample', str(tmp_path / 'criteria_d'), '--draws', '20', '--output', str(out2)])
+    result = json.loads((out2 / 'metrics.json').read_text())
+    assert result['decision']['pooled']['criterion (all lines)']['n'] == len(lines)
+    assert result['criteria_sample']['kind'] == 'query_sample' and result['criteria_sample']['lines'] == len(lines)
+    by_ranker = result['decision']['by_ranker']
+    assert by_ranker['trialspace_round2_composite']['pooled']['criterion (all lines)']['n'] == len(lines)
+    assert by_ranker['trialspace_round2_composite']['counts']['criteria_lines'] == len(lines)
+    assert not any(k.startswith('criterion') for r in rf_metrics.RANKERS[:3] for k in by_ranker[r]['pooled'])
+    assert sum(by_ranker['trialspace_round2_composite'][w]['criterion (all lines)']['n']
+               for w in ('patient_centric', 'trial_centric')) == len(lines)
+    assert "2 seeded lines per pair of ranker (d)'s top-20 lists for a seeded 50% of the queries" in \
+        (out2 / 'report.md').read_text()
 
 
 def test_default_run_plan_ranks_and_labels_d_and_reuse_keeps_earlier_labels(tmp_path, monkeypatch):

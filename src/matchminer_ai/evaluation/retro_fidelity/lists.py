@@ -32,6 +32,14 @@ stratum has added ``--criteria-lines / 6`` lines. A line is one patient's line o
 (line_key = digest(patient, criteria_digest, number), as training's per-criterion labels key it), so sibling
 cohorts with the same criteria and pairs on several lists are labeled once. Strata run in a fixed order; (c)'s
 strata run last, skipping lines ``ab`` sampled.
+
+Stage ``criteria-d`` (user, 2026-11-30: "d list only, 2 seeded lines per pair" of a 10% sample of patients and
+cohorts): a per-criterion sample for a run whose ``ab`` and ``c`` stages took none (``query_criteria_sample``).
+- **Queries:** ranker (d)'s top-20 lists of a seeded ``--query-fraction`` of queries. Patient-centric queries are
+  sampled by person (all index events of a sampled person); trial-centric queries are sampled by cohort.
+- **Lines:** ``--lines-per-pair`` seeded checkable lines of each pair, or all of them when it has fewer.
+- **Once per line:** the lines of one patient and one set of criteria are the same whichever cohort or workflow brings
+  the pair, so they are labeled once (``line_key``).
 """
 import argparse
 import json
@@ -127,6 +135,91 @@ def criteria_sample(lists, cohorts, strata, per_stratum, seed, taken=()):
     return rows, counts
 
 
+def in_sample(seed, kind, key, fraction):
+    """Whether ``key`` (a person or a cohort) is in the seeded ``fraction`` sample: sha256 of [seed, kind, key]."""
+    return int(digest([seed, kind, key])[:13], 16) < fraction * 16 ** 13
+
+
+def query_criteria_sample(lists, cohorts, person_of, fraction, lines_per_pair, seed, ranker=RANKERS[3]):
+    """Line rows of stage ``criteria-d`` (see the module docstring) and per-stratum counts: ``ranker``'s lists of a
+    seeded ``fraction`` of persons (patient-centric) and cohorts (trial-centric), ``lines_per_pair`` seeded lines each.
+    """
+    from matchminer_ai.matching.decision_model import checkable_items
+    from matchminer_ai.training.trialspace.candidates import criteria_digest
+    taken, rows, counts = set(), [], {}
+    for workflow in WORKFLOWS:
+        name = f'{workflow}/{ranker}'
+        group = lists[(lists.workflow == workflow) & (lists.ranker == ranker)]
+        if workflow == 'patient_centric':
+            chosen = {q for q in group.query_id.unique() if in_sample(seed, 'person', person_of[q], fraction)}
+            units = dict(persons=len({person_of[q] for q in chosen}),
+                         persons_available=len({person_of[q] for q in group.query_id.unique()}))
+        else:
+            chosen = {q for q in group.query_id.unique() if in_sample(seed, 'cohort', q, fraction)}
+            units = {}
+        group = group[group.query_id.isin(chosen)]
+        pairs = sorted({(p, c) for p, c in zip(group.patient_id, group.cohort_id)},
+                       key=lambda pair: digest([seed, name, *pair]))
+        added = used = 0
+        for patient, cohort in pairs:
+            entity = cohorts[cohort]
+            items = checkable_items(entity.get('items') or [])
+            if not items:
+                continue
+            digest_ = criteria_digest(entity['items'])
+            lines = 0
+            for item in sorted(items, key=lambda i: digest([seed, patient, digest_, int(i['number'])]))[:lines_per_pair]:
+                key = digest([patient, digest_, int(item['number'])])
+                if key in taken:  # this patient's lines of these criteria came with an earlier pair
+                    continue
+                taken.add(key)
+                lines += 1
+                rows.append(dict(patient_id=patient, cohort_id=cohort, trial_id=entity['trial_id'], split=SPLIT,
+                                 criteria_digest=digest_, number=int(item['number']),
+                                 criterion_type=item['criterion_type'], boilerplate=bool(item.get('boilerplate')),
+                                 line_key=key, stratum=name))
+            if lines:
+                added += lines
+                used += 1
+        counts[name] = dict(queries=len(chosen), queries_available=int(lists[(lists.workflow == workflow)
+                                                                             & (lists.ranker == ranker)].query_id.nunique()),
+                            **units, pairs=len(pairs), pairs_with_new_lines=used, lines=added)
+    return rows, counts
+
+
+def criteria_d(args):
+    """Stage criteria-d: the query-sampled per-criterion lines of a lists d stage."""
+    lists_dir, corpus = Path(args.lists), Path(args.corpus)
+    identity = dict(version=VERSION, part='criteria-d', lists=stage.receipt_id(lists_dir),
+                    corpus=stage.receipt_id(corpus), ranker=RANKERS[3], query_fraction=args.query_fraction,
+                    lines_per_pair=args.lines_per_pair, seed=args.seed)
+    output = Path(args.output)
+
+    def work():
+        import pandas as pd
+        lists = pd.read_parquet(lists_dir / 'lists.parquet', columns=['workflow', 'query_id', 'ranker', 'patient_id',
+                                                                      'cohort_id'])
+        if not (lists.ranker == RANKERS[3]).any():
+            raise ValueError(f'{lists_dir} has no ranker (d) lists; give a lists d stage')
+        cohorts = {row['id']: row for row in read_jsonl(corpus / 'cohorts.jsonl')}
+        person_of = {row['id']: row['person'] for row in read_jsonl(corpus / 'patients.jsonl')}
+        rows, counts = query_criteria_sample(lists, cohorts, person_of, args.query_fraction, args.lines_per_pair,
+                                             args.seed)
+        write_jsonl(output / 'criteria_lines.jsonl', rows)
+        design = dict(kind='query_sample', ranker=RANKERS[3], query_fraction=args.query_fraction,
+                      lines_per_pair=args.lines_per_pair, seed=args.seed,
+                      query_order='sha256([seed, "person" | "cohort", key]) below the fraction',
+                      line_order='sha256([seed, patient_id, criteria_digest, number])', strata=counts, lines=len(rows),
+                      exclusion_lines=sum(r['criterion_type'] == 'exclusion' for r in rows),
+                      boilerplate_lines=sum(r['boilerplate'] for r in rows))
+        write_json(output / 'criteria_sample.json', design)
+        log(f'lists criteria-d: {json.dumps(counts)}; {len(rows)} lines')
+        return dict(lines=len(rows), strata=counts)
+
+    run_stage(output, 'retro-lists-criteria-d', identity, ['criteria_lines.jsonl', 'criteria_sample.json'], work,
+              check=args.check, upstream={k: identity[k] for k in ('lists', 'corpus')})
+
+
 def k_binding(reranked, k):
     """Where a reranker's picks sit in the retriever's ranking: shares of its top 20 from ranks 1-20, 21-50, 51-80,
     81-k."""
@@ -159,7 +252,21 @@ def main(argv=None):
         q.add_argument('--criteria-lines', type=int, default=10000,
                        help='Target lines over all six strata (0: no per-criterion sample)')
     d.set_defaults(criteria_lines=0)  # no per-criterion strata for (d)
+    q = sub.add_parser('criteria-d', help='Per-criterion lines of (d)\'s lists for a seeded share of the queries')
+    q.add_argument('--lists', required=True, help='A lists d stage directory')
+    q.add_argument('--corpus', required=True)
+    q.add_argument('--query-fraction', type=float, default=0.1, help='Share of persons (patient-centric) and cohorts '
+                   '(trial-centric) whose (d) lists are sampled')
+    q.add_argument('--lines-per-pair', type=int, default=2, help='Seeded checkable lines per pair (all when fewer)')
+    q.add_argument('--seed', type=int, default=42)
+    q.add_argument('--output', required=True)
+    stage.add_check_arg(q)
     args = p.parse_args(argv)
+    if args.command == 'criteria-d':
+        if not 0 < args.query_fraction <= 1 or args.lines_per_pair < 1:
+            p.error('--query-fraction must be in (0, 1] and --lines-per-pair >= 1')
+        private()
+        return criteria_d(args)
     if args.criteria_lines < 0:
         p.error('--criteria-lines must be >= 0')
     private()

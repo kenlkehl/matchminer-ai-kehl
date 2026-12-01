@@ -33,6 +33,7 @@ import { BackToRuns, Section, StateBar } from "./common";
 import { count, duration, interval, num, signed, stamp, words } from "./format";
 import { fidelityOptions, table1Options } from "./queries";
 import type {
+  CriteriaSample,
   DecisionScope,
   DecisionTables,
   ExportResult,
@@ -567,9 +568,11 @@ function Results({
           k={k}
         />
       ) : null}
-      {metrics.decision ? <Decision decision={metrics.decision} /> : null}
+      {metrics.decision ? (
+        <Decision decision={metrics.decision} criteriaSample={metrics.criteria_sample} />
+      ) : null}
       {byRanker && Object.keys(byRanker).length ? (
-        <DecisionByRanker byRanker={byRanker} k={k} />
+        <DecisionByRanker byRanker={byRanker} k={k} criteriaSample={metrics.criteria_sample} />
       ) : null}
     </>
   );
@@ -607,8 +610,8 @@ function Retrieval({
           P@{top}: the share of each query's top {top} that the teacher judged a reasonable match,
           over the list's labeled pairs (unlabeled pairs are counted beside it). Mean score: the
           teacher's 0–6 match score of the list, from its yes/no answers: 0 unless the pair is
-          reasonable, else 1 + cancer type + burden + treatment history + 2 × biomarker. 95% intervals
-          bootstrap the queries; paired differences resample the same queries.
+          reasonable, else 1 + cancer type + burden + treatment history + 2 × biomarker. 95%
+          intervals bootstrap the queries; paired differences resample the same queries.
           {full
             ? " These ranker comparisons cover the seeded comparison queries; the full pipeline's table covers every query."
             : ""}
@@ -668,11 +671,11 @@ function RankerDefinitions({
           / 6
         </span>
         , where each P is the decision model's P(yes) for that question. A yes on cancer type,
-        burden, treatment history or biomarker means the cohort specifically requires that
-        dimension and the patient documentedly meets it. This is the teacher's 0–6 score scaled to
-        0–1, with the decision model's probabilities in place of the teacher's yes/no answers, so it
-        moves up pairs that meet a cohort's specific requirements, not only reasonable ones. Ties go
-        by TrialSpace rank.
+        burden, treatment history or biomarker means the cohort specifically requires that dimension
+        and the patient documentedly meets it. This is the teacher's 0–6 score scaled to 0–1, with
+        the decision model's probabilities in place of the teacher's yes/no answers, so it moves up
+        pairs that meet a cohort's specific requirements, not only reasonable ones. Ties go by
+        TrialSpace rank.
       </>,
     ],
   ];
@@ -1039,7 +1042,25 @@ const SCOPES: [DecisionScope, string][] = [
   ["trial_centric", "Patients for a trial"],
 ];
 
-function Decision({ decision }: { decision: NonNullable<FidelityMetrics["decision"]> }) {
+/** How the per-criterion lines were drawn (metrics v6 ``criteria_sample``; older runs: the stratified sample). */
+function criteriaSampleText(sample: CriteriaSample | undefined): string {
+  if (sample?.kind === "query_sample" && sample.query_fraction && sample.lines_per_pair) {
+    return (
+      `${String(sample.lines_per_pair)} seeded lines per pair of ranker D's top 20 for a seeded ` +
+      `${String(Math.round(sample.query_fraction * 100))}% of the queries (patients for trials for a patient, ` +
+      "cohorts for patients for a cohort)"
+    );
+  }
+  return "a stratified sample";
+}
+
+function Decision({
+  decision,
+  criteriaSample,
+}: {
+  decision: NonNullable<FidelityMetrics["decision"]>;
+  criteriaSample?: CriteriaSample;
+}) {
   const scopes = SCOPES.filter(([s]) => decision[s]);
   const [scope, setScope] = useState<DecisionScope>(scopes[0]?.[0] ?? "pooled");
   const tables = decision[scope] ?? {};
@@ -1055,11 +1076,12 @@ function Decision({ decision }: { decision: NonNullable<FidelityMetrics["decisio
       description={
         <>
           On the merged top {20} pairs of the rankers: one row per unique pair (boilerplate: per
-          unique combination of the two boilerplate texts; criteria: a stratified sample). Yes means
-          potentially eligible or not clearly failing; for the cancer type, burden, treatment
-          history and biomarker questions, yes means the cohort specifically requires it and the
-          patient is documented to meet it. AUPRC (no) scores 1 − P(yes) against the no class; its
-          chance level is the no prevalence. 95% intervals
+          unique combination of the two boilerplate texts; criteria:{" "}
+          {criteriaSampleText(criteriaSample)}). Yes means potentially eligible or not clearly
+          failing; for the cancer type, burden, treatment history and biomarker questions, yes means
+          the cohort specifically requires it and the patient is documented to meet it. AUPRC (no)
+          scores 1 − P(yes) against the no class; its chance level is the no prevalence. 95%
+          intervals
           {draws ? ` from ${draws.toLocaleString()} draws` : ""} resample{" "}
           {scope === "pooled" ? "patients" : "queries"}.
         </>
@@ -1176,9 +1198,11 @@ function ScopeTabs({
 function DecisionByRanker({
   byRanker,
   k,
+  criteriaSample,
 }: {
   byRanker: Record<string, RankerDecision>;
   k: number | null;
+  criteriaSample?: CriteriaSample;
 }) {
   const rankers = [
     ...RANKERS.map(([r]) => r).filter((r) => byRanker[r]),
@@ -1205,7 +1229,8 @@ function DecisionByRanker({
         <>
           The decision model against the teacher on each ranker's own top {20} lists (the rankers
           are defined under Retrieval, D with its composite formula) instead of their merged union:
-          one row per unique pair of the ranker's lists (boilerplate: per unique
+          one row per unique pair of the ranker's lists (criteria: only for the rankers the lines
+          were sampled from, {criteriaSampleText(criteriaSample)}; boilerplate: per unique
           combination of the two boilerplate texts). Prevalence is the teacher's yes rate. 95%
           intervals{draws ? ` from ${draws.toLocaleString()} draws` : ""} resample{" "}
           {scope === "pooled" ? "patients" : "queries"}.
@@ -1230,66 +1255,72 @@ function DecisionByRanker({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {families.map((family, f) => (
-            <Fragment key={family}>
-              {rankers.map((ranker, i) => {
-                const m = tablesOf(ranker)[family];
-                const label = denominatorLabel(ranker, k);
-                return (
-                  <TableRow
-                    key={ranker}
-                    className={cn(
-                      f % 2 ? "bg-gray-50 even:bg-gray-50" : "even:bg-transparent",
-                      i === 0 && f > 0 && "border-t border-gray-200",
-                    )}
-                  >
-                    {i === 0 ? (
-                      <TableCell
-                        rowSpan={rankers.length}
-                        className="align-top font-medium whitespace-nowrap"
-                      >
-                        {FAMILY_LABELS[family] ?? family}
-                      </TableCell>
-                    ) : null}
-                    <TableCell className="min-w-60 whitespace-normal">{label}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      <div>{count(m?.n ?? 0)}</div>
-                      {m?.n ? (
-                        <div className="text-xs text-gray-500">({count(m.clusters)})</div>
+          {families.map((family, f) => {
+            // criterion rows exist only for the rankers whose lists the lines were sampled from
+            const shown = family.startsWith("criterion")
+              ? rankers.filter((r) => tablesOf(r)[family])
+              : rankers;
+            return (
+              <Fragment key={family}>
+                {shown.map((ranker, i) => {
+                  const m = tablesOf(ranker)[family];
+                  const label = denominatorLabel(ranker, k);
+                  return (
+                    <TableRow
+                      key={ranker}
+                      className={cn(
+                        f % 2 ? "bg-gray-50 even:bg-gray-50" : "even:bg-transparent",
+                        i === 0 && f > 0 && "border-t border-gray-200",
+                      )}
+                    >
+                      {i === 0 ? (
+                        <TableCell
+                          rowSpan={shown.length}
+                          className="align-top font-medium whitespace-nowrap"
+                        >
+                          {FAMILY_LABELS[family] ?? family}
+                        </TableCell>
                       ) : null}
-                    </TableCell>
-                    {m?.n ? (
-                      <>
-                        <TableCell className="text-right tabular-nums">
-                          {num(m.prevalence_yes)}
-                        </TableCell>
-                        <MetricCell m={m.auroc} />
-                        <TableCell>
-                          <IntervalMark
-                            value={m.auroc?.value}
-                            low={m.auroc?.low}
-                            high={m.auroc?.high}
-                            domain={aurocDomain}
-                            width={96}
-                            label={`AUROC, ${FAMILY_LABELS[family] ?? family}, ${label}`}
-                          />
-                        </TableCell>
-                        <MetricCell m={m.auprc_yes} />
-                        <MetricCell m={m.brier} />
-                        <MetricCell m={m.ece} />
-                        <MetricCell m={m.calibration_intercept} sign />
-                        <MetricCell m={m.calibration_slope} />
-                      </>
-                    ) : (
-                      <TableCell colSpan={8} className="text-gray-500">
-                        no rows
+                      <TableCell className="min-w-60 whitespace-normal">{label}</TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        <div>{count(m?.n ?? 0)}</div>
+                        {m?.n ? (
+                          <div className="text-xs text-gray-500">({count(m.clusters)})</div>
+                        ) : null}
                       </TableCell>
-                    )}
-                  </TableRow>
-                );
-              })}
-            </Fragment>
-          ))}
+                      {m?.n ? (
+                        <>
+                          <TableCell className="text-right tabular-nums">
+                            {num(m.prevalence_yes)}
+                          </TableCell>
+                          <MetricCell m={m.auroc} />
+                          <TableCell>
+                            <IntervalMark
+                              value={m.auroc?.value}
+                              low={m.auroc?.low}
+                              high={m.auroc?.high}
+                              domain={aurocDomain}
+                              width={96}
+                              label={`AUROC, ${FAMILY_LABELS[family] ?? family}, ${label}`}
+                            />
+                          </TableCell>
+                          <MetricCell m={m.auprc_yes} />
+                          <MetricCell m={m.brier} />
+                          <MetricCell m={m.ece} />
+                          <MetricCell m={m.calibration_intercept} sign />
+                          <MetricCell m={m.calibration_slope} />
+                        </>
+                      ) : (
+                        <TableCell colSpan={8} className="text-gray-500">
+                          no rows
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  );
+                })}
+              </Fragment>
+            );
+          })}
         </TableBody>
         <TableFooter className="border-t-0 bg-transparent font-normal">
           <TableRow>

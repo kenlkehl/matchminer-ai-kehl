@@ -121,6 +121,18 @@ export interface FidelityMetrics {
   };
   decision?: DecisionMetrics;
   counts?: Record<string, number>;
+  /** metrics v6: how the per-criterion lines were drawn (lists.py criteria_sample.json; counts only). */
+  criteria_sample?: CriteriaSample;
+}
+
+/** A lists stage's per-criterion sample design; ``query_sample``: lists.py criteria-d. */
+export interface CriteriaSample {
+  kind?: string;
+  ranker?: string;
+  query_fraction?: number;
+  lines_per_pair?: number;
+  seed?: number;
+  lines?: number;
 }
 
 export type DecisionScope = "pooled" | "patient_centric" | "trial_centric";

@@ -40,6 +40,11 @@ labeled.
 Ranker (d) (v5; user, 2026-11-26: "queue the composite ranker"): TrialSpace's top K reranked by the composite
 ``match_quality_score`` the app ranks by (lists.py d). With a lists d stage as ``--lists``, (d) joins the retrieval
 comparison, its paired differences, the merged union and ``decision.by_ranker``; ``full_pipeline`` stays (c)'s.
+
+Per-criterion rows by ranker (v6; user, 2026-11-30): ``decision.by_ranker.<ranker>`` also has the per-criterion rows
+of the sampled lines whose stratum is that ranker's. ``--criteria-sample`` names the lists stage that drew the
+lines, and its ``criteria_sample.json`` design is copied to ``criteria_sample``. With lists.py ``criteria-d`` it is
+(d)'s lists of a seeded share of the queries, so the pooled and per-workflow criterion rows are (d)'s too.
 """
 import argparse
 import json
@@ -51,7 +56,7 @@ import numpy as np
 from matchminer_ai.evaluation.retro_fidelity.common import (RANKERS, TOP, WORKFLOWS, full_denominator, log, private, queries, read_jsonl,  # noqa: E402
                     run_stage, stage, write_json)
 
-VERSION = 'retro-fidelity-metrics-v5'  # v5: ranker (d); v4: decision-model tables by ranker; v3: clustered CIs
+VERSION = 'retro-fidelity-metrics-v6'  # v6: criterion rows by ranker; v5: ranker (d); v4: tables by ranker; v3: CIs
 LABELS = ('reasonableness', 'cancer_type', 'burden', 'treatment_history', 'biomarker')
 EPS = 1e-6
 
@@ -393,6 +398,7 @@ def report(result, design, k=None):
 
     full = result.get('full_pipeline')
     criteria = any(name.startswith('criterion') for name in result['decision']['pooled'])
+    sampled_lines = criteria_sample_text(result.get('criteria_sample'))
     for workflow in WORKFLOWS:
         out += ['', f'## {titles[workflow]}', '', f'### Retrieval: P@{r["top"]} against the teacher\'s reasonableness answer'
                 + (' (comparison queries)' if full else ''),
@@ -444,8 +450,9 @@ def report(result, design, k=None):
                       trial_centric=f'{titles["trial_centric"]} (95% CIs bootstrap queries)')
         out += ['## Decision model by ranker denominator', '',
                 'The tables above, over one ranker\'s own top-20 lists instead of the merged union: one row per unique '
-                'pair of its lists (boilerplate: per unique combination of the two boilerplate texts); no per-criterion '
-                f'rows. {note}', '']
+                'pair of its lists (boilerplate: per unique combination of the two boilerplate texts); per-criterion '
+                'rows only for the rankers whose lists the sampled lines came from'
+                + (f' ({sampled_lines})' if criteria else '') + f'. {note}', '']
         for ranker, entry in by_ranker.items():
             c = entry['counts']
             share = (f" ({c['boilerplate_combinations_labeled'] / c['boilerplate_combinations']:.1%})"
@@ -467,15 +474,25 @@ def report(result, design, k=None):
             'numbers measure fidelity to the teacher on real summaries, not clinical accuracy.',
             '- The validation split is a development set: tuning on it is fine; the test split stays untouched.',
             '- Only pairs on some ranker\'s top-20 list are labeled, so the decision-model metrics are conditional on '
-            'retrieval (selection-conditioned)' + (', and the per-criterion lines are a stratified sample (workflow x '
-                                                    'ranker) of those pairs, pooled without weights.' if criteria else '.'),
+            'retrieval (selection-conditioned)' + (f', and the per-criterion lines are {sampled_lines}, pooled without '
+                                                    'weights.' if criteria else '.'),
             '- Patient summaries were made by the same teacher family from notes up to 14 days before the plan start; '
             'trial listings are the 2026-10-15 ClinicalTrials.gov export, not the trial as it stood at the index date.',
             '- MatchMiner-AI is a research prioritization tool; scores are screening signals for human review.']
     return '\n'.join(out) + '\n'
 
 
-def coverage(sample, criteria, composite=False):
+def criteria_sample_text(design):
+    """How the per-criterion lines were drawn, from a lists stage's ``criteria_sample.json`` (None: the stratified
+    workflow x ranker sample of lists ab and c)."""
+    if design and design.get('kind') == 'query_sample':
+        return (f"{design['lines_per_pair']} seeded lines per pair of ranker (d)'s top-20 lists for a seeded "
+                f"{design['query_fraction']:.0%} of the queries (patient-centric: persons, all their index events; "
+                f"trial-centric: cohorts)")
+    return 'a stratified sample (workflow x ranker) of those pairs'
+
+
+def coverage(sample, criteria, composite=False, criteria_design=None):
     """Design lines of a full-denominator report: which queries each table covers (``composite``: with (d))."""
     counts = {w: (len(queries(sample, w)), len(queries(sample, w, comparison=True))) for w in WORKFLOWS}
     (patients, compared_p), (cohorts, compared_c) = counts['patient_centric'], counts['trial_centric']
@@ -489,8 +506,11 @@ def coverage(sample, criteria, composite=False):
             'events of one patient together) or trials (trial-centric: all cohorts of one trial together).',
             'Decision-model tables: every teacher-labeled pair of the merged union, that is (a) and (b) top 20 of the '
             f'comparison queries and {"(c) and (d)" if composite else "(c)"} top 20 of every query' + (
+                '; no per-criterion rows (not run).' if not criteria else
+                f'; per-criterion lines: {criteria_sample_text(criteria_design)}.'
+                if (criteria_design or {}).get('kind') == 'query_sample' else
                 '; per-criterion lines: the stratified sample ((a) and (b) strata from the comparison queries, (c) '
-                'strata from every query).' if criteria else '; no per-criterion rows (not run).')]
+                'strata from every query).')]
 
 
 def main(argv=None):
@@ -507,6 +527,8 @@ def main(argv=None):
     p.add_argument('--decide-match', required=True)
     p.add_argument('--decide-boilerplate', required=True)
     p.add_argument('--decide-criteria', help='decide.py criteria stage directory (with --criteria-labels)')
+    p.add_argument('--criteria-sample', help='The lists stage that drew the sampled lines (its criteria_sample.json '
+                   'design goes into metrics.json and the report; with --criteria-labels)')
     p.add_argument('--draws', type=int, default=1000)
     p.add_argument('--bins', type=int, default=10)
     p.add_argument('--seed', type=int, default=42)
@@ -516,6 +538,8 @@ def main(argv=None):
     criteria = bool(args.criteria_labels)
     if criteria != bool(args.decide_criteria):
         p.error('give --criteria-labels and --decide-criteria together (or neither: no per-criterion rows)')
+    if args.criteria_sample and not criteria:
+        p.error('--criteria-sample needs --criteria-labels and --decide-criteria')
     private()
     sources = dict(corpus=args.corpus, lists=args.lists, lists_ab=args.lists_ab, retrieval=args.retrieval,
                    decide_match=args.decide_match, decide_boilerplate=args.decide_boilerplate)
@@ -523,6 +547,10 @@ def main(argv=None):
     if criteria:  # the identity has no criteria inputs without them
         sources['decide_criteria'] = args.decide_criteria
         labels.append(('criteria', args.criteria_labels))
+    if args.criteria_sample:
+        sources['criteria_sample'] = args.criteria_sample
+    criteria_design = (json.loads((Path(args.criteria_sample) / 'criteria_sample.json').read_text())
+                       if args.criteria_sample else None)
     identity = dict(version=VERSION, draws=args.draws, bins=args.bins, seed=args.seed,
                     inputs={k: stage.receipt_id(v) for k, v in sources.items()},
                     labels={kind: [stage.receipt_id(d) for d in dirs] for kind, dirs in labels})
@@ -595,6 +623,23 @@ def main(argv=None):
         def person_boilerplate_table(combos):  # pooled: clustered by the labeled combination's patient
             return boilerplate_table(combos, [bp_teacher[c]['person'] for c in combos.combination])
 
+        def criterion_tables(subset, clusters):
+            """The three per-criterion rows (all, inclusion and exclusion lines) of ``subset``'s sampled lines, with
+            ``clusters(subset)`` the cluster of each line."""
+            out = {}
+            for name, part in (('criterion (all lines)', subset),
+                               ('criterion (inclusion lines)', subset[subset.criterion_type == 'inclusion']),
+                               ('criterion (exclusion lines)', subset[subset.criterion_type == 'exclusion'])):
+                out[name] = clustered_bootstrap(part.yes.to_numpy(), part.p_yes.to_numpy(), clusters(part),
+                                                draws=args.draws, seed=args.seed, bins=args.bins)
+            return out
+
+        def by_person(part):
+            return [persons[p_] for p_ in part.patient_id]
+
+        def by_query(query_of):
+            return lambda part: [query_of.get((a, b), a) for a, b in zip(part.patient_id, part.cohort_id)]
+
         def workflow_tables(frame, workflow):
             """One workflow's match and boilerplate tables over the labeled pairs of ``frame`` (the union's or one
             ranker's list rows), clustered by query; and each pair's query."""
@@ -611,26 +656,17 @@ def main(argv=None):
         combos = bp.drop_duplicates('combination')
         combos = combos[combos.combination.isin(bp_teacher)]
         pooled['boilerplate'] = person_boilerplate_table(combos)
-        for name, subset in (() if crit is None else (
-                ('criterion (all lines)', crit), ('criterion (inclusion lines)', crit[crit.criterion_type == 'inclusion']),
-                ('criterion (exclusion lines)', crit[crit.criterion_type == 'exclusion']))):
-            pooled[name] = clustered_bootstrap(subset.yes.to_numpy(), subset.p_yes.to_numpy(),
-                                               [persons[p_] for p_ in subset.patient_id], draws=args.draws,
-                                               seed=args.seed, bins=args.bins)
+        if crit is not None:
+            pooled.update(criterion_tables(crit, by_person))
         result['decision'] = dict(pooled=pooled)
+        if criteria_design:
+            result['criteria_sample'] = criteria_design
         for workflow in WORKFLOWS:
             tables, query_of = workflow_tables(union, workflow)
-            w_crit = None if crit is None else crit[crit.stratum.str.startswith(workflow + '/')]
-            for name, subset in (() if w_crit is None else (
-                    ('criterion (all lines)', w_crit),
-                    ('criterion (inclusion lines)', w_crit[w_crit.criterion_type == 'inclusion']),
-                    ('criterion (exclusion lines)', w_crit[w_crit.criterion_type == 'exclusion']))):
-                tables[name] = clustered_bootstrap(
-                    subset.yes.to_numpy(), subset.p_yes.to_numpy(),
-                    [query_of.get((a, b), a) for a, b in zip(subset.patient_id, subset.cohort_id)],
-                    draws=args.draws, seed=args.seed, bins=args.bins)
+            if crit is not None:
+                tables.update(criterion_tables(crit[crit.stratum.str.startswith(workflow + '/')], by_query(query_of)))
             result['decision'][workflow] = tables
-        # --- the same tables over each ranker's own lists (no per-criterion rows)
+        # --- the same tables over each ranker's own lists (per-criterion rows: the lines of that ranker's strata)
         patient_code = text_codes({row['id']: row.get('boilerplate') or '' for row in patient_rows})
         cohort_code = text_codes({row['id']: row['boilerplate'] for row in cohort_rows
                                   if (row.get('boilerplate') or '').strip()})
@@ -650,9 +686,16 @@ def main(argv=None):
                                      boilerplate_combinations_labeled=int(len(r_combos))))
             entry['pooled'] = decision_tables(r_labeled, lambda k: persons[k[0]])
             entry['pooled']['boilerplate'] = person_boilerplate_table(r_combos)
+            r_crit = None if crit is None else crit[crit.stratum.str.endswith('/' + ranker)]
+            if r_crit is not None and len(r_crit):
+                entry['pooled'].update(criterion_tables(r_crit, by_person))
+                entry['counts']['criteria_lines'] = int(len(r_crit))
             for workflow in WORKFLOWS:
                 if (part.workflow == workflow).any():
-                    entry[workflow] = workflow_tables(part, workflow)[0]
+                    entry[workflow], query_of = workflow_tables(part, workflow)
+                    w_crit = None if r_crit is None else r_crit[r_crit.stratum.str.startswith(workflow + '/')]
+                    if w_crit is not None and len(w_crit):
+                        entry[workflow].update(criterion_tables(w_crit, by_query(query_of)))
             by_ranker[ranker] = entry
             log(f'metrics by ranker: {ranker}: {entry["counts"]}')
         counts = dict(union_pairs=int(len(pairs)), union_pairs_with_match_labels=int(len(labeled)),
@@ -665,7 +708,8 @@ def main(argv=None):
         write_json(output / 'metrics.json', result)
         design = json.loads((output.parent / 'design_notes.json').read_text()) if (output.parent / 'design_notes.json').exists() else []
         if full:
-            design = design + coverage(sample, criteria, composite=RANKERS[3] in set(lists.ranker))
+            design = design + coverage(sample, criteria, composite=RANKERS[3] in set(lists.ranker),
+                                       criteria_design=criteria_design)
         depth = ((stage.read_receipt(args.lists) or {}).get('content') or {}).get('k')
         (output / 'report.md').write_text(report(result, design + [f'{name}: {v:,}' for name, v in counts.items()], depth))
         log(f'metrics: {counts}')

@@ -469,13 +469,24 @@ def retrieval_section(metrics: dict, k_binding: dict | None) -> list:
     return out
 
 
+def criteria_sample_text(metrics: dict) -> str:
+    """How the per-criterion lines were drawn (metrics v6 ``criteria_sample``; older runs: the stratified sample)."""
+    sample = metrics.get("criteria_sample") or {}
+    if sample.get("kind") == "query_sample" and sample.get("query_fraction") and sample.get("lines_per_pair"):
+        return (f"{sample['lines_per_pair']} seeded lines per pair of ranker D's top 20 for a seeded "
+                f"{sample['query_fraction']:.0%} of the queries (patients for trials for a patient, cohorts for "
+                "patients for a cohort)")
+    return "a stratified sample"
+
+
 def decision_section(metrics: dict) -> list:
     decision = metrics.get("decision")
     if not decision:
         return []
     out = [PageBreak(), p("Decision model against the teacher", H1),
            p("On the merged top-20 pairs of the rankers: one row per unique pair (boilerplate: per unique "
-             "combination of the two boilerplate texts; criteria: a stratified sample). Yes means potentially "
+             f"combination of the two boilerplate texts; criteria: {escape(criteria_sample_text(metrics))}). Yes "
+             "means potentially "
              "eligible or not clearly failing; for the cancer type, burden, treatment history and biomarker questions, "
              "yes means the cohort specifically requires it and the patient is documented to meet it. AUPRC (no) "
              "scores 1 - P(yes) against the no class; its chance level is the no prevalence (base). 95% intervals "
@@ -550,8 +561,9 @@ def decision_by_ranker_section(metrics: dict, k=None, *, mode: str = "real") -> 
     rankers = [r for r, _ in RANKERS if r in by_ranker] + [r for r in by_ranker if r not in dict(RANKERS)]
     out = [Spacer(1, 10), CondPageBreak(260), p("Decision model by ranker denominator", H1),
            p("The decision model against the teacher on each ranker's own top-20 lists instead of their merged union: "
-             "one row per unique pair of the ranker's lists (boilerplate: per unique combination of the two boilerplate "
-             "texts). Prevalence is the teacher's yes rate. 95% intervals resample patients (pooled) or queries (per "
+             "one row per unique pair of the ranker's lists (criteria: only for the rankers the lines were sampled "
+             f"from, {escape(criteria_sample_text(metrics))}; boilerplate: per unique combination of the two "
+             "boilerplate texts). Prevalence is the teacher's yes rate. 95% intervals resample patients (pooled) or queries (per "
              "workflow)." + (f" Rows with fewer than {SMALL_COUNT} pairs or clusters show n&lt;{SMALL_COUNT}."
                              if mode == "real" else ""), BODY)]
     head = ["Question", "Denominator", "n (clusters)", "Prevalence", "AUROC", "", "AUPRC (yes)", "Brier", "ECE",
@@ -566,8 +578,10 @@ def decision_by_ranker_section(metrics: dict, k=None, *, mode: str = "real") -> 
                                                        (m.get("auroc") or {}).get("high"))], [1])
         data, spans = [[p(h, HEAD_RIGHT if i in (2, 3) else HEAD) for i, h in enumerate(head)]], []
         for family in families:
-            spans.append(((0, len(data)), (0, len(data) + len(rankers) - 1)))
-            for i, ranker in enumerate(rankers):
+            # criterion rows exist only for the rankers whose lists the lines were sampled from
+            shown = [r for r in rankers if family in tables[r]] if family.startswith("criterion") else rankers
+            spans.append(((0, len(data)), (0, len(data) + len(shown) - 1)))
+            for i, ranker in enumerate(shown):
                 m = tables[ranker].get(family) or {}
                 first = [p(f"<b>{escape(FAMILY_LABELS.get(family, family))}</b>") if i == 0 else "",
                          p(escape(denominator_label(ranker, k)))]
