@@ -197,7 +197,7 @@ def extraction_results(units, ref):
     }
 
 
-def summary_results(units, ref):
+def summary_results(units, ref, items=()):
     def rows(kind, positive, key_prefix=None):
         return [(u['item_id'], u['weight'], int(ref[u['unit_id']] in positive)) for u in units
                 if u['kind'] == kind and u['unit_id'] in ref and (key_prefix is None or u['key'] == key_prefix)]
@@ -213,6 +213,17 @@ def summary_results(units, ref):
         [(item, weight, int(any(flags))) for (item, weight), flags in by_item.items()])
     sections = sorted({u['key'].split('/', 1)[1] for u in units if u['kind'] == 'omission'})
     out['major omissions by section'] = {s: rate(rows('omission', {'major'}, f'omission/{s}')) for s in sections}
+    # The summary's own New treatment reasonable answer against the reference answer (summaries with the section).
+    own = {i['item_id']: i.get('new_treatment') for i in items}
+    graded = [(u['item_id'], u['weight'], ref[u['unit_id']], own.get(u['item_id'])) for u in units
+              if u['kind'] == 'new_treatment' and u['unit_id'] in ref and own.get(u['item_id']) in ('yes', 'no')]
+    if graded:
+        out['new treatment reasonable: summary answer differs from the reference'] = rate(
+            [(item, weight, int(gold != answer)) for item, weight, gold, answer in graded])
+        out['new treatment reasonable: summary says Yes where the reference says No'] = rate(
+            [(item, weight, int(answer == 'yes')) for item, weight, gold, answer in graded if gold == 'no'])
+        out['new treatment reasonable: summary says No where the reference says Yes'] = rate(
+            [(item, weight, int(answer == 'no')) for item, weight, gold, answer in graded if gold == 'yes'])
     return out
 
 
@@ -255,7 +266,7 @@ def metrics(run_dir):
         if component == 'extraction':
             entry['results'] = extraction_results(mine, ref)
         elif component == 'summary':
-            entry['results'] = summary_results(mine, ref)
+            entry['results'] = summary_results(mine, ref, items)
         else:
             entry['results'] = decision_results(mine, ref, items)
         result['components'][component] = entry

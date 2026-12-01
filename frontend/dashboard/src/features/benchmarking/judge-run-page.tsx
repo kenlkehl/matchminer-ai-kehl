@@ -59,6 +59,7 @@ export const KIND_LABELS: Record<string, string> = {
   overall: "Overall",
   statement: "Statement",
   omission: "Omissions in a section",
+  new_treatment: "New treatment reasonable (reviewer's own answer)",
   reasonableness: "Reasonableness",
   cancer_type: "Cancer type",
   burden: "Burden",

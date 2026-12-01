@@ -154,6 +154,13 @@ and `AZURE_OPENAI_DEPLOYMENT`) with an Entra token from the Azure CLI (`--az`), 
 401 or 403; a run that holds its answers too compares the pair `--judges` names. `judge_worker --dry-run` prices the remaining
 requests without sending any, and `--max-usd` caps a judge's spending. The judge prompts are `prompts/judge.*.txt`.
 
+A summary with a New treatment reasonable section (the summary's third section) has it judged as one statement, by
+the rules the summarizer's instructions give for it, and each judge also answers the section's question itself
+(`new_treatment_reasonable`: yes, no, or not_applicable without the section). That answer is a `new_treatment` unit,
+compared, adjudicated and given a reference like the others; metrics report how often the summary's own answer differs
+from the reference, and in which direction. Answers collected before the field existed stay readable, without that
+unit.
+
 A synthetic judge run builds its items from a synthetic fidelity run: `build_items --synthetic-notes
 <all_synthetic_notes.parquet> --synthetic-summaries <patient_summaries_with_spaces.parquet> --synthetic-prompts
 <the prompts of the code snapshot that wrote the summaries> --components summary decision`. The extraction component
