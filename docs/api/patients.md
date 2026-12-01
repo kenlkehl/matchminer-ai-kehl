@@ -53,7 +53,8 @@ The New treatment reasonable section comes last in the complete summary and is i
 section, so TrialSpace and the decision model read what they were trained on. It answers whether considering a new
 anti-cancer treatment is reasonable as of the most recent note: Yes for a new untreated diagnosis (even with treatment
 planned), progression or persistent disease with nothing new started since, toxicity that ended the current
-treatment, or adjuvant therapy planned but not started after surgery; No otherwise, and for hospice, a documented
+treatment, adjuvant therapy planned but not started after surgery (not after neoadjuvant treatment while surgery is
+still to come), or maintenance therapy planned but not started after a completed course; No otherwise, and for hospice, a documented
 decision not to pursue further therapy, or a plan to observe. Supportive and bridging treatment do not count as a new
 treatment. The prompt (`patient.serial.user.primer.txt`) states the rules in full.
 
