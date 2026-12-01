@@ -25,6 +25,10 @@ then summarized chunk by chunk:
 
 1. **Order:** notes are sorted by date, undated notes last; notes without text are dropped.
 2. **Repeated sentences:** a sentence repeated across the patient's notes is kept only where it first appears.
+   Before that, each Epic Oncology History treatment entry (`<start> - [<end>] Systemic Therapy ...`, from a Beacon
+   treatment plan or written by a clinician) is prefixed with "Epic treatment plan header, which may describe either
+   planned treatment or actually administered treatment: ", since a plan opened and closed without a dose otherwise
+   reads as treatment given (`tag_epic_treatment_plan_entries`; synthetic notes have no such entries).
 3. **Chunks:** the notes are joined under `=== Clinical Note dated <date> ===` headers and split into overlapping
    token chunks (`patient.chunk_size` 50,000 and `patient.chunk_overlap` 500, counted with the patient model's
    tokenizer).

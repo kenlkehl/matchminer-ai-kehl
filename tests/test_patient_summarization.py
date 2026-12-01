@@ -268,6 +268,22 @@ def test_prepare_patient_notes_labels_missing_pdf_date_as_unknown():
     assert "=== Clinical Note dated unknown date ===" in chunks.loc[0, "chunk_text"]
 
 
+def test_prepare_patient_notes_labels_epic_treatment_plan_entries():
+    from matchminer_ai.patients.prepare import EPIC_TREATMENT_PLAN_TAG, tag_epic_treatment_plan_entries
+
+    text = ("Breast cancer 6/18/2015 Initial Diagnosis 3/25/2021 - 3/25/2021 Systemic Therapy Supportive; DRUGA "
+            "A B, MD 4/27/2021 -\nSystemic Therapy Palliative; DRUGB/DRUGC A B, MD. Started drug D 5/1/2021. "
+            "4/2009 - 10/2009 Systemic Therapy She received DRUGE x6.")
+    tagged = tag_epic_treatment_plan_entries(text)
+    assert tagged.count(EPIC_TREATMENT_PLAN_TAG) == 3
+    assert EPIC_TREATMENT_PLAN_TAG + "3/25/2021 - 3/25/2021 Systemic Therapy Supportive; DRUGA" in tagged
+    assert tag_epic_treatment_plan_entries(tagged) == tagged  # idempotent
+    assert tag_epic_treatment_plan_entries("Started drug D 5/1/2021.") == "Started drug D 5/1/2021."
+    notes = pd.DataFrame([{"patient_id": "P1", "note_text": text, "note_date": "2021-04-27"}])
+    chunk = prepare_patient_notes(notes, MockTokenizer(), chunk_size=1000, chunk_overlap=5).loc[0, "chunk_text"]
+    assert chunk.count(EPIC_TREATMENT_PLAN_TAG) == 3
+
+
 def test_clean_bad_data():
     """Remove empty and no-information summaries while retaining other text."""
     summaries = pd.DataFrame(
