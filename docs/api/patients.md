@@ -54,9 +54,9 @@ section, so TrialSpace and the decision model read what they were trained on. It
 anti-cancer treatment is reasonable as of the most recent note: Yes for a new untreated diagnosis (even with treatment
 planned), progression or persistent disease with nothing new started since, toxicity that ended the current
 treatment, adjuvant therapy planned but not started after surgery (not after neoadjuvant treatment while surgery is
-still to come), or maintenance therapy planned but not started after a completed course; No otherwise, and for hospice, a documented
+still to come), or consolidation or maintenance therapy planned but not started after a completed phase; No otherwise, and for hospice, a documented
 decision not to pursue further therapy, or a plan to observe. Supportive and bridging treatment do not count as a new
-treatment. The prompt (`patient.serial.user.primer.txt`) states the rules in full.
+treatment. Suspected progression or recurrence counts as progression; a suspected new cancer is not a diagnosis. The prompt (`patient.serial.user.primer.txt`) states the rules in full.
 
 The complete summary holds the cancer-history fields (age, sex, cancer type, histology, current extent, biomarkers,
 treatment history; one block per active cancer) and ends with the boilerplate section:
