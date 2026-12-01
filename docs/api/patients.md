@@ -45,6 +45,17 @@ One row per patient:
 | `patient_summary` | The complete summary. | The per-criterion check, serial updates, summary-quality checks |
 | `cancer_history_summary` | The **key** section: the text before `Other relevant history:`. | TrialSpace retrieval, the decision model's match questions |
 | `general_exclusion_criteria_evidence` | The **boilerplate** section: the text after that heading (`Not documented.` when absent). | The decision model's boilerplate question |
+| `new_treatment_reasonable_text` | The **New treatment reasonable** section: `Yes:` or `No:` and a one-sentence reason (None when the summary has none). | People (the dashboard shows it); no model |
+| `new_treatment_reasonable` | Its answer: True for Yes, False for No, None otherwise. | |
+| `new_treatment_reasonable_as_of` | The date the section describes: `last_note_date` (None without a section). The model writes no date. | |
+
+The New treatment reasonable section comes last in the complete summary and is in neither the key nor the boilerplate
+section, so TrialSpace and the decision model read what they were trained on. It answers whether considering a new
+anti-cancer treatment is reasonable as of the most recent note: Yes for a new untreated diagnosis (even with treatment
+planned), progression or persistent disease with nothing new started since, toxicity that ended the current
+treatment, or adjuvant therapy planned but not started after surgery; No otherwise, and for hospice, a documented
+decision not to pursue further therapy, or a plan to observe. Supportive and bridging treatment do not count as a new
+treatment. The prompt (`patient.serial.user.primer.txt`) states the rules in full.
 
 The complete summary holds the cancer-history fields (age, sex, cancer type, histology, current extent, biomarkers,
 treatment history; one block per active cancer) and ends with the boilerplate section:
@@ -117,8 +128,10 @@ The summary can be given in any of these layouts; the first one present is used:
 
 - `patient_summary_with_boilerplate`: a complete summary;
 - `cancer_history_summary` and `general_exclusion_criteria_evidence`: this
-  function's own output, so a result can be passed back with new notes;
-- `patient_summary` and `patient_boilerplate_text`: the training pipeline's output;
+  function's own output, so a result can be passed back with new notes (with
+  `new_treatment_reasonable_text`, when present, as the third section);
+- `patient_summary` and `patient_boilerplate_text`: the training pipeline's output
+  (with `patient_new_treatment_text` when present);
 - `patient_summary` alone: a complete summary.
 
 **`last_note_date`** (optional) is the date of the last note an existing summary

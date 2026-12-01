@@ -101,6 +101,7 @@ def router(state: DashState) -> APIRouter:
     def patient(pid: str):
         entity = state.patient_entity(pid)
         return {**state.patient_summary(pid), "key": entity["key"], "boilerplate": entity["boilerplate"],
+                "new_treatment": entity.get("new_treatment"),
                 "cancer_type_labels": type_labels(state.patient_summary(pid).get("cancer_types") or [])}
 
     @api.get("/api/patients/{pid}/notes")

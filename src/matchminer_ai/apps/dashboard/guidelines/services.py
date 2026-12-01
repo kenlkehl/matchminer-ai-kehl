@@ -289,11 +289,17 @@ class Inference:
             # The hosted OpenRouter key's quota (its own fixed text, which says what to do), else the generic text.
             raise InputError(hosted_stop(self.settings.api_key_ref)
                              or "The summarizer did not return one usable patient summary.")
+        from ..core.corpus import new_treatment_view
+
+        row = result.iloc[0]
         return {
-            "summary": str(result.iloc[0].cancer_history_summary),
+            "summary": str(row.cancer_history_summary),
             "exclusion_evidence": str(
-                result.iloc[0].get("general_exclusion_criteria_evidence", "")
+                row.get("general_exclusion_criteria_evidence", "")
             ),
+            # Not editable and read by no model: shown beside the summary while the summary is the generated one.
+            "new_treatment": new_treatment_view(row.get("new_treatment_reasonable_text"),
+                                                row.get("new_treatment_reasonable_as_of")),
         }
 
     def review_workup(

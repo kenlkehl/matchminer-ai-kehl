@@ -293,8 +293,10 @@ def _prepare_notes_local(source, spaces_path, destination, patients_path, *, anc
 def prepare_summaries(source, patients_path, destination):
     """Final summaries with their two sections kept apart: patient_summary is the key section
     (the cancer history, which TrialSpace and the decision model's match questions read) and
-    patient_boilerplate_text the boilerplate section (other relevant history, which its boilerplate question reads)."""
-    from matchminer_ai.patients.postprocess import normalize_patient_summary, split_patient_summary
+    patient_boilerplate_text the boilerplate section (other relevant history, which its boilerplate question reads).
+    A summary's New treatment reasonable section, which no model reads, is in neither: it goes to
+    patient_new_treatment_text, a column written only when some summary has the section."""
+    from matchminer_ai.patients.postprocess import normalize_patient_summary, split_patient_summary_sections
     frame, patients = pd.read_parquet(source), pd.read_parquet(patients_path)
     for table in (frame, patients):
         if table.pseudo_mrn.isna().any():
@@ -306,10 +308,12 @@ def prepare_summaries(source, patients_path, destination):
         raise ValueError('Summary patient coverage differs from the generated patients')
     if frame.patient_summary.isna().any() or frame.patient_summary.str.strip().eq('').any() or frame.patient_summary.str.lstrip().str.startswith('ERROR:').any():
         raise ValueError('Empty or failed patient summaries must be resolved before training')
-    sections = [split_patient_summary(normalize_patient_summary(row['patient_summary'], row.get('patient_boilerplate_text')))
+    sections = [split_patient_summary_sections(normalize_patient_summary(row['patient_summary'], row.get('patient_boilerplate_text')))
                 for row in frame.to_dict('records')]
-    frame['patient_summary'] = [key for key, _ in sections]
-    frame['patient_boilerplate_text'] = [boilerplate for _, boilerplate in sections]
+    frame['patient_summary'] = [key for key, _, _ in sections]
+    frame['patient_boilerplate_text'] = [boilerplate for _, boilerplate, _ in sections]
+    if any(new_treatment for _, _, new_treatment in sections):
+        frame['patient_new_treatment_text'] = [new_treatment for _, _, new_treatment in sections]
     for column in set(patients) & set(frame) - {'pseudo_mrn'}:
         left = frame.set_index('pseudo_mrn')[column].sort_index().fillna('')
         right = patients.set_index('pseudo_mrn')[column].sort_index().fillna('')

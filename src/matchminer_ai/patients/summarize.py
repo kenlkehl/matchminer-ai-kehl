@@ -31,7 +31,7 @@ from .checkpoints import (
     prepare_checkpoint_dir,
     save_prepared_chunks,
 )
-from .postprocess import OTHER_HISTORY_HEADING, postprocess_patient_summaries
+from .postprocess import NEW_TREATMENT_HEADING, OTHER_HISTORY_HEADING, postprocess_patient_summaries
 from .prepare import prepare_patient_notes
 from .prompt_builder import (
     PromptWorkItem,
@@ -54,19 +54,23 @@ _PROGRESS_LOG_SECONDS = 300.0
 #: before it are summarized again, so notes that arrive late with earlier dates are
 #: not missed (user, 2026-06-25).
 RECENT_SUMMARY_LOOKBACK_DAYS = 10
+# (key, boilerplate, New treatment reasonable section); the third column is optional.
 _SPLIT_LAYOUTS = (
-    ("cancer_history_summary", "general_exclusion_criteria_evidence"),  # package output
-    ("patient_summary", "patient_boilerplate_text"),  # training output
+    ("cancer_history_summary", "general_exclusion_criteria_evidence", "new_treatment_reasonable_text"),  # package
+    ("patient_summary", "patient_boilerplate_text", "patient_new_treatment_text"),  # training output
 )
 
 
-def _joined_summary(key, boilerplate) -> str | None:
-    """One complete summary from its key and boilerplate sections."""
+def _joined_summary(key, boilerplate, new_treatment=None) -> str | None:
+    """One complete summary from its key and boilerplate sections, and its New treatment reasonable section when
+    there is one."""
     key = key.strip() if isinstance(key, str) else ""
     boilerplate = boilerplate.strip() if isinstance(boilerplate, str) else ""
+    new_treatment = new_treatment.strip() if isinstance(new_treatment, str) else ""
     if not key and not boilerplate:
         return None
-    return f"{key}\n\n{OTHER_HISTORY_HEADING}\n{boilerplate or 'Not documented.'}".strip()
+    summary = f"{key}\n\n{OTHER_HISTORY_HEADING}\n{boilerplate or 'Not documented.'}".strip()
+    return summary + f"\n\n{NEW_TREATMENT_HEADING}\n{new_treatment}" if new_treatment else summary
 
 
 def _parse_dates(values: pd.Series) -> pd.Series:
@@ -85,8 +89,9 @@ def validate_existing_summaries(
 
     1. ``patient_summary_with_boilerplate``: a complete summary;
     2. ``cancer_history_summary`` and ``general_exclusion_criteria_evidence``:
-       this package's output sections;
-    3. ``patient_summary`` and ``patient_boilerplate_text``: training output;
+       this package's output sections (with ``new_treatment_reasonable_text`` when present);
+    3. ``patient_summary`` and ``patient_boilerplate_text``: training output (with
+       ``patient_new_treatment_text`` when present);
     4. ``patient_summary`` alone: a complete summary.
 
     With a ``last_note_date`` column (the date of the last note the summary
@@ -99,13 +104,14 @@ def validate_existing_summaries(
     columns = set(existing_summaries.columns)
     normalized = existing_summaries.copy()
     normalized["patient_id"] = normalized["patient_id"].astype(str)
-    split = next((pair for pair in _SPLIT_LAYOUTS if set(pair) <= columns), None)
+    split = next((layout for layout in _SPLIT_LAYOUTS if set(layout[:2]) <= columns), None)
     if "patient_summary_with_boilerplate" in columns:
         summaries = normalized["patient_summary_with_boilerplate"]
     elif split is not None:
+        third = normalized[split[2]] if split[2] in columns else [None] * len(normalized)
         summaries = pd.Series(
-            [_joined_summary(k, b) for k, b in zip(normalized[split[0]],
-                                                   normalized[split[1]], strict=True)],
+            [_joined_summary(k, b, n) for k, b, n in zip(normalized[split[0]], normalized[split[1]], third,
+                                                         strict=True)],
             index=normalized.index, dtype=object)
     elif "patient_summary" in columns:
         summaries = normalized["patient_summary"]

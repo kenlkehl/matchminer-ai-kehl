@@ -507,9 +507,21 @@ export interface PatientSummary {
   has_records?: boolean;
 }
 
+/** A summary's New treatment reasonable section: whether considering a new anti-cancer treatment is reasonable as of
+ *  the summary's last note. No model reads it; it is shown beside the summary. */
+export interface NewTreatment {
+  /** Yes (true) or No (false); null when the section does not start with either. */
+  answer: boolean | null;
+  text: string;
+  /** The last note date of the summarized record, when known. */
+  as_of: string | null;
+}
+
 export interface PatientDetail extends PatientSummary {
   key: string;
   boilerplate: string;
+  /** Absent for summaries made before the section existed and for entered summaries. */
+  new_treatment?: NewTreatment | null;
   cancer_type_labels: string[];
 }
 

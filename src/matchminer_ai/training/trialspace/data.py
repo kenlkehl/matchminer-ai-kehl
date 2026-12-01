@@ -33,6 +33,17 @@ def patient_sections(row):
     return key_section, embedded
 
 
+def patient_new_treatment(row):
+    """A summary row's New treatment reasonable section (None if it has none): its own column
+    (``patient_new_treatment_text`` or ``new_treatment_reasonable_text``), else the section of a complete summary.
+    No model reads it; corpus rows carry it only for display."""
+    from matchminer_ai.patients.postprocess import split_patient_summary_sections
+    explicit = text(row.get('patient_new_treatment_text')) or text(row.get('new_treatment_reasonable_text'))
+    if explicit:
+        return explicit
+    return split_patient_summary_sections(text(row.get('patient_summary')) or text(row.get('cancer_history_summary')))[2]
+
+
 def read_table(path):
     path = Path(path)
     if path.suffix == '.parquet':
@@ -64,6 +75,9 @@ def prepare(patients_path, cohorts_path, output, *, merge_source_splits=False):
             raise ValueError('Missing patient identifier')
         key, boilerplate = patient_sections(row)
         item = dict(id=str(identifier), text=key, boilerplate=boilerplate, split=split_name(row.get('split')))
+        new_treatment = patient_new_treatment(row)
+        if new_treatment:
+            item['new_treatment'] = new_treatment
         origin = row.get('source_trial_id', row.get('nct_id'))
         if isinstance(origin, str) and origin.strip():
             item['source_trial_id'] = origin

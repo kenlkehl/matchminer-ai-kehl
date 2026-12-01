@@ -9,6 +9,7 @@ training                    runtime
 ``pseudo_mrn``              ``patient_id``
 ``patient_summary``         ``cancer_history_summary``
 ``patient_boilerplate_text``  ``general_exclusion_criteria_evidence``
+``patient_new_treatment_text``  ``new_treatment_reasonable_text``
 ``nct_id``                  ``trial_id``
 ``this_space``              ``clinical_space_summary``
 ``trial_boilerplate_text``  ``general_exclusion_criteria``
@@ -30,6 +31,7 @@ TRAINING_TO_RUNTIME = {
     "pseudo_mrn": "patient_id",
     "patient_summary": "cancer_history_summary",
     "patient_boilerplate_text": "general_exclusion_criteria_evidence",
+    "patient_new_treatment_text": "new_treatment_reasonable_text",
     "nct_id": "trial_id",
     "this_space": "clinical_space_summary",
     "trial_boilerplate_text": "general_exclusion_criteria",

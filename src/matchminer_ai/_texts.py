@@ -56,13 +56,15 @@ def patient_boilerplate_texts(df: pd.DataFrame) -> list[str]:
 
 
 def patient_full_texts(df: pd.DataFrame) -> list[str]:
-    """Complete summaries: the key section, then ``Other relevant history:`` and the boilerplate section."""
-    from matchminer_ai.patients.postprocess import normalize_patient_summary
+    """Complete summaries: the key section, then ``Other relevant history:`` and the boilerplate section. A summary's
+    New treatment reasonable section is left out: no model reads it."""
+    from matchminer_ai.patients.postprocess import normalize_patient_summary, split_patient_summary
     if "cancer_history_summary" in df.columns:
         others = (df["general_exclusion_criteria_evidence"].fillna("").astype(str).tolist()
                   if "general_exclusion_criteria_evidence" in df.columns else [""] * len(df))
         return [normalize_patient_summary(key, other or None)
                 for key, other in zip(df["cancer_history_summary"].fillna("").astype(str), others, strict=True)]
     if "patient_summary" in df.columns:
-        return [normalize_patient_summary(text) for text in df["patient_summary"].fillna("").astype(str)]
+        return [normalize_patient_summary(*split_patient_summary(text))
+                for text in df["patient_summary"].fillna("").astype(str)]
     raise ValueError("patient rows need cancer_history_summary or patient_summary")

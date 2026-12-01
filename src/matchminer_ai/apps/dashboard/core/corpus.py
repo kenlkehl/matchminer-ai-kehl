@@ -26,6 +26,17 @@ HEADER = {"age": re.compile(r"^Age:\s*(.+)$", re.I), "sex": re.compile(r"^Sex:\s
 SEARCH_SCOPES = ("text", "fields")  # the list search: whole texts, or the IDs and short identifying fields
 
 
+def new_treatment_view(text, as_of=None) -> dict | None:
+    """A summary's New treatment reasonable section for the app: ``answer`` (True, False or None when the section
+    does not start Yes/No), ``text`` and ``as_of`` (the summary's last note date, when known); None without one."""
+    from matchminer_ai.patients.postprocess import new_treatment_answer
+
+    if not isinstance(text, str) or not text.strip():
+        return None
+    return {"answer": new_treatment_answer(text), "text": text.strip(),
+            "as_of": as_of if isinstance(as_of, str) and as_of.strip() else None}
+
+
 def parse_header(text: str) -> dict:
     """Age, sex, cancer type and histology from the first lines of a key summary section (when present)."""
     found = {}
