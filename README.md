@@ -7,10 +7,15 @@ trials for a patient, and patients for a trial. The method is described in
 [Altreuter et al., *MatchMiner-AI: An Open-Source Solution for Cancer Clinical Trial Matching*](https://doi.org/10.48550/arXiv.2412.17228).
 
 This repository holds the whole pipeline in one Python package, `matchminer_ai`:
-- the runtime stages, prompts and default configuration;
+- the runtime matching stages, prompts and default configuration;
+- components for related review work (see [Beyond matching](#beyond-matching)):
+  - GoodOption drug evidence: a catalog of trials' drugs and the evidence for them, and scoring of a trial's drugs
+    as options for a patient;
+  - guideline catalogs, with workup checks and guideline concordance reviews;
+  - structured clinical extraction, and criteria screening from its records;
 - the training code that produces the models;
 - the evaluations;
-- two web applications built on the package.
+- the dashboard, a web application built on the package.
 
 Training renders its examples with the same prompts, text formats and schemas the runtime uses, so a model is
 trained on exactly what it sees in use.
@@ -174,6 +179,7 @@ The package also has components for related review work. Each produces research 
 | Workup checks | Whether a guideline's workup was done, from the extraction records (compiled queries, or an LLM SQL agent in `patients.workup_sql`) or from the notes (`patients.review_patient_workup`). | [Extraction-based](docs/api/workup-queries.md), [SQL agent](docs/api/workup-sql.md), [Patients](docs/api/patients.md#workup-documentation-review) |
 | Criteria screening from records | Whether a patient's extraction records satisfy or clearly fail each criteria line of a trial cohort, one query per line (compiled queries, or the SQL agent), run in code over one patient or many: `matching.structured_criteria`. | [Structured-record criteria](docs/api/structured-criteria.md) |
 | Population workup | Patients who fit a guideline space, retrieved and scored, then reviewed against its workup: `matching.retrieve_guideline_patients`, `population.review_population_workup`. | [Population workup](docs/user-guide/population-workup.md) |
+| Guideline concordance | Each patient anchored at a note by their provider, matched to their most relevant guideline space, and checked against its workup; results per patient and by provider and department: `python -m matchminer_ai.population.review`. | [Anchored guideline concordance](docs/user-guide/population-concordance.md) |
 | Note-search question answering | An LLM answers questions about a patient by searching the notes in an isolated Python REPL: `patients.answer_patient_questions`. | [Note search](docs/user-guide/note-search-qa.md) |
 | Supporting tools | Local PDF text extraction with OCR (`ocr_pdf`); token attribution for a decision-model answer (`matching.interpret_match_quality`); choosing how far down a trial's ranked patient list to score (`matching.find_trial_centric_cutoff`). | [Documents](docs/api/documents.md), [Match quality](docs/api/match-quality.md), [Candidate matching](docs/api/candidate-matching.md) |
 
@@ -206,7 +212,8 @@ See [Evaluations](docs/evaluation/index.md).
 
 - **Dashboard** (`mmai-dashboard --mode real|synthetic`): one app. **Clinical trial management** shows a site's trial
   cohorts, tracks their enrollment slots, edited criteria and subcohorts, and finds patients for a cohort; **Guideline concordance reporting** checks a patient population's guideline
-  concordance; **Patient-centric search** finds trials and guideline considerations for one patient; **Assistant**
+  concordance; **Patient-centric search** finds trials and guideline considerations for one patient, and the Good
+  option check scores a trial's drugs for that patient from a GoodOption catalog; **Assistant**
   answers questions about the trials and patients in a chat, asking what ambiguous clinical concepts mean;
   **Benchmarking** shows evaluation runs and adjudicates LLM-judge disagreements; **How this works** shows how the
   models are trained and the structured extraction data model. Real mode reads real trials and patients, listens on loopback only and
@@ -217,7 +224,9 @@ See [Evaluations](docs/evaluation/index.md).
 
 ```text
 src/matchminer_ai/
-  trials/ patients/ embedding/ matching/   the runtime stages
+  trials/ patients/ embedding/ matching/   the runtime stages; trials/ also builds the GoodOption and guideline
+                                           catalogs, and matching/ scores patients against them
+  population/                              population workup and guideline concordance reviews
   llm/ labeling/ prompts/ presets/         LLM clients, the teacher labeler, prompt templates, default configuration
   schema.py                                training-to-runtime column names
   training/ evaluation/ apps/              training, evaluations, web apps
