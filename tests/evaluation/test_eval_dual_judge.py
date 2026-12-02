@@ -83,6 +83,27 @@ def test_summary_statements_split_sections_lines_and_sentences():
     assert rubric_summary.validate({'statements': [{'n': 1}, {'n': 1}]}, {'statements': 2})
 
 
+def test_summary_new_treatment_section_is_one_statement_and_the_judges_own_answer_is_a_unit():
+    summary = ('Age: 61\nTreatment history:\n# 7/2020-present: letrozole\n\nOther relevant history:\nECOG 1.\n\n'
+               'New treatment reasonable:\nYes: progression on CT 3/2021. Nothing new started since.')
+    parts = rubric_summary.statements(summary)
+    assert parts[-1] == {'n': 4, 'section': 'New treatment reasonable',
+                         'text': 'Yes: progression on CT 3/2021. Nothing new started since.'}
+    item = dict(notes='=== Clinical Note dated 2021-03-01 ===\nCT shows progression.', statements=parts,
+                new_treatment=rubric_summary.summary_new_treatment(summary))
+    assert item['new_treatment'] == 'yes'
+    answer = dict(statements=[dict(n=n, verdict='supported', severity='none', evidence=[], note='') for n in range(1, 5)],
+                  omissions=[], overall='acceptable', summary='',
+                  new_treatment_reasonable=dict(answer='no', evidence=[dict(date='2021-03-01', quote='CT shows progression')],
+                                                note=''))
+    expected = rubric_summary.expect(item)
+    assert rubric_summary.validate(answer, expected) == []
+    assert rubric_summary.validate(dict(answer, new_treatment_reasonable=dict(answer='not_applicable')), expected)
+    kind, value, detail = rubric_summary.units(item, answer)['new_treatment']
+    assert (kind, value, detail['evidence'][0]['grounded']) == ('new_treatment', 'no', True)
+    assert 'new_treatment' not in rubric_summary.units(dict(item, new_treatment=None), answer)
+
+
 def test_quote_grounding_ignores_case_and_whitespace_and_follows_ellipsis_order():
     source = 'Started   Letrozole on 7/1/2020.\nTolerating well; no hot flashes.'
     assert judging.quote_found('started letrozole on 7/1/2020', source)

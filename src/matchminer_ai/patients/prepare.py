@@ -11,11 +11,27 @@ import pandas as pd
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 _DATE_HEADER_RE = re.compile(r"=== Clinical Note dated (.+?) ===")
 
+# Epic's Oncology History lists treatment episodes as "<start> - [<end>] Systemic Therapy ...", either from Beacon
+# treatment plans ("Palliative; <PLAN NAME> <provider>") or written by a clinician. Their dates are the plan's, so a plan
+# opened and closed without a dose reads as treatment given; each entry is labeled so the summarizer can tell.
+EPIC_TREATMENT_PLAN_TAG = (
+    "Epic treatment plan header, which may describe either planned treatment or actually administered treatment: "
+)
+_EPIC_TREATMENT_PLAN_RE = re.compile(
+    r"(?<!actually administered treatment: )(?<![\w/])(?:\d{1,2}/){0,2}\d{4}\s*-\s*(?:(?:\d{1,2}/){0,2}\d{4}\s+)?"
+    r"Systemic\s+Therapy\b"
+)
+
+
+def tag_epic_treatment_plan_entries(text: str) -> str:
+    """Label each Epic Oncology History treatment entry (idempotent; text without one is unchanged)."""
+    return _EPIC_TREATMENT_PLAN_RE.sub(lambda m: EPIC_TREATMENT_PLAN_TAG + m.group(0), text)
+
 
 def validate_note_inputs(
     notes: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Validate and normalize note-level patient inputs."""
+    """Validate and normalize note-level patient inputs; Epic treatment plan entries are labeled."""
     required_columns = ["patient_id", "note_text", "note_date"]
     missing = [column for column in required_columns if column not in notes.columns]
     if missing:
@@ -27,7 +43,7 @@ def validate_note_inputs(
 
     normalized = notes.copy()
     normalized = normalized[normalized["note_text"].notna()].copy()
-    normalized["note_text"] = normalized["note_text"].astype(str)
+    normalized["note_text"] = normalized["note_text"].astype(str).map(tag_epic_treatment_plan_entries)
     normalized["patient_id"] = normalized["patient_id"].astype(str)
     return normalized
 
@@ -182,5 +198,6 @@ __all__ = [
     "concatenate_and_chunk_notes",
     "deduplicate_patient_notes",
     "prepare_patient_notes",
+    "tag_epic_treatment_plan_entries",
     "validate_note_inputs",
 ]

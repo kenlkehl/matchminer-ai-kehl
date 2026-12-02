@@ -200,6 +200,27 @@ def test_summary_sections_split_the_key_section_from_the_boilerplate():
     assert split_patient_summary("") == ("", "")
 
 
+def test_new_treatment_section_is_in_neither_model_section_and_survives_existing_summaries():
+    """The third section never reaches the key or boilerplate text the models read, wherever it is written, and the
+    existing-summaries path rejoins it from its own column."""
+    from matchminer_ai.patients.postprocess import split_patient_summary_sections
+    from matchminer_ai.patients.summarize import validate_existing_summaries
+
+    key, other = 'Age: 60\nTreatment history:\n# 3/2021-present: docetaxel', 'ECOG 1.'
+    for text in (f'{key}\n\nOther relevant history:\n{other}\n\nNew treatment reasonable:\nNo: docetaxel ongoing.',
+                 f'{key}\n\nNew treatment reasonable:\n\nNo: docetaxel ongoing.\n\nOther relevant history:\n{other}'):
+        assert split_patient_summary(text) == (key, other)
+        assert split_patient_summary_sections(text) == (key, other, 'No: docetaxel ongoing.')
+    assert split_patient_summary_sections(f'{key}\n\nOther relevant history:\n{other}') == (key, other, None)
+    from matchminer_ai._texts import patient_full_texts
+    full = f'{key}\n\nOther relevant history:\n{other}'
+    assert patient_full_texts(pd.DataFrame(dict(patient_summary=[full + '\n\nNew treatment reasonable:\nNo: x.']))) == [full]
+    existing = validate_existing_summaries(pd.DataFrame([dict(
+        patient_id='p', cancer_history_summary=key, general_exclusion_criteria_evidence=other,
+        new_treatment_reasonable_text='Yes: progression 4/2024.')]))
+    assert split_patient_summary_sections(existing.patient_summary.iloc[0]) == (key, other, 'Yes: progression 4/2024.')
+
+
 @pytest.mark.parametrize('heading', ['Other relevant history:', 'Boilerplate conditions:', 'BOILERPLATE:', '**Other relevant history:**'])
 def test_complete_patient_summary_normalizes_headings_without_dropping_history(heading):
     value = f'Age: 60\nCancer type: Lung\n{heading} Dialysis.\nInactive prostate cancer.'
@@ -245,6 +266,22 @@ def test_prepare_patient_notes_labels_missing_pdf_date_as_unknown():
 
     assert chunks.loc[0, "first_date"] == "unknown date"
     assert "=== Clinical Note dated unknown date ===" in chunks.loc[0, "chunk_text"]
+
+
+def test_prepare_patient_notes_labels_epic_treatment_plan_entries():
+    from matchminer_ai.patients.prepare import EPIC_TREATMENT_PLAN_TAG, tag_epic_treatment_plan_entries
+
+    text = ("Breast cancer 6/18/2015 Initial Diagnosis 3/25/2021 - 3/25/2021 Systemic Therapy Supportive; DRUGA "
+            "A B, MD 4/27/2021 -\nSystemic Therapy Palliative; DRUGB/DRUGC A B, MD. Started drug D 5/1/2021. "
+            "4/2009 - 10/2009 Systemic Therapy She received DRUGE x6.")
+    tagged = tag_epic_treatment_plan_entries(text)
+    assert tagged.count(EPIC_TREATMENT_PLAN_TAG) == 3
+    assert EPIC_TREATMENT_PLAN_TAG + "3/25/2021 - 3/25/2021 Systemic Therapy Supportive; DRUGA" in tagged
+    assert tag_epic_treatment_plan_entries(tagged) == tagged  # idempotent
+    assert tag_epic_treatment_plan_entries("Started drug D 5/1/2021.") == "Started drug D 5/1/2021."
+    notes = pd.DataFrame([{"patient_id": "P1", "note_text": text, "note_date": "2021-04-27"}])
+    chunk = prepare_patient_notes(notes, MockTokenizer(), chunk_size=1000, chunk_overlap=5).loc[0, "chunk_text"]
+    assert chunk.count(EPIC_TREATMENT_PLAN_TAG) == 3
 
 
 def test_clean_bad_data():
@@ -861,6 +898,9 @@ def test_summarize_patients_retains_existing_without_usable_notes(
             "patient_summary": "History\n\nOther relevant history:\nEvidence",
             "cancer_history_summary": "History",
             "general_exclusion_criteria_evidence": "Evidence",
+            "new_treatment_reasonable_text": None,
+            "new_treatment_reasonable": None,
+            "new_treatment_reasonable_as_of": None,
         }
     ]
     backend.generate_llm_outputs.assert_not_called()

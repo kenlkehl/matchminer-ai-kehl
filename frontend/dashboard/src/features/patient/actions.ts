@@ -78,6 +78,7 @@ export function pickCorpusPatient(p: PatientDetail) {
     fromCorpus: true,
     summary: p.key,
     otherHistory: p.boilerplate,
+    newTreatment: p.new_treatment ?? null,
     summaryNote: null,
     corpusNotesPending: p.id,
     status: null,
@@ -107,7 +108,7 @@ export function corpusNotesFailed(patientId: string, message: string) {
 }
 
 export function editSummary(patch: { summary?: string; otherHistory?: string }) {
-  setPatient({ ...patch, fromCorpus: false, summaryNote: null });
+  setPatient({ ...patch, fromCorpus: false, summaryNote: null, newTreatment: null });
 }
 
 export function clearSummary() {
@@ -136,6 +137,7 @@ export async function loadSyntheticNotes(source: string) {
       fromCorpus: false,
       summary: CANCER_SUMMARY_SCAFFOLD,
       otherHistory: "",
+      newTreatment: null,
       summaryNote: "Create a summary from the synthetic notes",
       corpusNotesPending: null,
       ...noGuidelines(),
@@ -214,6 +216,7 @@ function restoreSummary(result: SummaryResult, how: "generated" | "restored") {
   setPatient({
     summary: result.summary,
     otherHistory: result.exclusion_evidence,
+    newTreatment: result.new_treatment ?? null,
     fromCorpus: false,
     summaryNote:
       how === "generated"

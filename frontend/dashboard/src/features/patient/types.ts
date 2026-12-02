@@ -2,7 +2,7 @@
  * The Patient tab's guideline APIs (the dashboard's routes/guidelines.py, with the results of
  * guidelines/services.py and guidelines/extraction_workup.py). Fields keep the server's snake_case.
  */
-import type { Job } from "@/lib/api";
+import type { Job, NewTreatment } from "@/lib/api";
 import type { LLMMatchAnswer, Scorer } from "@/lib/llm-decisions";
 
 // ---------------------------------------------------------------- notes
@@ -264,6 +264,7 @@ export type GuidelineJobKind = "summarize" | "retrieve" | "workup";
 export interface SummaryResult {
   summary: string;
   exclusion_evidence: string;
+  new_treatment?: NewTreatment | null;
   notes_input?: NotesInput;
 }
 

@@ -5,6 +5,11 @@ inference package; unchanged since 691a6ab on 2026-11-12, before the validation 
 the event's notes exactly as the summarizer read them (sorted by date, repeated sentences removed, dated headers;
 ``matchminer_ai.patients.prepare``), and the final summary split into numbered statements. Per-chunk running
 summaries were not kept, so the whole record is judged against the final summary.
+
+A summary with a New treatment reasonable section (the third section, since 2026-11-30) has it judged too: as one
+statement, and by each judge's own answer to the section's question under the summarizer's rules
+(``new_treatment_reasonable``), which becomes a ``new_treatment`` unit whose reference the summary's answer is scored
+against. Answers collected before the field existed stay readable (they just have no such unit).
 """
 import re
 
@@ -20,7 +25,9 @@ SECTIONS = ['age', 'sex', 'cancer_type', 'histology', 'current_extent', 'biomark
             'trial_participation', 'hospice_or_stopping_treatment', 'other']
 HEADINGS = {'age': 'Age', 'sex': 'Sex', 'cancer type': 'Cancer type', 'histology': 'Histology',
             'current extent': 'Current extent', 'biomarkers': 'Biomarkers', 'treatment history': 'Treatment history',
-            'other relevant history': 'Other relevant history'}
+            'other relevant history': 'Other relevant history', 'new treatment reasonable': 'New treatment reasonable'}
+NEW_TREATMENT_SECTION = 'New treatment reasonable'
+NEW_TREATMENT_ANSWERS = ['yes', 'no', 'not_applicable']
 
 _text = {'type': 'string'}
 _evidence = {'type': 'array', 'items': {'type': 'object', 'required': ['date', 'quote'],
@@ -40,8 +47,12 @@ SCHEMA = {
                            'description': _text, 'evidence': _evidence}}},
         'overall': {'enum': ['acceptable', 'minor_issues', 'major_issues']},
         'summary': _text,
+        'new_treatment_reasonable': {
+            'type': 'object', 'required': ['answer', 'evidence', 'note'],
+            'properties': {'answer': {'enum': NEW_TREATMENT_ANSWERS}, 'evidence': _evidence, 'note': _text}},
     },
 }
+SCHEMA['required'] = [*SCHEMA['required'], 'new_treatment_reasonable']
 
 NO_MAJOR = {'none': 'no_major', 'minor': 'no_major', 'major': 'major'}
 KINDS = {
@@ -49,6 +60,7 @@ KINDS = {
     'omission': dict(label='Omissions in a section', values=['none', 'minor', 'major'], collapse=NO_MAJOR),
     'overall': dict(label='Overall', values=['acceptable', 'minor_issues', 'major_issues'],
                     collapse={'acceptable': 'no_major', 'minor_issues': 'no_major', 'major_issues': 'major'}),
+    'new_treatment': dict(label='New treatment reasonable (the reviewer\'s own answer)', values=['yes', 'no']),
 }
 
 _SENTENCE = re.compile(r'(?<=[.;!?])\s+(?=[A-Z#(])')
@@ -68,8 +80,11 @@ def statements(summary):
             rest = line.split(':', 1)[1].strip()
             if not rest:
                 continue
-            if head in ('treatment history', 'other relevant history'):
+            if head in ('treatment history', 'other relevant history', 'new treatment reasonable'):
                 line = rest
+        if section == NEW_TREATMENT_SECTION:  # its answer and reason are one claim
+            out.append(dict(n=len(out) + 1, section=section, text=line))
+            continue
         for sentence in _SENTENCE.split(line):
             if sentence.strip():
                 out.append(dict(n=len(out) + 1, section=section, text=sentence.strip()))
@@ -95,8 +110,16 @@ def render(item, instructions):
     return system_prompt(instructions), user
 
 
+def summary_new_treatment(summary):
+    """The summary's own New treatment reasonable answer: 'yes', 'no', or None (no section, or neither)."""
+    from matchminer_ai.patients.postprocess import new_treatment_answer, split_patient_summary_sections
+
+    answer = new_treatment_answer(split_patient_summary_sections(summary or '')[2])
+    return None if answer is None else 'yes' if answer else 'no'
+
+
 def expect(item):
-    return dict(statements=len(item['statements']))
+    return dict(statements=len(item['statements']), new_treatment=item.get('new_treatment') is not None)
 
 
 def validate(answer, expected):
@@ -107,6 +130,9 @@ def validate(answer, expected):
         dupes = sorted({n for n in numbers if numbers.count(n) > 1})
         return [f'statements must be numbered 1-{len(wanted)} exactly once: missing {missing}, unknown {extra}, '
                 f'repeated {dupes}']
+    given = (answer.get('new_treatment_reasonable') or {}).get('answer')
+    if expected.get('new_treatment') and given not in ('yes', 'no'):
+        return ['the summary has a New treatment reasonable section: new_treatment_reasonable.answer must be yes or no']
     return []
 
 
@@ -131,6 +157,10 @@ def units(item, answer):
         worst = max((o['severity'] for o in found), key=order.get, default='none')
         out[f'omission/{section}'] = ('omission', worst, dict(omissions=found))
     out['overall'] = ('overall', answer['overall'], dict(summary=answer['summary']))
+    own = answer.get('new_treatment_reasonable') or {}
+    if item.get('new_treatment') is not None and own.get('answer') in ('yes', 'no'):
+        out['new_treatment'] = ('new_treatment', own['answer'],
+                                dict(own, evidence=_grounded(own.get('evidence') or [], notes)))
     return out
 
 
@@ -145,6 +175,9 @@ def unit_target(item, key):
         return f'[{s["n"]}] ({s["section"]}) {s["text"]}'
     if key.startswith('omission/'):
         return f'Omissions in section: {key.split("/", 1)[1].replace("_", " ")}'
+    if key == 'new_treatment':
+        return ('New treatment reasonable: by the rules the summarizer\'s instructions give for that section, is '
+                'considering a new anti-cancer treatment reasonable for the patient as of the last note?')
     return 'The summary as a whole'
 
 
@@ -207,15 +240,24 @@ def build_synthetic(fidelity_dir, sources, n, seed):
     notes = table.to_pandas().sort_values(['patient_id', 'date', 'event_number'], kind='stable')
     notes = notes[notes.synthetic_note.fillna('').str.strip().ne('')]
     chars = notes.synthetic_note.str.len().groupby(notes.patient_id).sum()
+    import pyarrow.parquet as pq
     from matchminer_ai._texts import patient_full_texts
+    from matchminer_ai.patients.postprocess import NEW_TREATMENT_HEADING
 
-    # The complete summary: training's table holds the cancer history (patient_summary) and the other relevant history
-    # (patient_boilerplate_text) apart; joined as the summarizer wrote them, so the judges see both sections.
-    table = pd.read_parquet(sources['summaries'], columns=['patient_id', 'patient_summary', 'patient_boilerplate_text'],
+    # The complete summary: training's table holds the cancer history (patient_summary), the other relevant history
+    # (patient_boilerplate_text) and, when written, the New treatment reasonable section (patient_new_treatment_text)
+    # apart; joined as the summarizer wrote them, so the judges see every section.
+    columns = ['patient_id', 'patient_summary', 'patient_boilerplate_text']
+    third = 'patient_new_treatment_text' in pq.read_schema(sources['summaries']).names
+    table = pd.read_parquet(sources['summaries'], columns=columns + ['patient_new_treatment_text'] * third,
                             filters=[('patient_id', 'in', queries)]).drop_duplicates('patient_id')
     table = table.rename(columns={'patient_summary': 'cancer_history_summary',
                                   'patient_boilerplate_text': 'general_exclusion_criteria_evidence'})
-    summaries = pd.Series(patient_full_texts(table), index=table.patient_id.tolist())
+    full = patient_full_texts(table)
+    if third:
+        full = [f'{text}\n\n{NEW_TREATMENT_HEADING}\n{section.strip()}' if isinstance(section, str) and section.strip()
+                else text for text, section in zip(full, table['patient_new_treatment_text'])]
+    summaries = pd.Series(full, index=table.patient_id.tolist())
     rng = random.Random(f'{seed}:summary')
     counts = [int(share * n) for _, share, _, _ in STRATA]
     for i in range(n - sum(counts)):
@@ -233,7 +275,8 @@ def build_synthetic(fidelity_dir, sources, n, seed):
             summary = summaries[patient]
             items.append(dict(item_id=f'S{len(items) + 1:02d}', event=patient, stratum=name,
                               weight=len(pool) / max(1, count), notes=notes_text(frame), note_rows=len(rows),
-                              summary=summary, statements=statements(summary)))
+                              summary=summary, statements=statements(summary),
+                              new_treatment=summary_new_treatment(summary)))
     design['prompt_sha256'] = {k: __import__('hashlib').sha256(v.encode()).hexdigest() for k, v in instructions.items()}
     return items, instructions, design
 
@@ -280,6 +323,7 @@ def build(fidelity_dir, denominators, n, seed):
             summary = summaries[str(event)]
             items.append(dict(item_id=f'S{len(items) + 1:02d}', event=str(event), stratum=name,
                               weight=len(pool) / max(1, min(count, len(pool))), notes=text, note_rows=len(rows),
-                              summary=summary, statements=statements(summary)))
+                              summary=summary, statements=statements(summary),
+                              new_treatment=summary_new_treatment(summary)))
     design['prompt_sha256'] = {k: __import__('hashlib').sha256(v.encode()).hexdigest() for k, v in instructions.items()}
     return items, instructions, design

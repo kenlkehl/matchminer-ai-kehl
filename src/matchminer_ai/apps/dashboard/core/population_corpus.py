@@ -31,6 +31,14 @@ class PopulationCorpus(Corpus):
             {"id": str(pid), "text": str(text or ""), "boilerplate": str(other or "")}
             for pid, text, other in zip(frame.patient_id, frame.cancer_history_summary,
                                         frame.general_exclusion_criteria_evidence)]
+        # The New treatment reasonable section and its date, in caches summarized since the section was added.
+        if frame is not None and "new_treatment_reasonable_text" in frame.columns:
+            as_of = (frame["new_treatment_reasonable_as_of"] if "new_treatment_reasonable_as_of" in frame.columns
+                     else frame["last_note_date"] if "last_note_date" in frame.columns else [None] * len(frame))
+            for row, text, date in zip(self.patients, frame["new_treatment_reasonable_text"], as_of):
+                if isinstance(text, str) and text.strip():
+                    row["new_treatment"] = text
+                    row["new_treatment_as_of"] = None if str(date) in {"", "None", "nan", "NaT"} else str(date)[:10]
         self.info = ({"source": "population_cache", "name": cache.path.name, "created_utc": cache.manifest.get("created_utc"),
                       "patients": len(self.patients)} if cache is not None else {"source": None, "error": error})
         self.cohorts = []

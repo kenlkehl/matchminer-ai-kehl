@@ -33,6 +33,7 @@ import { EndpointNotice, Field, NativeSelect, StatusLine } from "./fields";
 import { JobProgress } from "./job-progress";
 import { MAX_NOTE_CHARACTERS, noteRows } from "./notes";
 import { NotesDialog } from "./notes-dialog";
+import { NewTreatmentNote } from "./new-treatment";
 import {
   CANCER_SUMMARY_SCAFFOLD,
   hasSummary,
@@ -404,6 +405,12 @@ function SummaryPane() {
           </Field>
         }
       />
+      {s.newTreatment ? (
+        <div className="flex flex-col gap-1">
+          <span className="text-sm font-medium">New treatment reasonable</span>
+          <NewTreatmentNote value={s.newTreatment} />
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600">
         <span>
           {s.summaryNote ??

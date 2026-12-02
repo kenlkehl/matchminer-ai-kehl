@@ -384,7 +384,10 @@ class DashState:
         row = self.corpus.patient(pid)
         if row is None:
             raise NotFound(pid)
+        from .core.corpus import new_treatment_view
+
         return {"id": pid, "custom": False, "key": row["text"], "boilerplate": row.get("boilerplate") or "",
+                "new_treatment": new_treatment_view(row.get("new_treatment"), row.get("new_treatment_as_of")),
                 "row": self.corpus.patient_index[pid]}
 
     def patient_summary(self, pid: str) -> dict:

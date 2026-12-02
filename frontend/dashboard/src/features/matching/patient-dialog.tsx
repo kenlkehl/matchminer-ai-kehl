@@ -15,6 +15,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { patientLine } from "@/lib/format";
 import { notesOptions, patientOptions } from "@/lib/queries";
+import { NewTreatmentNote } from "@/features/patient/new-treatment";
 
 /** A synthetic patient's summary and raw notes, and optionally a pair view (e.g. the criteria check). */
 export function PatientDialog({
@@ -71,6 +72,11 @@ export function PatientDialog({
                   <p className="text-sm text-gray-500 italic">None</p>
                 )}
               </Section>
+              {p.new_treatment ? (
+                <Section label="New treatment reasonable">
+                  <NewTreatmentNote value={p.new_treatment} />
+                </Section>
+              ) : null}
             </TabsContent>
             {!p.custom ? (
               <TabsContent value="notes" className="pt-3">

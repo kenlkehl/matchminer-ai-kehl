@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import type { JobStatus } from "@/lib/api";
+import type { JobStatus, NewTreatment } from "@/lib/api";
 
 import type {
   ExtractionLevels,
@@ -103,6 +103,9 @@ export interface PatientState {
   summary: string;
   /** Other relevant history: the evidence about common exclusions. */
   otherHistory: string;
+  /** The New treatment reasonable section of the summary as generated or chosen; dropped once the summary is
+   *  edited, since it no longer describes the text. */
+  newTreatment: NewTreatment | null;
   /** Where the summary came from, when it was generated or restored. */
   summaryNote: string | null;
   notesText: string;
@@ -146,6 +149,7 @@ export function initialPatientState(): PatientState {
     fromCorpus: false,
     summary: CANCER_SUMMARY_SCAFFOLD,
     otherHistory: "",
+    newTreatment: null,
     summaryNote: null,
     notesText: "",
     notes: null,
