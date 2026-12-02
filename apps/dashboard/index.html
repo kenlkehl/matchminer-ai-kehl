@@ -1159,6 +1159,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Decision model or LLM">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#match-requirements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Match requirements
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2240,6 +2257,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Decision model or LLM">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#match-requirements" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Match requirements
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2371,6 +2405,8 @@ TrialSpace model and says so on Data and models if they differ.</p>
   <strong>Find patients</strong>. Trial details show both versions' cohorts (protocol and ClinicalTrials.gov). Find patients ranks
   the mode's patients nearest a cohort's key criteria in TrialSpace, scored by the decision model or the LLM (see
   <a href="#decision-model-or-llm">Decision model or LLM</a>); the per-criterion check and the GoodOption check run on demand.
+  Its sidebar's <strong>Match requirements</strong> show only the patients that meet every requirement checked (see
+  <a href="#match-requirements">Match requirements</a>).
   <strong>Screen with structured data</strong> checks each of the cohort's criteria on the structured records of every candidate the
   mode's extraction store holds (each criterion's query is compiled once; see
   <a href="../../api/structured-criteria/">Structured-Record Criteria Screening</a>), and the search can be limited to patients
@@ -2393,7 +2429,8 @@ TrialSpace model and says so on Data and models if they differ.</p>
     slots available on Trial management, each matched and scored on its own criteria: a subcohort or an original
     cohort with slots is searched as itself, not as its merged cohort, so a subcohort limited to, say, KRAS G12C
     ranks for patients who fit it. A trial appears once per such cohort, and each result shows its own slots. With
-    the option off, the results are the dashboards' merged cohorts, one per trial.</li>
+    the option off, the results are the dashboards' merged cohorts, one per trial. The sidebar's <strong>Match
+    requirements</strong> show only the trials that meet every requirement checked (see <a href="#match-requirements">Match requirements</a>).</li>
 <li><em>Guidelines:</em> guideline spaces for the patient's summary (TrialSpace's candidates ranked by the decision model
     or the LLM), their workup and treatment menus with sources, a workup review, and a Markdown report.</li>
 <li><em>Structured data:</em> the clinical facts extracted from the notes, patient level or note by note, each with its
@@ -2771,7 +2808,7 @@ source and scale in their results, and list each LLM answer under the step, open
 </thead>
 <tbody>
 <tr>
-<td>Clinical trial management, Find patients: the candidates' scores, ranking and <strong>Hide patients likely excluded</strong></td>
+<td>Clinical trial management, Find patients: the candidates' scores, ranking and <strong>Match requirements</strong></td>
 <td>match questions and the common-exclusion question</td>
 <td><code>score_match_quality_with_llm</code> and <code>exclusion_criteria_check_with_llm</code></td>
 </tr>
@@ -2781,7 +2818,7 @@ source and scale in their results, and list each LLM answer under the step, open
 <td>the same, from the LLM</td>
 </tr>
 <tr>
-<td>Patient-centric search, Trials: the cohorts' scores, ranking and <strong>Hide trials with likely common exclusions</strong></td>
+<td>Patient-centric search, Trials: the cohorts' scores, ranking and <strong>Match requirements</strong></td>
 <td>as Find patients</td>
 <td>as Find patients</td>
 </tr>
@@ -2807,6 +2844,52 @@ source and scale in their results, and list each LLM answer under the step, open
 </tr>
 </tbody>
 </table>
+<h3 id="match-requirements">Match requirements<a class="headerlink" href="#match-requirements" title="Permanent link">&para;</a></h3>
+<p>Find patients and the Patient-centric Trials view have <strong>Match requirements</strong> in their sidebar: a result shows only
+when it meets every requirement checked, by the session's scorer. One choice serves both lists for the browser tab
+(<strong>Clear All</strong> in Trials restores the default).</p>
+<table>
+<thead>
+<tr>
+<th>Requirement</th>
+<th>Default</th>
+<th>Decision model</th>
+<th>LLM</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Reasonable consideration</td>
+<td>on</td>
+<td>P(reasonable) at least <code>match_quality.reasonableness_cutoff</code> (0.5)</td>
+<td>reasonable: yes</td>
+</tr>
+<tr>
+<td>No likely common exclusion</td>
+<td>on</td>
+<td>the common-exclusion question passes</td>
+<td>not "clearly excluded"</td>
+</tr>
+<tr>
+<td>Cancer type, Disease extent, Treatment history, Biomarker</td>
+<td>off</td>
+<td>that question's P(yes) at least 0.5</td>
+<td>that answer is yes</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><em>The four specific requirements</em> each mean the cohort specifically requires that dimension and the patient's summary
+  documents that the patient meets it (the "Matches based on" chips). A cohort open on that dimension, such as a
+  basket cohort for cancer type, is left out when it is required.</li>
+<li><em>A cohort without common exclusion criteria</em> passes that requirement. An LLM answer that did not validate does not
+  meet a requirement.</li>
+<li><em>Results not scored yet</em> are left out while any requirement is checked, and the line above the list counts them and
+  the results the requirements hide. With the decision model, the list keeps scoring the next ten until ten results
+  show or every retrieved result is scored. With the LLM, only the first ten are scored as the view opens (its requests
+  cost tokens), and <strong>Score the next 10 ... with the LLM</strong> scores more.</li>
+<li><em>With nothing checked</em>, every retrieved result shows, scored or not, as before.</li>
+</ul>
 <p><strong>Questions and scales.</strong> The LLM answers the prompts the training teacher labeled with (the package's LLM
 functions; the dashboard writes no prompt of its own), on their own scales, never mixed with the decision model's
 probabilities:</p>
@@ -2831,7 +2914,8 @@ criteria they disagree on.</p>
 <p><strong>Cost and latency.</strong> LLM scoring is one request per pair and question (per criterion for the criteria check):</p>
 <ul>
 <li>Lists score only what the view shows: the first ten results as the page opens, then <strong>Score the next 10 ... with
-  the LLM</strong>. A run asks only what the session has no answer to.</li>
+  the LLM</strong> (the LLM does not keep scoring for the <a href="#match-requirements">match requirements</a>). A run asks only what
+  the session has no answer to.</li>
 <li>Every run is a background job of the browser session (its progress shows beside the list), with at most ten
   requests in flight per question family.</li>
 <li>Before a run, the view shows its estimate: requests, the model, and approximate input tokens. A run of more than
