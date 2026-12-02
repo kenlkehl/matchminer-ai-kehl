@@ -73,7 +73,9 @@ def _wait(error: GatewayError, waits: int) -> float:
 async def limited_request(limiter: GatewayLimiter, create, request: dict[str, Any], *, timeout: float,
                           max_retries: int):
     """``await create(**request)`` under ``limiter``: rate limits wait and retry; other failures retry with backoff
-    up to ``max_retries`` attempts. Returns the response, or raises the last failure."""
+    up to ``max_retries`` attempts. Returns the response, or raises the last failure. A failed login (no usable
+    Databricks credentials, or HTTP 401/403) raises at once: retrying cannot fix it, and its backoff kept a job
+    waiting for many minutes before it showed the error."""
     from matchminer_ai.cancellation import check_cancelled
 
     failures = waits = 0
@@ -85,6 +87,8 @@ async def limited_request(limiter: GatewayLimiter, create, request: dict[str, An
         except GatewayError as exc:
             limited = exc.http_status in RATE_LIMITED or getattr(exc, "connection", False)
             await limiter.release(pressure=limited)
+            if getattr(exc, "credentials", False) or exc.http_status in (401, 403):
+                raise
             if limited and waits < MAX_RATE_LIMIT_WAITS:
                 waits += 1
                 await asyncio.sleep(_wait(exc, waits))

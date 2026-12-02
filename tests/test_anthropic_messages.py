@@ -400,3 +400,32 @@ def test_gateway_limiter_waits_out_rate_limits_and_halves_on_pressure(monkeypatc
 
     answer, limit = asyncio.run(run())
     assert answer == "answer" and limit < 32
+
+
+def test_a_failed_login_is_not_retried(monkeypatch):
+    import asyncio
+
+    from matchminer_ai.llm import gateway_limits
+    from matchminer_ai.llm.anthropic_messages import GatewayError
+
+    sleeps = []
+
+    async def no_sleep(seconds):
+        sleeps.append(seconds)
+
+    monkeypatch.setattr(gateway_limits.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(gateway_limits, "log_event", lambda *a, **k: None)
+    for error in (GatewayError("Log in again.", credentials=True), GatewayError("Gateway HTTP 401", http_status=401)):
+        calls = []
+
+        async def create(**request):
+            calls.append(1)
+            raise error
+
+        async def run():
+            limiter = gateway_limits.GatewayLimiter({"initial": 4}, 8)
+            await gateway_limits.limited_request(limiter, create, {}, timeout=5, max_retries=6)
+
+        with pytest.raises(GatewayError):
+            asyncio.run(run())
+        assert len(calls) == 1 and not sleeps

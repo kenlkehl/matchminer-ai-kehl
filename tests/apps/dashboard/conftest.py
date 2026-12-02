@@ -51,6 +51,30 @@ def site_config(tmp_path, monkeypatch):
     monkeypatch.setenv("MMAI_DATA_ROOT", str(tmp_path / "data"))
     return path
 
+
+class FakeDatabricksLogin:
+    """Stands in for the Databricks login the gateway connection checks before a job (no real login is read)."""
+
+    host = "https://adb-0000000000000000.0.azuredatabricks.net"
+    expired = False
+
+    def token(self):
+        from matchminer_ai.llm.remote_auth import DatabricksCredentialsError
+
+        if self.expired:
+            raise DatabricksCredentialsError("Log in with `databricks auth login`.")
+        return "fake-token"
+
+
+@pytest.fixture(autouse=True)
+def databricks_login(monkeypatch):
+    """Every test sees a working, fake Databricks login unless it expires it."""
+    import matchminer_ai.llm.remote_auth as remote_auth
+
+    login = FakeDatabricksLogin()
+    monkeypatch.setattr(remote_auth, "databricks_token_provider", lambda profile="": login)
+    return login
+
 REVISION = "914f7f89142e33e77833254d9c9b90c3cef7303b"
 DIM = 8
 

@@ -85,3 +85,15 @@ def test_haiku_through_the_gateway_is_the_default_when_the_site_names_it(tmp_pat
     assert (settings.llm_backend, settings.llm_model) == ("claude_databricks", "catalog.schema.team-claude-haiku-5-5")
     tasks = guideline_settings(settings)
     assert {tasks.for_task(t).llm_backend for t in ("summarize", "workup_sql", "llm_decisions")} == {"claude_databricks"}
+
+
+def test_an_expired_gateway_login_stops_a_job_at_submission(databricks_login):
+    """A gateway task checks the Databricks login before its job starts, and says how to log in again."""
+    from matchminer_ai.apps.dashboard.core.errors import InputError
+    from matchminer_ai.apps.dashboard.guidelines.settings import Settings
+
+    settings = Settings(llm_backend="claude_databricks", model="catalog.schema.team-claude-haiku-5-5")
+    settings.require_connection()  # a working login
+    databricks_login.expired = True
+    with pytest.raises(InputError, match="databricks auth login"):
+        settings.require_connection()

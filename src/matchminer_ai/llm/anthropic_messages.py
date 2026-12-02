@@ -252,11 +252,14 @@ class GatewayError(RuntimeError):
     """A failed gateway request: the HTTP status (or the failure's type), never provider text."""
 
     def __init__(self, message: str, *, http_status: int | None = None, retry_after: float | None = None,
-                 connection: bool = False):
+                 connection: bool = False, credentials: bool = False):
         super().__init__(message)
         self.http_status, self.retry_after = http_status, retry_after
         #: A dropped or refused connection (the gateway sheds load this way as well as with 429s).
         self.connection = connection
+        #: No usable login (such as an expired Databricks refresh token): retrying cannot fix it, so callers stop at
+        #: once with the message, which is a fixed login hint.
+        self.credentials = credentials
 
 
 _LOG_LOCK = threading.Lock()
@@ -347,7 +350,7 @@ class GatewayChatClient:
         except DatabricksCredentialsError as exc:
             entry.update(status="credentials", seconds=round(time.monotonic() - started, 3))
             _log_request(entry)
-            raise GatewayError(str(exc)) from None
+            raise GatewayError(str(exc), credentials=True) from None
         except anthropic.APIStatusError as exc:
             # Deliberately drop provider bodies: they may echo request content.
             retry_after = _retry_after(exc.response)

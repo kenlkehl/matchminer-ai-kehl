@@ -340,7 +340,8 @@ class Settings:
 
     def require_connection(self):
         """Raise ``InputError`` when this connection has no endpoint: with ``--local-server-only``, until the app's
-        local model server is ready (the app never falls back to another connection)."""
+        local model server is ready (the app never falls back to another connection); for Claude through the gateway,
+        when the Databricks login cannot give a token (such as an expired login)."""
         if self.llm_backend == LOCAL and not (self.endpoint or "").strip():
             from ..core.errors import InputError
 
@@ -353,6 +354,17 @@ class Settings:
             from ..core.errors import InputError
 
             raise InputError(locked)  # the hosted key serves its one model only
+        if self.llm_backend in CLAUDE_BACKENDS:
+            # An expired Databricks login otherwise surfaces only after the requests' retries (many minutes), and a
+            # summary then fails without saying why. The provider is shared and caches its token, so this is cheap.
+            from matchminer_ai.llm.remote_auth import DatabricksCredentialsError, databricks_token_provider
+
+            from ..core.errors import InputError
+
+            try:
+                databricks_token_provider(databricks_profile()).token()
+            except DatabricksCredentialsError as exc:
+                raise InputError(str(exc)) from None  # a fixed login hint
 
     @property
     def thinking_supported(self):
