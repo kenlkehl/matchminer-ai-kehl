@@ -2,15 +2,14 @@ import { useSyncExternalStore } from "react";
 
 import type { TrialsForPatientResult } from "@/lib/api";
 
-/** The Trials view's filters, as mm-dash's (MAIA's), narrowing the retrieved trials on the client. */
+/** The Trials view's filters, as mm-dash's (MAIA's), narrowing the retrieved trials on the client (the match
+ * requirements, shared with Find patients, are in matching/match-requirements). */
 export interface AiFilters {
   phases: string[];
   centers: string[];
   locations: string[];
   /** Leave out the groups that need a higher match threshold (the site config's higher_threshold_groups). */
   excludeHigherThreshold: boolean;
-  /** Leave out the trials whose common-exclusion check found the patient likely excluded. */
-  hideLikelyExcluded: boolean;
   /** Show trials that are not open to enrollment (hidden by default). */
   showClosed: boolean;
 }
@@ -20,7 +19,6 @@ export const DEFAULT_FILTERS: AiFilters = {
   centers: [],
   locations: [],
   excludeHigherThreshold: true,
-  hideLikelyExcluded: false,
   showClosed: false,
 };
 

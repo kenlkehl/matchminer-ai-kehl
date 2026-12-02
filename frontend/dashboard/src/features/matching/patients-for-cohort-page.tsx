@@ -33,16 +33,24 @@ import {
   type LLMAnswer,
   LLMAnswerDialog,
   LLMExclusionLine,
-  llmLikelyExcluded,
   LLMMatchBadge,
   LLMPairAnswers,
   LLMRankingNote,
   LLMRequirements,
   LLMRunStatus,
 } from "./llm-score-view";
+import {
+  anyRequired,
+  applyRequirements,
+  MatchRequirementsFilter,
+  RequirementsNote,
+  useRequirements,
+  useTopUp,
+  useVerdict,
+} from "./match-requirements";
 import { PatientDialog } from "./patient-dialog";
 import { ScorerToggle } from "./scorer-toggle";
-import { byScore, ExclusionLine, likelyExcluded, MatchBadge, Requirements } from "./score-view";
+import { byScore, ExclusionLine, MatchBadge, Requirements } from "./score-view";
 import { useLLMScoring } from "./use-llm-scoring";
 import { useScoring } from "./use-scoring";
 
@@ -93,7 +101,6 @@ export function PatientsForCohortPage() {
   const scoring = useScoring("patients_for_cohort", queryId, rows, usingLLM ? 0 : autoN);
   const llm = useLLMScoring("patients_for_cohort", queryId, rows, autoN, usingLLM);
   const [answer, setAnswer] = useState<{ answer: LLMAnswer; id: string } | null>(null);
-  const [hideExcluded, setHideExcluded] = useState(false);
   const store = useQuery(recordsStatusOptions()).data?.store;
   const [engine, setEngine] = useState<Engine>("queries");
   const [screenProgress, setScreenProgress] = useState("");
@@ -113,22 +120,34 @@ export function PatientsForCohortPage() {
   const [open, setOpen] = useState<{ id: string; tab: "pair" | "summary" } | null>(null);
   const router = useRouter();
 
-  const shown = rows
-    ? (usingLLM ? byLLMScore(rows, llm.results) : byScore(rows, scoring.scores)).filter(
-        (r) =>
-          !(
-            hideExcluded &&
-            (usingLLM ? llmLikelyExcluded(llm.results[r.id]) : likelyExcluded(scoring.scores[r.id]))
-          ) && !(hideFailing && screened?.patients[r.id]?.counts.clearly_failed_lines.length),
-      )
-    : [];
-  const unscored =
-    rows
-      ?.filter((r) => !(usingLLM ? llm.results[r.id]?.match : scoring.scores[r.id]?.match))
-      .map((r) => r.id) ?? [];
+  // The match requirements (shared with Patient-centric Trials): only patients meeting every requirement checked
+  // show; unscored patients wait, and the decision model keeps scoring until autoN show.
+  const requirements = useRequirements();
+  const required = anyRequired(requirements);
+  const verdict = useVerdict(scorer, scoring.scores, llm.results);
+  const met = applyRequirements(
+    (rows ?? []).filter(
+      (r) => !(hideFailing && screened?.patients[r.id]?.counts.clearly_failed_lines.length),
+    ),
+    verdict,
+    (id) => Boolean(usingLLM ? llm.results[id]?.match : scoring.scores[id]?.match),
+    requirements,
+  );
+  const shown = usingLLM ? byLLMScore(met.shown, llm.results) : byScore(met.shown, scoring.scores);
+  const unscored = met.unscored;
   const busyScoring = usingLLM
     ? llm.running.length > 0 || !!llm.pending
     : scoring.running.length > 0;
+  useTopUp({
+    active: required && !usingLLM,
+    search: data,
+    shown: shown.length,
+    unscored,
+    busy: scoring.busy,
+    failed: Boolean(scoring.error),
+    score: scoring.score,
+    batch: autoN,
+  });
   const cohort = data?.query;
 
   return (
@@ -189,14 +208,7 @@ export function PatientsForCohortPage() {
               ))}
             </select>
           </label>
-          <Label className="gap-1.5 text-xs font-normal text-gray-200">
-            <Checkbox
-              className="size-3.5"
-              checked={hideExcluded}
-              onCheckedChange={setHideExcluded}
-            />
-            Hide patients likely excluded
-          </Label>
+          <MatchRequirementsFilter />
           {store?.available ? (
             <Label className="gap-1.5 text-xs font-normal text-gray-200">
               <Checkbox
@@ -327,6 +339,24 @@ export function PatientsForCohortPage() {
                     {screened ? <ScreenSummary result={screened} /> : null}
                   </div>
                 ) : null}
+                {required ? (
+                  <RequirementsNote
+                    hidden={met.hidden}
+                    unscored={unscored.length}
+                    noun="patients"
+                  />
+                ) : null}
+                {shown.length === 0 && rows?.length ? (
+                  <p className="py-6 text-center text-sm text-gray-500">
+                    {required && busyScoring
+                      ? "Scoring… the patients who meet the match requirements appear here."
+                      : required && unscored.length
+                        ? "None of the patients scored so far meets the match requirements. Score more below, or turn off a requirement."
+                        : required && met.hidden
+                          ? "No retrieved patients meet the match requirements. Turn off a requirement, or retrieve more patients."
+                          : "No patients match these filters."}
+                  </p>
+                ) : null}
                 <ol className="flex flex-col gap-3">
                   {shown.map((row) => (
                     <PatientCard
@@ -448,7 +478,7 @@ export function ScoringStatus({ scoring }: { scoring: ReturnType<typeof useScori
   return (
     <span className="flex items-center gap-1.5 text-sm text-gray-500">
       <Spinner className="size-3.5" />
-      Scoring the top {scoring.running.length} with the decision model
+      Scoring {scoring.running.length} with the decision model
       {scoring.progress.total
         ? ` (${String(Math.round((100 * scoring.progress.done) / scoring.progress.total))}%)`
         : ""}

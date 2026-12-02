@@ -30,6 +30,8 @@ TrialSpace model and says so on Data and models if they differ.
   **Find patients**. Trial details show both versions' cohorts (protocol and ClinicalTrials.gov). Find patients ranks
   the mode's patients nearest a cohort's key criteria in TrialSpace, scored by the decision model or the LLM (see
   [Decision model or LLM](#decision-model-or-llm)); the per-criterion check and the GoodOption check run on demand.
+  Its sidebar's **Match requirements** show only the patients that meet every requirement checked (see
+  [Match requirements](#match-requirements)).
   **Screen with structured data** checks each of the cohort's criteria on the structured records of every candidate the
   mode's extraction store holds (each criterion's query is compiled once; see
   [Structured-Record Criteria Screening](../api/structured-criteria.md)), and the search can be limited to patients
@@ -52,7 +54,8 @@ TrialSpace model and says so on Data and models if they differ.
     slots available on Trial management, each matched and scored on its own criteria: a subcohort or an original
     cohort with slots is searched as itself, not as its merged cohort, so a subcohort limited to, say, KRAS G12C
     ranks for patients who fit it. A trial appears once per such cohort, and each result shows its own slots. With
-    the option off, the results are the dashboards' merged cohorts, one per trial.
+    the option off, the results are the dashboards' merged cohorts, one per trial. The sidebar's **Match
+    requirements** show only the trials that meet every requirement checked (see [Match requirements](#match-requirements)).
   - *Guidelines:* guideline spaces for the patient's summary (TrialSpace's candidates ranked by the decision model
     or the LLM), their workup and treatment menus with sources, a workup review, and a Markdown report.
   - *Structured data:* the clinical facts extracted from the notes, patient level or note by note, each with its
@@ -360,13 +363,36 @@ source and scale in their results, and list each LLM answer under the step, open
 
 | View | Decision model | LLM |
 | --- | --- | --- |
-| Clinical trial management, Find patients: the candidates' scores, ranking and **Hide patients likely excluded** | match questions and the common-exclusion question | `score_match_quality_with_llm` and `exclusion_criteria_check_with_llm` |
+| Clinical trial management, Find patients: the candidates' scores, ranking and **Match requirements** | match questions and the common-exclusion question | `score_match_quality_with_llm` and `exclusion_criteria_check_with_llm` |
 | Its patient dialog (Criteria check tab) | the pair's answers and the per-criterion check | the same, from the LLM |
-| Patient-centric search, Trials: the cohorts' scores, ranking and **Hide trials with likely common exclusions** | as Find patients | as Find patients |
+| Patient-centric search, Trials: the cohorts' scores, ranking and **Match requirements** | as Find patients | as Find patients |
 | Its trial dialog | the pair's answers and the per-criterion check | the same, from the LLM |
 | The per-criterion check (both dialogs) | `check_eligibility_criteria` | `check_eligibility_criteria_with_llm` (one request per criterion) |
 | Patient-centric search, Guidelines: ranking TrialSpace's candidate spaces | the match score | the LLM's match score |
 | Guideline concordance reporting: selecting and ranking a space's candidates | P(reasonable) at least the threshold | the LLM's reasonableness answer is yes |
+
+### Match requirements
+
+Find patients and the Patient-centric Trials view have **Match requirements** in their sidebar: a result shows only
+when it meets every requirement checked, by the session's scorer. One choice serves both lists for the browser tab
+(**Clear All** in Trials restores the default).
+
+| Requirement | Default | Decision model | LLM |
+| --- | --- | --- | --- |
+| Reasonable consideration | on | P(reasonable) at least `match_quality.reasonableness_cutoff` (0.5) | reasonable: yes |
+| No likely common exclusion | on | the common-exclusion question passes | not "clearly excluded" |
+| Cancer type, Disease extent, Treatment history, Biomarker | off | that question's P(yes) at least 0.5 | that answer is yes |
+
+- *The four specific requirements* each mean the cohort specifically requires that dimension and the patient's summary
+  documents that the patient meets it (the "Matches based on" chips). A cohort open on that dimension, such as a
+  basket cohort for cancer type, is left out when it is required.
+- *A cohort without common exclusion criteria* passes that requirement. An LLM answer that did not validate does not
+  meet a requirement.
+- *Results not scored yet* are left out while any requirement is checked, and the line above the list counts them and
+  the results the requirements hide. With the decision model, the list keeps scoring the next ten until ten results
+  show or every retrieved result is scored. With the LLM, only the first ten are scored as the view opens (its requests
+  cost tokens), and **Score the next 10 ... with the LLM** scores more.
+- *With nothing checked*, every retrieved result shows, scored or not, as before.
 
 **Questions and scales.** The LLM answers the prompts the training teacher labeled with (the package's LLM
 functions; the dashboard writes no prompt of its own), on their own scales, never mixed with the decision model's
@@ -393,7 +419,8 @@ criteria they disagree on.
 **Cost and latency.** LLM scoring is one request per pair and question (per criterion for the criteria check):
 
 - Lists score only what the view shows: the first ten results as the page opens, then **Score the next 10 ... with
-  the LLM**. A run asks only what the session has no answer to.
+  the LLM** (the LLM does not keep scoring for the [match requirements](#match-requirements)). A run asks only what
+  the session has no answer to.
 - Every run is a background job of the browser session (its progress shows beside the list), with at most ten
   requests in flight per question family.
 - Before a run, the view shows its estimate: requests, the model, and approximate input tokens. A run of more than

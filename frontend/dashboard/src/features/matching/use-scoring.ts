@@ -11,6 +11,13 @@ export interface Scoring {
   progress: { done: number; total: number; message: string } | null;
   error: string | null;
   score: (ids: string[]) => void;
+  /** Whether a job is running or queued now (read from refs, so it is current inside an effect). */
+  busy: () => boolean;
+}
+
+/** Whether a pair still needs the decision model: no match answer, or no common-exclusion answer yet. */
+export function needsScore(scores: PairScores | undefined): boolean {
+  return !scores?.match || !scores.boilerplate;
 }
 
 /**
@@ -30,6 +37,7 @@ export function useScoring(
   const [error, setError] = useState<string | null>(null);
   const queue = useRef<string[][]>([]);
   const busy = useRef(false);
+  const inflight = useRef<string[]>([]);
   const generation = useRef(0);
 
   const pump = useCallback(() => {
@@ -37,6 +45,7 @@ export function useScoring(
     const next = queue.current.shift();
     if (!next) return;
     busy.current = true;
+    inflight.current = next;
     const mine = generation.current;
     setRunning(next);
     setProgress({ done: 0, total: next.length, message: "queued" });
@@ -64,6 +73,7 @@ export function useScoring(
       })
       .finally(() => {
         busy.current = false;
+        inflight.current = [];
         if (mine === generation.current) {
           setRunning([]);
           setProgress(null);
@@ -77,6 +87,7 @@ export function useScoring(
     generation.current += 1;
     queue.current = [];
     busy.current = false;
+    inflight.current = [];
     setRunning([]);
     setProgress(null);
     setError(null);
@@ -87,7 +98,7 @@ export function useScoring(
     setScores(Object.fromEntries(results.map((r) => [r.id, r.scores])));
     const todo = results
       .slice(0, autoN)
-      .filter((r) => !r.scores.match)
+      .filter((r) => needsScore(r.scores))
       .map((r) => r.id);
     if (todo.length) {
       queue.current.push(todo);
@@ -97,14 +108,15 @@ export function useScoring(
 
   const score = useCallback(
     (ids: string[]) => {
-      const queued = new Set([...running, ...queue.current.flat()]);
+      const queued = new Set([...inflight.current, ...queue.current.flat()]);
       const todo = ids.filter((id) => !queued.has(id));
       if (!todo.length) return;
       queue.current.push(todo);
       pump();
     },
-    [running, pump],
+    [pump],
   );
+  const isBusy = useCallback(() => busy.current || queue.current.length > 0, []);
 
-  return { scores, running, progress, error, score };
+  return { scores, running, progress, error, score, busy: isBusy };
 }

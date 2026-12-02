@@ -34,21 +34,25 @@ import {
   type LLMAnswer,
   LLMAnswerDialog,
   LLMExclusionLine,
-  llmLikelyExcluded,
   LLMMatchBadge,
   LLMRankingNote,
   LLMRequirements,
   LLMRunStatus,
 } from "../../matching/llm-score-view";
+import {
+  anyRequired,
+  applyRequirements,
+  DEFAULT_REQUIREMENTS,
+  MatchRequirementsFilter,
+  RequirementsNote,
+  setRequirements,
+  useRequirements,
+  useTopUp,
+  useVerdict,
+} from "../../matching/match-requirements";
 import { ScoringStatus } from "../../matching/patients-for-cohort-page";
 import { ScorerToggle } from "../../matching/scorer-toggle";
-import {
-  byScore,
-  ExclusionLine,
-  likelyExcluded,
-  MatchBadge,
-  Requirements,
-} from "../../matching/score-view";
+import { byScore, ExclusionLine, MatchBadge, Requirements } from "../../matching/score-view";
 import { useLLMScoring } from "../../matching/use-llm-scoring";
 import { useScoring } from "../../matching/use-scoring";
 import { CatalogEvidenceDialog } from "../../overview/catalog-evidence-dialog";
@@ -132,10 +136,10 @@ function SearchBar() {
           {byPatient ? (
             <>
               Matches {noun} <strong>{patientId}</strong>'s cancer summary against the open trials'
-              cohorts on the disease-center dashboards and flags likely common exclusions.
+              cohorts on the disease-center dashboards; Filters choose which matches show.
             </>
           ) : ready ? (
-            "Matches the patient summary above against the open trials' cohorts on the disease-center dashboards and flags likely common exclusions."
+            "Matches the patient summary above against the open trials' cohorts on the disease-center dashboards; Filters choose which matches show."
           ) : (
             "Choose a patient, enter a summary, or create one from clinical notes above to find trials."
           )}
@@ -168,10 +172,10 @@ function SearchBar() {
   );
 }
 
-/** Whether a row is likely excluded by common criteria, by the session's scorer. */
-type Excluded = (id: string) => boolean;
+/** Whether a row stays in the list on its scores (the match requirements), by the session's scorer. */
+type Keep = (id: string) => boolean;
 
-function filterRows(rows: Row[], f: AiFilters, higher: string[], excluded: Excluded) {
+function filterRows(rows: Row[], f: AiFilters, higher: string[], keep: Keep = () => true) {
   const any = (chosen: string[], value: string) => chosen.length === 0 || chosen.includes(value);
   return rows.filter(
     (r) =>
@@ -180,7 +184,7 @@ function filterRows(rows: Row[], f: AiFilters, higher: string[], excluded: Exclu
       any(f.centers, r.cohort.trial.center) &&
       (f.locations.length === 0 || r.cohort.trial.sites.some((s) => f.locations.includes(s))) &&
       !(f.excludeHigherThreshold && higher.includes(r.cohort.trial.center)) &&
-      !(f.hideLikelyExcluded && excluded(r.id)),
+      keep(r.id),
   );
 }
 
@@ -203,7 +207,7 @@ function Results({ result, active }: { result: TrialsForPatientResult; active: b
   );
   // Scored in the order the filters show them, so the trials on screen are scored first.
   const visible = useMemo(
-    () => filterRows(rows, ai.filters, higher, () => false),
+    () => filterRows(rows, ai.filters, higher),
     // The first scoring pass follows the default filters; later passes follow the current ones.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rows],
@@ -218,16 +222,32 @@ function Results({ result, active }: { result: TrialsForPatientResult; active: b
     usingLLM ? 0 : autoN,
   );
   const llm = useLLMScoring("trials_for_patient", result.patient.id, visible, autoN, usingLLM);
-  const excluded: Excluded = (id) =>
-    usingLLM ? llmLikelyExcluded(llm.results[id]) : likelyExcluded(scoring.scores[id]);
-  const filtered = filterRows(rows, ai.filters, higher, excluded);
-  const shown = usingLLM ? byLLMScore(filtered, llm.results) : byScore(filtered, scoring.scores);
-  const unscored = shown
-    .filter((r) => !(usingLLM ? llm.results[r.id]?.match : scoring.scores[r.id]?.match))
-    .map((r) => r.id);
+  // The match requirements: only results meeting every requirement checked show; unscored results wait.
+  const requirements = useRequirements();
+  const required = anyRequired(requirements);
+  const verdict = useVerdict(scorer, scoring.scores, llm.results);
+  const keep: Keep = (id) => verdict(id) !== "fail";
+  const met = applyRequirements(
+    filterRows(rows, ai.filters, higher),
+    verdict,
+    (id) => Boolean(usingLLM ? llm.results[id]?.match : scoring.scores[id]?.match),
+    requirements,
+  );
+  const shown = usingLLM ? byLLMScore(met.shown, llm.results) : byScore(met.shown, scoring.scores);
+  const unscored = met.unscored;
   const busyScoring = usingLLM
     ? llm.running.length > 0 || !!llm.pending
     : scoring.running.length > 0;
+  useTopUp({
+    active: required && !usingLLM,
+    search: result,
+    shown: shown.length,
+    unscored,
+    busy: scoring.busy,
+    failed: Boolean(scoring.error),
+    score: scoring.score,
+    batch: autoN,
+  });
   const [details, setDetails] = useState<Row | null>(null);
   const [answer, setAnswer] = useState<{ answer: LLMAnswer; id: string } | null>(null);
   // The Drugs / mechanism dialog and the catalog evidence over it are in the URL, so Back closes them.
@@ -254,7 +274,7 @@ function Results({ result, active }: { result: TrialsForPatientResult; active: b
 
   return (
     <>
-      {active ? <AiFilterPanel rows={rows} excluded={excluded} higher={higher} /> : null}
+      {active ? <AiFilterPanel rows={rows} keep={keep} higher={higher} /> : null}
       <ResultsLayout result={result}>
         <section className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -292,11 +312,20 @@ function Results({ result, active }: { result: TrialsForPatientResult; active: b
             </p>
           ) : null}
           <p className="text-sm text-gray-600 italic">{AI_DISCLAIMER}</p>
+          {required ? (
+            <RequirementsNote hidden={met.hidden} unscored={unscored.length} noun="trials" />
+          ) : null}
           {shown.length === 0 ? (
             <p className="py-6 text-center text-sm text-gray-500">
               {result.open_slots_only && result.results.length === 0
                 ? "No cohorts have slots available on Trial management. Turn off Only cohorts with open slots to search them all."
-                : "No trials match. Try changing filters to display more trials."}
+                : required && busyScoring
+                  ? "Scoring… the trials that meet the match requirements appear here."
+                  : required && unscored.length
+                    ? "None of the trials scored so far meets the match requirements. Score more below, or turn off a requirement in Filters."
+                    : required && met.hidden
+                      ? "No trials meet the match requirements. Turn off a requirement in Filters to see more."
+                      : "No trials match. Try changing filters to display more trials."}
             </p>
           ) : (
             <ol className="flex flex-col gap-3">
@@ -955,16 +984,8 @@ function useScrollPaddingFor(panel: RefObject<HTMLElement | null>) {
   }, [panel]);
 }
 
-/** mm-dash's AI filters (phase, managing group, location, the higher-threshold groups, likely excluded). */
-function AiFilterPanel({
-  rows,
-  excluded,
-  higher,
-}: {
-  rows: Row[];
-  excluded: Excluded;
-  higher: string[];
-}) {
+/** mm-dash's AI filters (phase, managing group, location, the higher-threshold groups) and the match requirements. */
+function AiFilterPanel({ rows, keep, higher }: { rows: Row[]; keep: Keep; higher: string[] }) {
   const site = useSite();
   const { filters } = useAiState();
   const set = (patch: Partial<AiFilters>) => {
@@ -973,7 +994,7 @@ function AiFilterPanel({
   const closed = new Set(rows.filter((r) => !r.cohort.trial.is_open).map((r) => r.cohort.trial.id))
     .size;
   const options = (facet: "phases" | "centers" | "locations", values: (r: Row) => string[]) => {
-    const others = filterRows(rows, { ...filters, [facet]: [] }, higher, excluded);
+    const others = filterRows(rows, { ...filters, [facet]: [] }, higher, keep);
     return [...new Set([...others.flatMap(values), ...filters[facet]])].sort();
   };
   const facets: {
@@ -999,9 +1020,9 @@ function AiFilterPanel({
                 centers: [],
                 locations: [],
                 excludeHigherThreshold: true,
-                hideLikelyExcluded: false,
                 showClosed: false,
               });
+              setRequirements(DEFAULT_REQUIREMENTS);
             }}
           >
             Clear All
@@ -1017,16 +1038,6 @@ function AiFilterPanel({
           />
           {site.higher_threshold_label}
         </Label>
-        <Label className="items-start gap-1.5 text-xs font-normal text-gray-200">
-          <Checkbox
-            className="mt-px size-3.5"
-            checked={filters.hideLikelyExcluded}
-            onCheckedChange={(v) => {
-              set({ hideLikelyExcluded: v });
-            }}
-          />
-          Hide trials with likely common exclusions
-        </Label>
         {closed ? (
           <Label className="items-start gap-1.5 text-xs font-normal text-gray-200">
             <Checkbox
@@ -1040,6 +1051,7 @@ function AiFilterPanel({
             <span className="text-white/40 tabular-nums">{closed}</span>
           </Label>
         ) : null}
+        <MatchRequirementsFilter />
         {facets.map(({ facet, label, values }) => {
           const opts = options(facet, values);
           if (!opts.length) return null;
