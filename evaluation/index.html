@@ -2336,6 +2336,12 @@ config's <code>vertex.project</code>, with Application Default Credentials and t
 and <code>AZURE_OPENAI_DEPLOYMENT</code>) with an Entra token from the Azure CLI (<code>--az</code>), refreshed every 30 minutes and on a
 401 or 403; a run that holds its answers too compares the pair <code>--judges</code> names. <code>judge_worker --dry-run</code> prices the remaining
 requests without sending any, and <code>--max-usd</code> caps a judge's spending. The judge prompts are <code>prompts/judge.*.txt</code>.</p>
+<p>A summary with a New treatment reasonable section (the summary's third section) has it judged as one statement, by
+the rules the summarizer's instructions give for it, and each judge also answers the section's question itself
+(<code>new_treatment_reasonable</code>: yes, no, or not_applicable without the section). That answer is a <code>new_treatment</code> unit,
+compared, adjudicated and given a reference like the others; metrics report how often the summary's own answer differs
+from the reference, and in which direction. Answers collected before the field existed stay readable, without that
+unit.</p>
 <p>A synthetic judge run builds its items from a synthetic fidelity run: <code>build_items --synthetic-notes
 &lt;all_synthetic_notes.parquet&gt; --synthetic-summaries &lt;patient_summaries_with_spaces.parquet&gt; --synthetic-prompts
 &lt;the prompts of the code snapshot that wrote the summaries&gt; --components summary decision</code>. The extraction component
