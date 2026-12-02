@@ -80,6 +80,11 @@ export function anyRequired(requirements: Requirements): boolean {
   return Object.values(requirements).some(Boolean);
 }
 
+/** The requirements checked, in the toggles' order (as the Assistant's messages carry them). */
+export function requiredKeys(requirements: Requirements): Requirement[] {
+  return OPTIONS.map((o) => o.key).filter((key) => requirements[key]);
+}
+
 /** pass: meets every requirement checked; fail: misses one; unscored: not known yet (not scored, or partly). */
 export type Verdict = "pass" | "fail" | "unscored";
 

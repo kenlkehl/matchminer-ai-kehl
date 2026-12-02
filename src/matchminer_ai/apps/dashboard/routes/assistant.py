@@ -25,6 +25,11 @@ class MessageRequest(BaseModel):
     text: str = Field(min_length=1, max_length=20_000)
     #: The session's "Scores from" choice: the turn's reranks and pair scores use it.
     scorer: Literal["decision_model", "llm"] = "decision_model"
+    #: The session's Match requirements: the match tools list only results meeting every one (the page's default
+    #: when omitted).
+    requirements: list[Literal["reasonableness", "boilerplate", "cancer_type", "burden", "treatment_history",
+                               "biomarker"]] = Field(default_factory=lambda: ["reasonableness", "boilerplate"],
+                                                     max_length=6)
 
 
 def router(state: DashState) -> APIRouter:
@@ -37,7 +42,7 @@ def router(state: DashState) -> APIRouter:
 
     @api.post("/api/assistant/messages", status_code=202)
     def message(body: MessageRequest, request: Request):
-        job = assistant.send(owner(request), body.text, body.scorer)
+        job = assistant.send(owner(request), body.text, body.scorer, body.requirements)
         return {"job": job.describe(with_result=False), **assistant.view(owner(request))}
 
     @api.post("/api/assistant/stop")

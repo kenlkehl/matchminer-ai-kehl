@@ -19,6 +19,14 @@ Each tool calls the app's own services, so it finds what the tabs find:
 - ``score_pairs``: the decision model's match and boilerplate questions;
 - ``guideline_spaces``: the Patient tab's guideline-space retrieval.
 
+Match requirements (user, 2026-12-02): the session's Match requirements (the toggles beside Find patients, Trials and
+the chat) come with each message. While any is checked, ``match_trials`` and ``match_patients`` score their candidates
+(as the lists do, whatever ``rerank`` says) in batches until ``k`` meet every requirement (the decision model: at most
+``Limits.max_k`` candidates; the LLM: its first ``Limits.max_llm_pairs``) and list only those, with counts of the
+rest; ``score_pairs`` marks each pair. The requirements pass as in the lists: P(reasonable) at the package's cutoff, a
+specificity question at P(yes) >= 0.5, the common-exclusion question's pass (a cohort without common criteria passes),
+or the LLM's yes answers (not "clearly excluded").
+
 Results are compact (IDs, short fields, totals; at most ``Limits.max_rows`` rows) and every ID they name is kept for
 the page's links. Nothing is written to disk except what the tabs already write: decision-model scores (keyed by
 text digests) and compiled queries of a cohort's own lines; an ad-hoc line's compiled query is kept in the
@@ -43,6 +51,12 @@ from ..guidelines.settings import SQL_TASK
 from ..state import NotFound
 from .actions import Limits
 
+#: The Match requirements' keys (the page's), in its order, and how results name them.
+REQUIREMENTS = {"reasonableness": "reasonable consideration", "boilerplate": "no likely common exclusion",
+                "cancer_type": "cancer type required and met", "burden": "disease extent required and met",
+                "treatment_history": "treatment history required and met", "biomarker": "biomarker required and met"}
+DEFAULT_REQUIREMENTS = ("reasonableness", "boilerplate")
+SPECIFIC = ("cancer_type", "burden", "treatment_history", "biomarker")
 STATUSES = ("meets", "clearly_fails", "not_documented", "uncertain", "conflicting", "not_applicable",
             "not_checkable", "no_records", "query_unavailable")
 ROMAN = {"IV": "4", "III": "3", "II": "2", "I": "1"}
@@ -134,13 +148,18 @@ class Toolbox:
     """The tools of one session's conversation, over the running app's state."""
 
     def __init__(self, state, owner: str, limits: Limits, memory_cache: dict, *, scorer: str = "decision_model",
-                 llm_connection=None):
+                 llm_connection=None, requirements=DEFAULT_REQUIREMENTS):
         self.state, self.g, self.owner, self.limits = state, state.guidelines, owner, limits
         #: Ad-hoc criteria lines' compiled queries (this conversation only; never on disk).
         self.memory_cache = memory_cache
         #: Where scores come from: the session's "Scores from" choice when the message was sent, and for the LLM
         #: the session's LLM decision checks connection then.
         self.scorer, self.llm_connection = scorer, llm_connection
+        #: The session's Match requirements when the message was sent (in the page's order).
+        unknown = set(requirements) - set(REQUIREMENTS)
+        if unknown:
+            raise InputError("Unknown match requirement.")
+        self.requirements = tuple(key for key in REQUIREMENTS if key in set(requirements))
         self.answers: list = []
 
     # ------------------------------------------------------------------ what is available
@@ -207,8 +226,21 @@ class Toolbox:
                                  if with_drugs else "no GoodOption drug catalog in this mode: trials have no drug "
                                                     "lists"),
             "guideline_catalogs": catalogs[:30],
+            "match_requirements": self.requirements_overview(),
             "unavailable_tools": self.unavailable(),
         }
+
+    def requirements_overview(self) -> dict:
+        if not self.requirements:
+            return {"required": [], "note": "The user checked no Match requirements: match_trials and match_patients "
+                                            "list TrialSpace's candidates, scored only with rerank."}
+        return {"required": [REQUIREMENTS[k] for k in self.requirements],
+                "note": "Set by the user under Match requirements beside the chat; you cannot change them. "
+                        "match_trials and match_patients score their candidates (whatever rerank says) and list only "
+                        "those meeting every requirement; score_pairs marks each pair. A 'required and met' "
+                        "requirement means the cohort specifically requires that dimension and the patient meets "
+                        "it, so cohorts open on it are left out. To use other requirements, ask the user to change "
+                        "them; to narrow further yourself, use each result's meets list."}
 
     # ------------------------------------------------------------------ running a call
 
@@ -284,11 +316,19 @@ class Toolbox:
 
     def score_note(self) -> str:
         """How a result's scores read, for the model."""
+        meets = (" meets: the specificity questions answered yes (the cohort requires that dimension and the patient "
+                 "meets it).")
         if self.llm:
-            return (f"match: {self.scorer_label()}'s 0-6 match score from five yes/no questions (llm_score, out of 6) "
+            note = (f"match: {self.scorer_label()}'s 0-6 match score from five yes/no questions (llm_score, out of 6) "
                     f"and its reasonableness answer; the user chose LLM scores. Only the first {self.limits.max_llm_pairs} "
-                    "candidates of a call are scored; the others are ordered by TrialSpace similarity.")
-        return "match: the decision model's match score (0-1) and P(reasonable consideration)."
+                    "candidates of a call are scored; the others are ordered by TrialSpace similarity." + meets)
+        else:
+            note = ("match: the decision model's match score (0-1) and P(reasonable consideration);" + meets[:-1]
+                    + " (P(yes) at least 0.5).")
+        if self.requirements:
+            note += (" The user's Match requirements (" + ", ".join(REQUIREMENTS[k] for k in self.requirements)
+                     + ") apply: meets_requirements and misses say whether a pair meets them.")
+        return note
 
     def _decision_progress(self, progress, what: str):
         name = "LLM" if self.llm else "Decision model"
@@ -303,7 +343,8 @@ class Toolbox:
         if not self.llm:
             pairs = pairs[: self.limits.max_score_pairs]
             scored = self.state.decisions.score(pairs, families, self._decision_progress(progress, what))
-            return [{"match": self._match(v), "common_criteria": self._common(v)} for v in scored]
+            return [self._judged({"match": self._match(v), "common_criteria": self._common(v)}, self._model_checks(v))
+                    for v in scored]
         pairs = pairs[: self.limits.max_llm_pairs]
         decisions = self.state.llm_decisions
         scored = decisions.score(self.owner, pairs, families, self.llm_connection,
@@ -317,13 +358,69 @@ class Toolbox:
                                          "family": family, "key": answer["key"]})
             match = value.get("match") or {}
             bp = value.get("boilerplate")
-            rows.append({
-                "match": ({"llm_score": match["score"], "of": match.get("max", 6), "reasonable": match["reasonable"]}
+            checks = self._llm_checks(value)
+            rows.append(self._judged({
+                "match": ({"llm_score": match["score"], "of": match.get("max", 6), "reasonable": match["reasonable"],
+                           "meets": [k for k in SPECIFIC if checks[k]]}
                           if match.get("score") is not None else
                           {"llm_score": None, "note": "the LLM's answer could not be read"} if match else None),
                 "common_criteria": (None if bp is None else "the cohort has no common criteria" if "skipped" in bp
-                                    else {"clearly_excluded": bp.get("excluded")})})
+                                    else {"clearly_excluded": bp.get("excluded")})}, checks))
         return rows
+
+    @staticmethod
+    def _model_checks(scored: dict | None) -> dict:
+        """Each requirement on the decision model's answers: True, False, or None (not answered)."""
+        match = (scored or {}).get("match")
+        bp = (scored or {}).get("boilerplate")
+        return {"reasonableness": None if not match else bool(match["pass"]),
+                **{k: None if not match else match[k] >= 0.5 for k in SPECIFIC},
+                "boilerplate": None if bp is None else ("skipped" in bp or bool(bp.get("pass")))}
+
+    @staticmethod
+    def _llm_checks(value: dict) -> dict:
+        """Each requirement on the LLM's answers (an answer it gave no valid reading of does not meet one)."""
+        match, bp = value.get("match"), value.get("boilerplate")
+        answers = (match or {}).get("answers") or {}
+        return {"reasonableness": None if not match else match.get("reasonable") is True,
+                **{k: None if not match else (answers.get(k) or {}).get("answer") == "yes" for k in SPECIFIC},
+                "boilerplate": None if bp is None else ("skipped" in bp or bp.get("excluded") is not True)}
+
+    def _judged(self, row: dict, checks: dict) -> dict:
+        """A scored row with, under Match requirements, whether it meets them (None: not all answered) and which it
+        misses; the decision model's match also lists the specificity questions met."""
+        match = row.get("match")
+        if match is not None and not self.llm:
+            match["meets"] = [k for k in SPECIFIC if checks[k]]
+        if self.requirements:
+            missed = [REQUIREMENTS[k] for k in self.requirements if checks[k] is False]
+            unknown = any(checks[k] is None for k in self.requirements)
+            row["meets_requirements"] = False if missed else None if unknown else True
+            if missed:
+                row["misses"] = missed
+        return row
+
+    def _required(self, rows: list[dict], pairs_of, k: int, progress, what: str) -> tuple[list[dict], dict]:
+        """Under Match requirements: score the candidates in list order, in batches, until ``k`` meet every
+        requirement (the decision model: at most max_k candidates; the LLM: its first max_llm_pairs); the ones that
+        do, by score, and the counts."""
+        families = ("match", "boilerplate") if "boilerplate" in self.requirements else ("match",)
+        batch = self.limits.max_llm_pairs if self.llm else self.limits.max_score_pairs
+        cap = min(len(rows), self.limits.max_llm_pairs if self.llm else self.limits.max_k)
+        kept, scored = [], 0
+        for start in range(0, cap, batch):
+            part = rows[start:min(start + batch, cap)]
+            for row, value in zip(part, self._scores(pairs_of(part), families, progress, what)):
+                row.update(value)
+                scored += 1
+                if row.get("meets_requirements"):
+                    kept.append(row)
+            if len(kept) >= k:
+                break
+        kept.sort(key=self._rank)
+        return kept[:k], {"requirements": [REQUIREMENTS[r] for r in self.requirements], "candidates": len(rows),
+                          "scored": scored, "met_requirements": len(kept),
+                          "missed_requirements": scored - len(kept), "not_scored": len(rows) - scored}
 
     @staticmethod
     def _match(scored: dict | None) -> dict | None:
@@ -449,33 +546,53 @@ class Toolbox:
         allowed = self._cohort_mask(cohorts, a["cancer_type"], a["open_only"])
         scores = np.where(allowed, scores, -np.inf)
         k = self._k(a["k"])
+        want = max(k, self.limits.max_k) if self.requirements else k  # candidates for the requirements to pass
         order, seen = [], set()
         for i in stable_top_k(scores, int(np.isfinite(scores).sum())):
             if cohorts[i]["trial_id"] in seen:
                 continue
             seen.add(cohorts[i]["trial_id"])
             order.append(i)
-            if len(order) == k:
+            if len(order) == want:
                 break
-        rows, links = [], {}
+        rows, links, counts = [], {}, {}
         for rank, i in enumerate(order, 1):
             cohort, trial = cohorts[i], store["trials"][cohorts[i]["trial_id"]]
             rows.append({"rank": rank, "cohort_id": cohort["id"], "cohort_name": short(cohort["name"], 120),
                          **self._trial(trial), "cosine": round(float(scores[i]), 4)})
-            links[cohort["id"]] = self._cohort_link(cohort)
-            links[trial["id"]] = self._trial_link(trial)
-        if a["rerank"] and rows:
+
+        def pairs_of(part):
+            return [PairText("assistant-query", r["cohort_id"], description, "", c["key"], c["boilerplate"],
+                             c["items"]) for r in part for c in [s.cohort(r["cohort_id"])]]
+
+        if self.requirements and rows:
+            rows, counts = self._required(rows, pairs_of, k, progress, "match questions")
+        elif a["rerank"] and rows:
             current = {r["cohort_id"]: s.cohort(r["cohort_id"]) for r in rows[: self.limits.max_score_pairs]}
             pairs = [PairText("assistant-query", cid, description, "", c["key"], c["boilerplate"], c["items"])
                      for cid, c in current.items()]
             for row, scored in zip(rows, self._scores(pairs, ("match",), progress, "match questions")):
                 row["match"] = scored["match"]
             rows.sort(key=self._rank)
-        result = {"searched_cohorts": int(allowed.sum()), "round": s.round.number, "shown": len(rows),
+        for row in rows:
+            cohort = s.cohort(row["cohort_id"])
+            links[cohort["id"]] = self._cohort_link(cohort)
+            links[cohort["trial_id"]] = self._trial_link(store["trials"][cohort["trial_id"]])
+        result = {"searched_cohorts": int(allowed.sum()), "round": s.round.number, "shown": len(rows), **counts,
                   "results": rows, "note": "cosine: TrialSpace similarity (a ranking signal, not eligibility); "
-                                           + self.score_note()}
-        scorer = f", {'LLM' if self.llm else 'decision model'}" if a["rerank"] else ""
-        return f"Matched trials (TrialSpace{scorer}) → {len(rows)} trials", result, links
+                                           + self.score_note()
+                                           + (" The description has no other relevant history, so the common-"
+                                              "exclusion question sees none." if "boilerplate" in self.requirements
+                                              else "")}
+        scorer = (f", {'LLM' if self.llm else 'decision model'}" if a["rerank"] or self.requirements else "")
+        return (f"Matched trials (TrialSpace{scorer}{self._requirements_summary(counts)}) → {len(rows)} trials",
+                result, links)
+
+    @staticmethod
+    def _requirements_summary(counts: dict) -> str:
+        if not counts:
+            return ""
+        return f"; {counts['met_requirements']} of {counts['scored']} scored met the match requirements"
 
     def trial_details(self, a: dict, progress):
         store, limits = self.state.store, self.limits
@@ -575,21 +692,28 @@ class Toolbox:
             raise ToolError("give a cohort_id or criteria")
         mask = self._patient_mask(a["cancer_type"], a["sex"], a["with_records"])
         k = self._k(a["k"])
+        want = max(k, self.limits.max_k) if self.requirements else k  # candidates for the requirements to pass
         with s.round_lock:
-            hits = s.patient_vectors.search(np.asarray(vector, dtype=np.float32), "patients", k, mask)
+            hits = s.patient_vectors.search(np.asarray(vector, dtype=np.float32), "patients", want, mask)
         held = self.g.records.patient_ids()
         rows = [{"rank": rank, **self._patient(s.corpus.patients[i]["id"], held), "cosine": round(c, 4)}
                 for rank, (i, c) in enumerate(hits, 1)]
-        if a["rerank"] and rows:
+
+        def pairs_of(part):
             if cohort is not None:
-                pairs = [s.pair(r["patient_id"], cohort["id"]) for r in rows]
-            else:
-                pairs = []
-                for r in rows:
-                    entity = s.patient_entity(r["patient_id"])
-                    pairs.append(PairText(r["patient_id"], "assistant-criteria", entity["key"], entity["boilerplate"],
-                                          criteria, "", None))
-            for row, scored in zip(rows, self._scores(pairs, ("match",), progress, "match questions")):
+                return [s.pair(r["patient_id"], cohort["id"]) for r in part]
+            pairs = []
+            for r in part:
+                entity = s.patient_entity(r["patient_id"])
+                pairs.append(PairText(r["patient_id"], "assistant-criteria", entity["key"], entity["boilerplate"],
+                                      criteria, "", None))
+            return pairs
+
+        counts = {}
+        if self.requirements and rows:
+            rows, counts = self._required(rows, pairs_of, k, progress, "match questions")
+        elif a["rerank"] and rows:
+            for row, scored in zip(rows, self._scores(pairs_of(rows), ("match",), progress, "match questions")):
                 row["match"] = scored["match"]
             rows.sort(key=self._rank)
         links = {r["patient_id"]: {"kind": "patient"} for r in rows}
@@ -597,11 +721,11 @@ class Toolbox:
             links[cohort["id"]] = self._cohort_link(cohort)
         searched = len(s.corpus.patients) if mask is None else int(mask.sum())
         result = {"query": cohort["id"] if cohort else "ad-hoc criteria", "searched_patients": searched,
-                  "shown": len(rows), "results": rows,
+                  "shown": len(rows), **counts, "results": rows,
                   "note": "cosine: TrialSpace similarity (a ranking signal, not eligibility); " + self.score_note()}
-        scorer = f", {'LLM' if self.llm else 'decision model'}" if a["rerank"] else ""
-        return (f"Matched patients to {cohort['id'] if cohort else 'the criteria'} (TrialSpace{scorer}) → "
-                f"{len(rows)} of {searched} patients", result, links)
+        scorer = (f", {'LLM' if self.llm else 'decision model'}" if a["rerank"] or self.requirements else "")
+        return (f"Matched patients to {cohort['id'] if cohort else 'the criteria'} (TrialSpace{scorer}"
+                f"{self._requirements_summary(counts)}) → {len(rows)} of {searched} patients", result, links)
 
     def patient_details(self, a: dict, progress):
         s, limits = self.state, self.limits

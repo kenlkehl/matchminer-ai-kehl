@@ -25,7 +25,7 @@ from .actions import Limits
 from .conversation import Conversation, Conversations
 from .driver import JSONActionDriver
 from .llm import connection_label, make_client
-from .tools import Toolbox
+from .tools import DEFAULT_REQUIREMENTS, Toolbox
 
 
 class Assistant:
@@ -77,9 +77,10 @@ class Assistant:
         decisions.require(connection)
         return connection
 
-    def send(self, owner: str, text: str, scorer: str = "decision_model"):
+    def send(self, owner: str, text: str, scorer: str = "decision_model", requirements=DEFAULT_REQUIREMENTS):
         """Start a turn for the session's message (a job); the conversation's view shows its steps as they run.
-        ``scorer``: where the turn's scores come from (the session's "Scores from" choice when it was sent)."""
+        ``scorer``: where the turn's scores come from (the session's "Scores from" choice when it was sent);
+        ``requirements``: the session's Match requirements then (the match tools list only results meeting them)."""
         text = (text or "").strip()
         if not text:
             raise InputError("Write a message first.")
@@ -106,7 +107,7 @@ class Assistant:
                     "and models."))
                 return {"conversation_id": conversation.id}
             toolbox = Toolbox(self.state, owner, self.limits, conversation.memory_cache, scorer=scorer,
-                              llm_connection=score_connection)
+                              llm_connection=score_connection, requirements=requirements)
             self.driver.run_turn(conversation, text, toolbox=toolbox, client=client, progress=progress, model=model)
             return {"conversation_id": conversation.id}
 

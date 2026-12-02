@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { Markdown } from "@/components/markdown";
 import { PageHeader } from "@/components/page-header";
+import { SidebarSlot } from "@/components/shell/sidebar-slot";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,6 +25,11 @@ import {
 } from "@/lib/llm-decisions";
 import { modelsOptions } from "@/lib/models";
 import { LLMAnswerDialog } from "@/features/matching/llm-score-view";
+import {
+  MatchRequirementsFilter,
+  requiredKeys,
+  useRequirements,
+} from "@/features/matching/match-requirements";
 import { ScorerToggle } from "@/features/matching/scorer-toggle";
 import { pickCorpusPatient } from "@/features/patient/actions";
 import { TaskForm } from "@/features/status/models-panel";
@@ -57,11 +63,17 @@ export function AssistantPage() {
   const [modelOpen, setModelOpen] = useState(false);
   const data = view.data;
   const running = !!data?.running;
-  // The session's "Scores from" choice, sent with each message: the turn's reranks and pair scores use it.
+  // The session's "Scores from" choice and Match requirements, sent with each message: the turn's reranks and
+  // pair scores use the scorer, and its match tools list only the results that meet the requirements.
   const scorer = useScorer();
+  const requirements = requiredKeys(useRequirements());
   const send = useMutation({
     mutationFn: (text: string) =>
-      api.post<AssistantView & { job: unknown }>("/api/assistant/messages", { text, scorer }),
+      api.post<AssistantView & { job: unknown }>("/api/assistant/messages", {
+        text,
+        scorer,
+        requirements,
+      }),
     onSuccess: (next) => {
       setDraft("");
       client.setQueryData(["assistant"], next);
@@ -103,6 +115,15 @@ export function AssistantPage() {
 
   return (
     <div className="flex flex-col gap-4">
+      <SidebarSlot>
+        <div className="mt-2 flex flex-col gap-2 border-t border-white/20 pt-4 pb-4">
+          <MatchRequirementsFilter />
+          <p className="text-[11px] leading-snug text-gray-400">
+            The assistant's trial and patient matches list only results that meet these (sent with
+            each message).
+          </p>
+        </div>
+      </SidebarSlot>
       <PageHeader title="Assistant">
         <p>
           Ask about this dashboard's trials, patients, structured records and guideline spaces. The

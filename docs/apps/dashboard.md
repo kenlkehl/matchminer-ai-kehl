@@ -220,13 +220,13 @@ file or network access:
 | Tool | What it does |
 | --- | --- |
 | `search_trials` | Regular-expression search over the dashboard cohorts (trial ID, titles, cohort names, key criteria, drug names), with the Clinical trial management filters: cancer type, center, phase, open status, GoodOption drugs and classes |
-| `match_trials` | TrialSpace retrieval from a patient description (embedded as an entered summary is), one cohort per trial, optionally reranked by the decision model's match questions |
+| `match_trials` | TrialSpace retrieval from a patient description (embedded as an entered summary is), one cohort per trial, optionally reranked by the decision model's match questions; only the cohorts meeting the session's [Match requirements](#match-requirements) while any is checked |
 | `trial_details` | A trial's or cohort's status, phase, center, drugs and key (and, on request, boilerplate) criteria |
 | `search_patients` | The patient list's search over the summaries |
-| `match_patients` | Find patients: TrialSpace retrieval from a cohort, or from ad-hoc criteria text, optionally reranked |
+| `match_patients` | Find patients: TrialSpace retrieval from a cohort, or from ad-hoc criteria text, optionally reranked; only the patients meeting the session's [Match requirements](#match-requirements) while any is checked |
 | `patient_details` | A patient's summary sections and, when the extraction store holds the patient, the records' disease course |
 | `screen_records` | Screen with structured data: criteria (a cohort's, or ad-hoc criteria) compiled into queries by the query-writing connection and run in code over the store's records, with per-criterion counts and the patients documented to meet every checkable inclusion criterion. Absence never fails a criterion, and criteria no item type can check are reported as not checkable |
-| `score_pairs` | The match and boilerplate questions for given patient-cohort pairs, from the decision model or the LLM (the session's **Scores from**) |
+| `score_pairs` | The match and boilerplate questions for given patient-cohort pairs, from the decision model or the LLM (the session's **Scores from**), each marked against the session's [Match requirements](#match-requirements) |
 | `guideline_spaces` | The guideline catalog's spaces nearest a patient description |
 
 A user message gets at most 8 tool calls; then the model must answer or ask. Results list at most 25 rows with their
@@ -373,9 +373,9 @@ source and scale in their results, and list each LLM answer under the step, open
 
 ### Match requirements
 
-Find patients and the Patient-centric Trials view have **Match requirements** in their sidebar: a result shows only
-when it meets every requirement checked, by the session's scorer. One choice serves both lists for the browser tab
-(**Clear All** in Trials restores the default).
+Find patients, the Patient-centric Trials view and the Assistant have **Match requirements** in their sidebar: a
+result shows only when it meets every requirement checked, by the session's scorer. One choice serves all three for the
+browser tab (**Clear All** in Trials restores the default).
 
 | Requirement | Default | Decision model | LLM |
 | --- | --- | --- | --- |
@@ -393,6 +393,14 @@ when it meets every requirement checked, by the session's scorer. One choice ser
   show or every retrieved result is scored. With the LLM, only the first ten are scored as the view opens (its requests
   cost tokens), and **Score the next 10 ... with the LLM** scores more.
 - *With nothing checked*, every retrieved result shows, scored or not, as before.
+- *The Assistant:* each message carries the choice, and the assistant cannot change it. While any requirement is
+  checked, `match_trials` and `match_patients` score their candidates (whatever their `rerank` says) in batches until
+  the number asked for meet every requirement, from at most 50 candidates with the decision model or the first 10 with
+  the LLM, and list only those, with counts of the candidates scored and those that missed. `score_pairs` marks each
+  pair (`meets_requirements`, `misses`). Every scored result lists the specificity questions met (`meets`), so the
+  assistant can narrow further when asked and says it did.
+- *The Trials disclaimer* leaves out its sentence on biomarker-selected trials while Biomarker is checked, since every
+  trial shown then requires a biomarker the patient's summary documents.
 
 **Questions and scales.** The LLM answers the prompts the training teacher labeled with (the package's LLM
 functions; the dashboard writes no prompt of its own), on their own scales, never mixed with the decision model's

@@ -219,3 +219,36 @@ def test_a_scripted_answer_carries_a_chart_through_the_routes(dash_client, dash)
     result = client.sent[1][-1]["content"]
     assert result.startswith("Result of step 1, search_trials (ok;") and '"trials_by_phase"' in result
     assert client.sent[2][-1]["content"].startswith("Now the charts for your answer")  # the follow-up request
+
+
+def test_match_requirements_filter_the_assistants_matches(dash_client, dash):
+    """The session's Match requirements, sent with the message, narrow match_patients to the candidates that meet
+    them (scored whatever rerank says); with none checked it lists TrialSpace's candidates unscored."""
+    import json
+
+    def run(requirements):
+        client = FakeClient([{"purpose": "Match", "call": {"match_patients": {
+                                 "cohort_id": "NCT90000001-cohort-0", "criteria": "", "cancer_type": "", "sex": "",
+                                 "with_records": False, "k": 5, "rerank": False}}},
+                             {"purpose": "Answer", "call": answer("Done.")}])
+        dash.assistant.client_factory = lambda selected: client
+        body = {"text": "Patients for NCT90000001-cohort-0", **({} if requirements is None else
+                                                               {"requirements": requirements})}
+        wait_job(dash_client, dash_client.post("/api/assistant/messages", json=body).json()["job"]["id"])
+        overview = json.loads(client.sent[0][0]["content"].split("Data overview (this dashboard, now):\n", 1)[1])
+        return overview["match_requirements"], json.loads(client.sent[1][-1]["content"].split("\n", 1)[1])
+
+    seen, result = run(None)  # the page's default: reasonable consideration and no likely common exclusion
+    assert seen["required"] == ["reasonable consideration", "no likely common exclusion"]
+    # The fake decision model finds only the lung patients reasonable for this EGFR lung cohort.
+    assert sorted(r["patient_id"] for r in result["results"]) == ["patient_a", "patient_b"]
+    assert all(r["meets_requirements"] for r in result["results"])
+    assert (result["scored"], result["met_requirements"], result["missed_requirements"]) == (5, 2, 3)
+
+    _, result = run(["biomarker"])  # the fake answers every question alike: the same two meet the biomarker one
+    assert result["requirements"] == ["biomarker required and met"] and result["met_requirements"] == 2
+
+    seen, result = run([])
+    assert seen["required"] == [] and result["shown"] == 5 and "match" not in result["results"][0]
+    assert dash_client.post("/api/assistant/messages",
+                            json={"text": "x", "requirements": ["frailty"]}).status_code == 422

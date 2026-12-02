@@ -64,10 +64,12 @@ import { drugsUnavailable, TrialDrugsDialog } from "./trial-drugs-dialog";
 
 const route = getRouteApi("/_app/patient/");
 
-const AI_DISCLAIMER =
-  "Trial matches are based on probabilistic AI and can be incorrect. Trials displayed may be " +
-  "biomarker-selected even if the patient is not known to have the biomarker, since biomarker " +
-  "testing is often part of trial screening.";
+const AI_DISCLAIMER = "Trial matches are based on probabilistic AI and can be incorrect.";
+// Left out while the Biomarker match requirement is checked (user, 2026-12-02): every trial shown then requires a
+// biomarker the patient's summary documents.
+const BIOMARKER_DISCLAIMER =
+  "Trials displayed may be biomarker-selected even if the patient is not known to have the biomarker, " +
+  "since biomarker testing is often part of trial screening.";
 
 type Row = CohortHit & { id: string };
 
@@ -311,7 +313,9 @@ function Results({ result, active }: { result: TrialsForPatientResult; active: b
               trials again shortly to include {result.unembedded === 1 ? "it" : "them"}.
             </p>
           ) : null}
-          <p className="text-sm text-gray-600 italic">{AI_DISCLAIMER}</p>
+          <p className="text-sm text-gray-600 italic">
+            {requirements.biomarker ? AI_DISCLAIMER : `${AI_DISCLAIMER} ${BIOMARKER_DISCLAIMER}`}
+          </p>
           {required ? (
             <RequirementsNote hidden={met.hidden} unscored={unscored.length} noun="trials" />
           ) : null}
