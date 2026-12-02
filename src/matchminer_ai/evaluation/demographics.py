@@ -21,11 +21,12 @@ named ``PT_INFO`` and ``PT_DEMOGRAPHICS`` (v22's ``PT_INFO_STATUS_REGISTRATION``
 plus the cancer type. Age is at the treatment start (the index date), in v22's groups.
 
 **Table 1.** Two columns: patients (race, ethnicity and sex; age and cancer type at the patient's first treatment start
-in the eval) and treatment starts (every index event). **By group:** the full pipeline's (ranker (c)) P@20 and mean
-teacher score over the patient-centric queries of each group, with person-cluster bootstrap intervals
+in the eval) and treatment starts (every index event). **By group** (user, 2026-12-02: both (c) and (d)): P@20 and
+mean teacher score over the patient-centric queries of each group for ranker (c), the full pipeline, and ranker (d),
+the app's composite ordering (when the run has ``lists_d``), with person-cluster bootstrap intervals
 (``retro_fidelity.metrics.cluster_bootstrap_mean``, as its full-pipeline table), and the decision model's
-reasonableness AUROC over the labeled pairs of the group's patients (both workflows pooled, the metrics stage's pooled
-rows), with a person-cluster bootstrap.
+reasonableness AUROC over the labeled pairs of the group's patients in any ranker's lists (both workflows pooled, the
+metrics stage's pooled rows), with a person-cluster bootstrap.
 
 **Suppression** (``suppress``): counts of 1 to 10 show as "<11" with no percentage, zero shows as 0, and totals stay
 exact. Within each section of a column, larger counts are also hidden ("*"), smallest first, until at least two are
@@ -45,7 +46,7 @@ import time
 
 import numpy as np
 
-VERSION = 'fidelity-demographics-v1'
+VERSION = 'fidelity-demographics-v2'
 SMALL = 11  # counts 1..SMALL-1 are hidden
 CACHE = 'demographics.json'
 
@@ -437,21 +438,30 @@ def read_teacher(run: Path) -> dict:
 
 
 def group_metrics(run: Path, frame, progress=None, *, draws=2000, auroc_draws=1000, seed=42) -> dict:
-    """The full pipeline's P@20 and mean teacher score per patient-centric query, and the decision model's
-    reasonableness AUROC over the labeled pairs, overall and per demographic group (raw, before suppression)."""
+    """P@20 and mean teacher score per patient-centric query for ranker (c), the full pipeline, and ranker (d), the
+    app's composite ordering (when the run has it), and the decision model's reasonableness AUROC over the labeled
+    pairs of every ranker's lists, overall and per demographic group (raw, before suppression)."""
     import pandas as pd
     from matchminer_ai.evaluation.retro_fidelity.common import RANKERS
     from matchminer_ai.evaluation.retro_fidelity.metrics import cluster_bootstrap_mean, per_query
     say = progress or (lambda message: None)
     say('reading the teacher labels')
     teacher = read_teacher(run)
-    lists = pd.read_parquet(run / 'lists_c' / 'lists.parquet')
-    ranker = RANKERS[2]
-    rows = per_query(lists[(lists.ranker == ranker) & (lists.workflow == 'patient_centric')], teacher)
-    queries = sorted(q for _, _, q in rows)
-    cells = [rows[('patient_centric', ranker, q)] for q in queries]
+    # lists_d holds every ranker's lists, (a) to (d); a run without the composite ranker has lists_c, (a) to (c)
+    path = run / 'lists_d' / 'lists.parquet'
+    lists = pd.read_parquet(path if path.is_file() else run / 'lists_c' / 'lists.parquet')
+    patient = lists[lists.workflow == 'patient_centric']
+    rankers = {key: name for key, name in (('c', RANKERS[2]), ('d', RANKERS[3])) if (patient.ranker == name).any()}
+    by_query = {}
+    for key, name in rankers.items():
+        by_query[key] = {q: cell for (_, _, q), cell in per_query(patient[patient.ranker == name], teacher).items()}
+    queries = sorted(set().union(*by_query.values()))
     info = frame.set_index('patient_id')
     person = info.person.to_dict()
+    missing = dict(precision=np.nan, mean_score=np.nan)
+    query_frame = pd.DataFrame(dict(query=queries, person=[person.get(q) for q in queries],
+                                    **{f'{metric}_{key}': [by_query[key].get(q, missing)[metric] for q in queries]
+                                       for key in rankers for metric in ('precision', 'mean_score')}))
     say('reading the decision model\'s scores')
     union = lists[['patient_id', 'cohort_id']].drop_duplicates()
     union = union[[k in teacher for k in zip(union.patient_id, union.cohort_id)]]
@@ -460,19 +470,19 @@ def group_metrics(run: Path, frame, progress=None, *, draws=2000, auroc_draws=10
     pairs = union.merge(scores, on=['patient_id', 'cohort_id'], how='inner', validate='one_to_one')
     pairs['yes'] = [teacher[k]['answers']['reasonableness'] == 'yes' for k in zip(pairs.patient_id, pairs.cohort_id)]
     pairs['person'] = pairs.patient_id.map(person)
-    query_frame = pd.DataFrame(dict(query=queries, person=[person.get(q) for q in queries],
-                                    precision=[c['precision'] for c in cells], score=[c['mean_score'] for c in cells]))
 
     def one(q_mask, pair_mask):
         q, pr = query_frame[q_mask], pairs[pair_mask]
         return dict(queries=int(len(q)), query_persons=int(q.person.nunique()), pair_persons=int(pr.person.nunique()),
-                    precision=cluster_bootstrap_mean(q.precision, q.person, draws=draws, seed=seed),
-                    mean_score=cluster_bootstrap_mean(q.score, q.person, draws=draws, seed=seed),
+                    rankers={key: {metric: cluster_bootstrap_mean(q[f'{metric}_{key}'], q.person, draws=draws,
+                                                                  seed=seed)
+                                   for metric in ('precision', 'mean_score')} for key in rankers},
                     auroc=cluster_bootstrap_auroc(pr.yes, pr.p_reasonableness, pr.person, draws=auroc_draws,
                                                   seed=seed))
 
     say('bootstrapping all patients')
-    out = dict(overall=one(np.ones(len(query_frame), bool), np.ones(len(pairs), bool)), dimensions={})
+    out = dict(rankers=rankers, overall=one(np.ones(len(query_frame), bool), np.ones(len(pairs), bool)),
+               dimensions={})
     for dimension in DIMENSIONS:
         say(f'bootstrapping by {DIMENSIONS[dimension].lower()}')
         of_query = query_frame['query'].map(info[dimension]).fillna(UNKNOWN)
@@ -489,12 +499,13 @@ def _interval(cell: dict, key: str) -> dict:
 
 def suppress_groups(raw: dict) -> dict:
     """``group_metrics``' result for the report: query counts suppressed per section (as Table 1's treatment-starts
-    column), and a group's metrics hidden when it has fewer than 11 patients."""
+    column), and a group's metrics hidden when it has fewer than 11 patients. ``rankers`` lists the rankers' keys
+    (``c``, and ``d`` when the run has it); each row's ``rankers`` gives their P@20 and mean score."""
     def row(category, cell, shown):
         small_q, small_p = cell['query_persons'] < SMALL, cell['pair_persons'] < SMALL
         return dict(category=category, queries=shown,
-                    precision=None if small_q else _interval(cell['precision'], 'mean'),
-                    mean_score=None if small_q else _interval(cell['mean_score'], 'mean'),
+                    rankers={key: {metric: None if small_q else _interval(value, 'mean')
+                                   for metric, value in metrics.items()} for key, metrics in cell['rankers'].items()},
                     auroc=None if small_p else _interval(cell['auroc'], 'value'),
                     hidden=dict(precision=small_q and cell['queries'] > 0, auroc=small_p and cell['pair_persons'] > 0))
     overall = raw['overall']
@@ -504,7 +515,8 @@ def suppress_groups(raw: dict) -> dict:
         cells = suppress([groups[c]['queries'] for c in names], overall['queries'])
         sections.append(dict(key=dimension, label=DIMENSIONS[dimension],
                              rows=[row(c, groups[c], cell) for c, cell in zip(names, cells)]))
-    return dict(overall=row('All', overall, dict(n=overall['queries'], pct=100.0, text=None)), sections=sections)
+    return dict(rankers=list(raw['rankers']),
+                overall=row('All', overall, dict(n=overall['queries'], pct=100.0, text=None)), sections=sections)
 
 
 # --------------------------------------------------------------------------- the cached result

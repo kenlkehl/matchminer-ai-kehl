@@ -672,46 +672,68 @@ def table1_section(demographics: dict, info: dict) -> list:
     return out
 
 
+GROUP_RANKERS = {"c": "(c) the full pipeline (TrialSpace's top K reranked by the decision model)",
+                 "d": "(d) the app's ordering (the same top K reranked by the composite match score)"}
+
+
 def groups_section(demographics: dict) -> list:
-    out = [CondPageBreak(300), p("Fidelity by demographic group", H1)]
+    """Two tables: P@20 per ranker with the decision model's AUROC, and the mean 0-6 score per ranker ((c), and (d)
+    when the run has it), with interval marks on one scale per metric across the rankers."""
     groups = demographics["groups"]
-    out.append(p("Headline metrics by group: the full pipeline's (ranker (c)) P@20 and mean teacher 0-6 score over the "
-                 "patient-centric queries (each a treatment start) of the group, and the decision model's reasonableness "
-                 "AUROC over the teacher-labeled pairs of the group's patients (both workflows pooled). Trial-centric "
-                 "queries are cohorts, so trial-centric retrieval is not split by patient group. 95% intervals bootstrap "
-                 "patients (all of a patient's treatment starts together). The interval marks are zoomed to the "
-                 "groups' range; the axis under each column gives it.", BODY))
+    keys = groups.get("rankers") or ["c"]
+    named = " and ".join(GROUP_RANKERS[k] for k in keys)
+    out = [CondPageBreak(300), p("Fidelity by demographic group", H1),
+           p(f"Headline metrics by group: the P@20 and mean teacher 0-6 score of {escape(named)} over the "
+             "patient-centric queries (each a treatment start) of the group, and the decision model's reasonableness "
+             "AUROC over the teacher-labeled pairs of the group's patients in any ranker's top 20 (both workflows "
+             "pooled). Trial-centric queries are cohorts, so trial-centric retrieval is not split by patient group. 95% "
+             "intervals bootstrap patients (all of a patient's treatment starts together). The interval marks are "
+             "zoomed to the groups' range, on one scale per metric across the rankers; the axis under each column "
+             "gives it.", BODY)]
     rows = [groups["overall"], *[r for s in groups["sections"] for r in s["rows"]]]
-    # zoomed to the groups' intervals (the axis under each column gives the range)
-    p_domain, s_domain, a_domain = (domain_of([(r.get(key) or {}).get(k) for r in rows for k in ("low", "high")])
-                                    for key in ("precision", "mean_score", "auroc"))
 
-    def metric(row, key, domain, digits=3):
-        value = row.get(key)
-        if value is None:
-            hidden = (row.get("hidden") or {}).get("auroc" if key == "auroc" else "precision")
-            return [p("n&lt;11" if hidden else "–"), ""]
-        return [estimate(value["value"], value["low"], value["high"], digits),
-                interval_mark(value["value"], value["low"], value["high"], domain, width=80)]
+    def ranker_value(key, metric):
+        return lambda row: ((row.get("rankers") or {}).get(key) or {}).get(metric)
 
-    head = ["Group", "Treatment starts", "P@20 (c) [95% CI]", "", "Mean 0-6 score (c) [95% CI]", "",
-            "Reasonableness AUROC [95% CI]", ""]
-    data, sections = [[p(h, HEAD if i != 1 else HEAD_RIGHT) for i, h in enumerate(head)]], []
+    def domain(getters):  # zoomed to the groups' intervals (the axis under each column gives the range)
+        return domain_of([(get(r) or {}).get(k) for get in getters for r in rows for k in ("low", "high")])
 
-    def line(label, row):
-        return [label, demographic_cell(row["queries"]).split(" (")[0], *metric(row, "precision", p_domain),
-                *metric(row, "mean_score", s_domain, 2), *metric(row, "auroc", a_domain)]
+    precision = [ranker_value(k, "precision") for k in keys]
+    score = [ranker_value(k, "mean_score") for k in keys]
+    p_domain, s_domain, a_domain = domain(precision), domain(score), domain([lambda row: row.get("auroc")])
 
-    data.append(line("All patients", groups["overall"]))
-    for section in groups["sections"]:
-        sections.append(len(data))
-        data.append([section["label"], "", "", "", "", "", "", ""])
-        for row in section["rows"]:
-            data.append(line("    " + row["category"], row))
-    data.append(["", "", "", interval_axis(p_domain, 80), "", interval_axis(s_domain, 80), "",
-                 interval_axis(a_domain, 80)])
-    out += [table(data, [150, 62, 80, 86, 80, 86, 82, 86], right=(1,), section_rows=sections), Spacer(1, 6),
-            p("<b>Small cells.</b> " + escape(demographics.get("rule") or ""), SMALL)]
+    def build(columns):
+        """``columns``: (heading, value of a row, which hidden flag, domain, digits, width) per metric."""
+        head = ["Group", "Treatment starts", *[h for c in columns for h in (c[0], "")]]
+        data, sections = [[p(h, HEAD if i != 1 else HEAD_RIGHT) for i, h in enumerate(head)]], []
+
+        def line(label, row):
+            cells = [label, demographic_cell(row["queries"]).split(" (")[0]]
+            for _, get, hidden_key, dom, digits, _ in columns:
+                value = get(row)
+                if value is None:
+                    hidden = (row.get("hidden") or {}).get(hidden_key)
+                    cells += [p("n&lt;11" if hidden else "–"), ""]
+                else:
+                    cells += [estimate(value["value"], value["low"], value["high"], digits),
+                              interval_mark(value["value"], value["low"], value["high"], dom, width=80)]
+            return cells
+
+        data.append(line("All patients", groups["overall"]))
+        for section in groups["sections"]:
+            sections.append(len(data))
+            data.append([section["label"], *[""] * (len(head) - 1)])
+            for row in section["rows"]:
+                data.append(line("    " + row["category"], row))
+        data.append(["", "", *[x for c in columns for x in ("", interval_axis(c[3], 80))]])
+        widths = [150, 62, *[w for c in columns for w in (c[5], 86)]]
+        return table(data, widths, right=(1,), section_rows=sections)
+
+    out.append(build([*[(f"P@20 ({k}) [95% CI]", get, "precision", p_domain, 3, 80) for k, get in zip(keys, precision)],
+                      ("Reasonableness AUROC [95% CI]", lambda row: row.get("auroc"), "auroc", a_domain, 3, 82)]))
+    out += [Spacer(1, 10), CondPageBreak(300),
+            build([(f"Mean 0-6 score ({k}) [95% CI]", get, "precision", s_domain, 2, 80) for k, get in zip(keys, score)]),
+            Spacer(1, 6), p("<b>Small cells.</b> " + escape(demographics.get("rule") or ""), SMALL)]
     return out
 
 

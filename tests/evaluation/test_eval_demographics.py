@@ -73,6 +73,18 @@ def fabricated_run(tmp_path):
     (run / 'lists_c').mkdir()
     pd.DataFrame(lists).to_parquet(run / 'lists_c' / 'lists.parquet', index=False)
     write_jsonl(run / 'labels' / 'match_c' / 'scores.jsonl', labels)
+    # (d), the composite ordering: a third cohort first (the teacher: never reasonable), then (c)'s two
+    composite, extra = [], []
+    for i in range(starts):
+        cohorts = ('NCT3-ctgov-cohort-1', 'NCT2-ctgov-cohort-1', 'NCT1-ctgov-cohort-1')
+        composite += [dict(workflow='patient_centric', query_id=str(i), ranker='trialspace_round2_composite', rank=rank,
+                           patient_id=str(i), cohort_id=cohort, score=1.0) for rank, cohort in enumerate(cohorts, 1)]
+        no = dict(reasonableness='no', cancer_type='no', burden='no', treatment_history='no', biomarker='no')
+        extra.append(dict(patient_id=str(i), cohort_id=cohorts[0], answers=no, score=0))
+        scores.append(dict(patient_id=str(i), cohort_id=cohorts[0], p_reasonableness=0.1))
+    (run / 'lists_d').mkdir()
+    pd.DataFrame(lists + composite).to_parquet(run / 'lists_d' / 'lists.parquet', index=False)
+    write_jsonl(run / 'labels' / 'match_d' / 'scores.jsonl', extra)
     (run / 'decide' / 'match').mkdir(parents=True)
     pd.DataFrame(scores).to_parquet(run / 'decide' / 'match' / 'scores.parquet', index=False)
     write_json(run / 'metrics' / 'metrics.json', {})
@@ -100,12 +112,19 @@ def test_table1_and_groups_of_a_fabricated_real_run(tmp_path, monkeypatch):
     assert cancer['Breast']['n'] == 46 and cancer['Melanoma and other skin'] == dict(n=0, pct=0.0, text=None)
     assert cancer['Lung and other thoracic']['text'] == cancer['Colorectal and anal']['text'] == '<11'
     groups = result['groups']
-    assert groups['overall']['queries']['n'] == 64 and groups['overall']['precision']['value'] == pytest.approx(
-        sum(((i + 1) % 3 != 0) + ((i + 2) % 3 != 0) for i in range(64)) / 128)
-    assert groups['overall']['auroc']['value'] == 1.0
+    reasonable = sum(((i + 1) % 3 != 0) + ((i + 2) % 3 != 0) for i in range(64))
+    overall = groups['overall']['rankers']
+    assert groups['rankers'] == ['c', 'd'] and groups['overall']['queries']['n'] == 64
+    assert overall['c']['precision']['value'] == pytest.approx(reasonable / 128)
+    assert overall['d']['precision']['value'] == pytest.approx(reasonable / 192)  # (d)'s extra cohort is never reasonable
+    assert groups['overall']['auroc']['value'] == 1.0 and result['labeled_pairs'] == 192  # every ranker's pairs
     by_sex = {r['category']: r for r in groups['sections'][3]['rows']}
-    assert by_sex['Male']['precision'] is not None and by_sex['Male']['queries']['text'] == '*'
-    assert by_sex['Unknown']['precision'] is None and by_sex['Unknown']['hidden']['precision']  # one patient
+    assert by_sex['Male']['rankers']['d']['precision'] is not None and by_sex['Male']['queries']['text'] == '*'
+    assert by_sex['Unknown']['rankers']['c']['precision'] is None and by_sex['Unknown']['hidden']['precision']
+    from reportlab.platypus import Table
+
+    from matchminer_ai.apps.dashboard.fidelity_report import groups_section
+    assert sum(isinstance(f, Table) for f in groups_section(result)) == 2  # P@20 with the AUROC; the mean score
     cache = run / 'reports' / dm.CACHE
     assert stat.S_IMODE(os.stat(cache).st_mode) == 0o600 and stat.S_IMODE(os.stat(cache.parent).st_mode) == 0o700
     assert '1000' not in cache.read_text() and '1950' not in cache.read_text()  # no MRN, no birth date
