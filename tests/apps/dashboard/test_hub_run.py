@@ -222,3 +222,75 @@ def test_published_trial_vectors_are_taken_only_from_the_same_encoder(tmp_path):
     other = CohortVectors(tmp_path / "other", theirs)
     taken, why = other.seed_from(published)
     assert taken == 0 and "another encoder" in why and not other.vectors
+
+
+def test_a_corpus_from_newer_summaries_gets_vectors_both_the_local_app_and_a_space_accept(published, tmp_path,
+                                                                                          site_config):
+    """A corpus re-made from newer summaries (a New treatment reasonable line for one patient) is embedded with
+    ``embed_corpus``: the local app's round checks accept the folder, and once corpus and vectors are published under
+    other dataset paths (``dashboard.synthetic.dataset_paths``) a Space links them instead of embedding."""
+    import shutil
+
+    from matchminer_ai.apps.dashboard import hub_run
+    from matchminer_ai.apps.dashboard.core.cache import JSONCache
+    from matchminer_ai.apps.dashboard.core.corpus import Corpus
+    from matchminer_ai.apps.dashboard.core.vectors import select_round
+    from matchminer_ai.apps.dashboard.settings import DashSettings
+    from matchminer_ai.training.trialspace import stage
+
+    from .conftest import write_jsonl
+
+    edition = tmp_path / "edition"
+    corpus = edition / "trialspace_corpus"
+    patients = [json.loads(line) for line in _lines(published["root"], "patients")]
+    patients[0]["new_treatment"] = "Yes. Untreated new diagnosis."
+    write_jsonl(corpus / "patients.jsonl", patients)
+    write_jsonl(corpus / "cohorts.jsonl", [json.loads(line) for line in _lines(published["root"], "cohorts")])
+    write_jsonl(corpus / "source_trial_pairs.jsonl", [json.loads(line) for line in _lines(published["root"],
+                                                                                          "source_trial_pairs")])
+    stage.write_receipt(corpus, "prepare", {"version": "test"}, ["patients.jsonl", "cohorts.jsonl",
+                                                                 "source_trial_pairs.jsonl"])
+    mining = edition / "trialspace" / f"trialspace_round{hub_run.ROUND}" / "mining"
+    hub_run.embed_corpus(corpus, mining, device="cpu", log=lambda *_: None)
+    assert [c[1:] for c in published["calls"]] == [("patient_summary", len(PATIENTS)), ("this_space", len(COHORTS))]
+    local = Corpus(corpus, None, JSONCache(tmp_path / "cache-local"))
+    info, skipped = select_round(edition / "trialspace", local)
+    assert skipped == [] and info.number == hub_run.ROUND
+    hub_run.embed_corpus(corpus, mining, device="cpu", log=lambda *_: None)  # complete: not embedded again
+    assert len(published["calls"]) == 2
+
+    # Published beside the run's own corpus and vectors.
+    for name in hub_run.CORPUS_FILES:
+        write_shard(published["root"] / "trialspace/trialspace_corpus_v2" / f"{name}-00000.jsonl.zst",
+                    [json.loads(line) for line in (corpus / f"{name}.jsonl").read_text().splitlines()])
+    target = published["root"] / "trialspace/trialspace_round3_v2/mining"
+    target.mkdir(parents=True)
+    for name in hub_run.VECTOR_FILES:
+        shutil.copy(mining / name, target / name)
+    site_config.write_text(site_config.read_text() + "  synthetic:\n    dataset_paths:\n"
+                           "      corpus: trialspace/trialspace_corpus_v2\n"
+                           "      vectors: trialspace/trialspace_round3_v2/mining\n")
+    settings = DashSettings(mode="synthetic", store_dir=tmp_path / "data" / "no_phi" / "store", device="cpu",
+                            embedding_caches=(tmp_path / "hf",), embedding_python=tmp_path / "missing-python")
+    record = hub_run.prepare(settings, log=lambda *_: None)
+    assert record["paths"]["corpus"] == "trialspace/trialspace_corpus_v2" and len(published["calls"]) == 2
+    space = Corpus(settings.path("corpus"), settings.path("patient_metadata"), JSONCache(tmp_path / "cache"))
+    info, skipped = select_round(settings.path("trialspace"), space)
+    assert skipped == [] and info.number == hub_run.ROUND
+    assert [row.get("new_treatment") for row in space.patients][:1] == ["Yes. Untreated new diagnosis."]
+
+
+def test_run_paths_take_a_local_runs_folders_from_elsewhere(site_config, tmp_path):
+    from matchminer_ai.apps.dashboard.settings import DashSettings
+
+    edition = tmp_path / "data" / "no_phi" / "edition"
+    site_config.write_text(site_config.read_text() + f"  synthetic_run: {tmp_path / 'data' / 'no_phi' / 'run'}\n"
+                           f"  synthetic:\n    run_paths:\n      corpus: {edition / 'corpus'}\n"
+                           f"      trialspace: {edition / 'trialspace'}\n")
+    settings = DashSettings(mode="synthetic", store_dir=tmp_path / "data" / "no_phi" / "store", device="cpu")
+    assert settings.path("corpus") == edition / "corpus" and settings.path("trialspace") == edition / "trialspace"
+    assert settings.path("notes") == tmp_path / "data" / "no_phi" / "run" / "patient_summaries" / \
+        "all_synthetic_notes.parquet"
+    site_config.write_text(site_config.read_text().replace("      trialspace:", "      vectors:"))
+    with pytest.raises(ValueError, match="unknown keys"):
+        DashSettings(mode="synthetic", store_dir=tmp_path / "data" / "no_phi" / "store", device="cpu")

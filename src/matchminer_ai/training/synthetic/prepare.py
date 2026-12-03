@@ -290,12 +290,17 @@ def _prepare_notes_local(source, spaces_path, destination, patients_path, *, anc
         database.unlink(missing_ok=True)
 
 
-def prepare_summaries(source, patients_path, destination):
+def prepare_summaries(source, patients_path, destination, base=None):
     """Final summaries with their two sections kept apart: patient_summary is the key section
     (the cancer history, which TrialSpace and the decision model's match questions read) and
     patient_boilerplate_text the boilerplate section (other relevant history, which its boilerplate question reads).
     A summary's New treatment reasonable section, which no model reads, is in neither: it goes to
-    patient_new_treatment_text, a column written only when some summary has the section."""
+    patient_new_treatment_text, a column written only when some summary has the section.
+
+    ``base``: an earlier output of this step (one row per patient, metadata merged) that ``source`` re-summarizes in
+    part, such as one split with a newer prompt. The output is ``base`` with those patients' summary columns
+    replaced, in ``base``'s row order (dashboard samples are positional), and every other row as it was; ``source``'s
+    patients must then be a subset of both ``patients_path`` and ``base``. ``base`` itself is never written."""
     from matchminer_ai.patients.postprocess import normalize_patient_summary, split_patient_summary_sections
     frame, patients = pd.read_parquet(source), pd.read_parquet(patients_path)
     for table in (frame, patients):
@@ -304,8 +309,10 @@ def prepare_summaries(source, patients_path, destination):
         table['pseudo_mrn'] = table.pseudo_mrn.astype(str)
         if table.pseudo_mrn.duplicated().any():
             raise ValueError('Expected exactly one final summary/metadata row per patient')
-    if set(frame.pseudo_mrn) != set(patients.pseudo_mrn):
+    if base is None and set(frame.pseudo_mrn) != set(patients.pseudo_mrn):
         raise ValueError('Summary patient coverage differs from the generated patients')
+    if base is not None and not set(frame.pseudo_mrn) <= set(patients.pseudo_mrn):
+        raise ValueError('Some summarized patients are not among the generated patients')
     if frame.patient_summary.isna().any() or frame.patient_summary.str.strip().eq('').any() or frame.patient_summary.str.lstrip().str.startswith('ERROR:').any():
         raise ValueError('Empty or failed patient summaries must be resolved before training')
     sections = [split_patient_summary_sections(normalize_patient_summary(row['patient_summary'], row.get('patient_boilerplate_text')))
@@ -314,6 +321,8 @@ def prepare_summaries(source, patients_path, destination):
     frame['patient_boilerplate_text'] = [boilerplate for _, boilerplate, _ in sections]
     if any(new_treatment for _, _, new_treatment in sections):
         frame['patient_new_treatment_text'] = [new_treatment for _, _, new_treatment in sections]
+    if base is not None:
+        return _update_summaries(frame, base, destination)
     for column in set(patients) & set(frame) - {'pseudo_mrn'}:
         left = frame.set_index('pseudo_mrn')[column].sort_index().fillna('')
         right = patients.set_index('pseudo_mrn')[column].sort_index().fillna('')
@@ -327,6 +336,35 @@ def prepare_summaries(source, patients_path, destination):
     output.to_parquet(temporary, index=False)
     temporary.replace(path)
     return dict(patients=len(output), splits=output.split.value_counts().to_dict())
+
+
+def _update_summaries(frame, base, destination):
+    """``base`` with ``frame``'s patients' summary columns replaced (see ``prepare_summaries``)."""
+    if Path(destination).resolve() == Path(base).resolve():
+        raise ValueError('Write the updated summaries to a new file; the base summaries stay as they are')
+    old = pd.read_parquet(base)
+    old['pseudo_mrn'] = old.pseudo_mrn.astype(str)
+    if old.pseudo_mrn.duplicated().any():
+        raise ValueError('Expected exactly one row per patient in the base summaries')
+    missing = set(frame.pseudo_mrn) - set(old.pseudo_mrn)
+    if missing:
+        raise ValueError(f'{len(missing)} summarized patients are not in the base summaries')
+    update = frame.set_index('pseudo_mrn')
+    chosen = old.pseudo_mrn.isin(update.index)
+    for column in update.columns:
+        if column not in old:
+            old[column] = pd.Series([None] * len(old), dtype=object)
+        values = old.loc[chosen, 'pseudo_mrn'].map(update[column])
+        if old[column].dtype != values.dtype:
+            old[column] = old[column].astype(object)
+        old.loc[chosen, column] = values.to_numpy()
+    path = Path(destination)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + '.tmp')
+    old.to_parquet(temporary, index=False)
+    temporary.replace(path)
+    return dict(patients=len(old), updated=int(chosen.sum()),
+                updated_splits=old.loc[chosen, 'split'].value_counts().to_dict() if 'split' in old else {})
 
 
 def main():
@@ -344,10 +382,12 @@ def main():
     summaries.add_argument('--input', required=True)
     summaries.add_argument('--patients', required=True)
     summaries.add_argument('--output', required=True)
+    summaries.add_argument('--base', help='An earlier output this run re-summarizes in part: write it with those '
+                           "patients' summaries replaced, in its row order (it is not modified)")
     args = parser.parse_args()
     result = (prepare_notes(args.input, args.sampled_spaces, args.output, args.patients, anchor=args.date_anchor,
                             scratch_dir=args.scratch_dir, stage_input=args.stage_input)
-              if args.stage == 'notes' else prepare_summaries(args.input, args.patients, args.output))
+              if args.stage == 'notes' else prepare_summaries(args.input, args.patients, args.output, base=args.base))
     print(json.dumps(result))
 
 

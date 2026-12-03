@@ -293,6 +293,27 @@ def test_preparation_preserves_ids_content_intervals_and_trial_cosplits(tmp_path
     assert merged.this_space.eq(SPACE).all()
     assert set(merged.pseudo_mrn) == set(frame.pseudo_mrn.astype(str))
 
+    # Re-summarizing some patients (a newer prompt with its New treatment reasonable section) updates a copy of the
+    # earlier output: their summaries change, every other row and the row order stay.
+    again = list(merged.pseudo_mrn[:2])
+    redone = tmp_path / 'redone.parquet'
+    pd.DataFrame([dict(pseudo_mrn=patient, patient_summary='Newer summary\nOther relevant history: None\n'
+                       'New treatment reasonable: Yes. Untreated new diagnosis.') for patient in again]
+                ).to_parquet(redone, index=False)
+    before = result.read_bytes()
+    with pytest.raises(ValueError, match='new file'):
+        prepare.prepare_summaries(redone, patients, result, base=result)
+    updated_path = tmp_path / 'patient_summaries_with_spaces_v2.parquet'
+    report = prepare.prepare_summaries(redone, patients, updated_path, base=result)
+    updated = pd.read_parquet(updated_path)
+    assert result.read_bytes() == before and report['updated'] == 2
+    assert list(updated.pseudo_mrn) == list(merged.pseudo_mrn)
+    assert list(updated.patient_summary[:2]) == ['Newer summary'] * 2
+    assert updated.patient_summary[2:].eq('Synthetic summary').all()
+    assert list(updated.patient_new_treatment_text[:2]) == ['Yes. Untreated new diagnosis.'] * 2
+    assert updated.patient_new_treatment_text[2:].isna().all()
+    assert updated.this_space.eq(SPACE).all()
+
 
 def test_dates_preserve_supplied_timestamps_and_label_ordinal_fallback():
     dates = prepare.ordered_dates([(1, 2, 50, '2021-01-02'), (2, 8, 52, '2023-03-04')], '2025-01-01')

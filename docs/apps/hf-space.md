@@ -74,6 +74,8 @@ folder the revision does not have reads as a missing path, so that feature is un
   are the dataset's own when it publishes them (`trialspace/trialspace_round3/mining/{patients,cohorts}.npy` and the
   mining `manifest.json`, checked against the corpus rows); otherwise the app embeds the corpus with the preset's
   pinned TrialSpace-1226 (the model that made them). The decision model is the preset's pinned MatchEval-1226.
+- `dashboard.synthetic.dataset_paths`: other dataset folders for that corpus and its vectors (`corpus`, `vectors`),
+  such as a corpus re-made from newer patient summaries; see [Newer patient summaries](#newer-patient-summaries).
 - `dashboard.synthetic.trial_cohorts` and `trial_tables`: the trials the Space shows, the dataset's
   `trials_ctgov_all/` (every ClinicalTrials.gov cancer treatment trial in the pool, extracted afresh;
   `cohorts.parquet` and `trials.parquet`). Another trial set in the dataset, in the same table form, is a change of
@@ -240,3 +242,24 @@ GPU; Super itself needs about 80 GiB on a Blackwell GPU.
 The code, TrialSpace-1226 and the dataset are CC BY-NC-ND 4.0; MatchEval-1226 is under the LFM Open License v1.0;
 Nemotron 3.5 Super and Bolt (with Bolt's draft model) are under OpenMDW-1.1, which permits use and redistribution with
 the license kept. The Space card lists them.
+
+## Newer patient summaries
+
+The run's patient summaries are its training data, so newer ones (a newer summary prompt, such as the one with the
+New treatment reasonable section) are published beside them, never over them, and the apps are pointed at them:
+
+1. Summarize the patients again (`python -m matchminer_ai.training.summaries.summarize`) into a new folder, for all
+   patients or a split.
+2. `python -m matchminer_ai.training.synthetic.prepare summaries --input <new patient_summaries.parquet> --patients
+   <synthetic_patient_metadata.parquet> --base <the run's patient_summaries_with_spaces.parquet> --output <new
+   file>`: the run's table with those patients' summaries replaced, in its row order (Population management's
+   samples are positional, so the default sample and the extraction store built for it keep their patients).
+3. `python -m matchminer_ai.training.trialspace.prepare --patients <new file> --cohorts <the run's retrieval cohorts>
+   --output <edition>/trialspace_corpus --merge-source-splits`: the patient corpus the Patient-centric and Trials
+   views read (its rows carry `new_treatment`).
+4. `python -m matchminer_ai.apps.dashboard.hub_run embed --corpus <edition>/trialspace_corpus --output
+   <edition>/trialspace/trialspace_round3/mining --device cuda:0`: its vectors, made as a published run's are.
+5. Locally: `dashboard.synthetic.run_paths` (`corpus`, `trialspace`) and `population_summaries` name the new
+   folders and file. For the Space: upload the corpus as zstd shards and the three vector files to new dataset
+   folders, and set `dashboard.synthetic.dataset_paths` and `population_summaries` in `space/site.yaml`.
+

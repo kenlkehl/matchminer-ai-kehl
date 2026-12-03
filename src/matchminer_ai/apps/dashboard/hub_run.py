@@ -23,6 +23,11 @@ few dataset files the app needs, downloaded into the Hugging Face cache (``match
   settings; otherwise the corpus is embedded here with the settings training's mining uses, which takes a long time
   even on a GPU (``settings.device``).
 
+The corpus and vector folders are the dataset's ``trialspace/trialspace_corpus`` and
+``trialspace/trialspace_round3/mining`` unless the site config's ``dashboard.synthetic.dataset_paths`` names others
+(``corpus``, ``vectors``): a corpus re-made from newer summaries, published beside the run's own, with vectors made by
+``python -m matchminer_ai.apps.dashboard.hub_run embed``.
+
 There is no decision model in the folder, so the app scores with the published MatchEval-1226. Each step is skipped
 when its outputs are complete, and ``hub_run.json`` is written last: a restart with the same data root and dataset
 revision reuses the folder. Other published files (the extraction store, the GoodOption catalog, guideline catalogs)
@@ -52,6 +57,21 @@ TABLES = (
     ("patients/all_synthetic_notes.parquet", "notes", None, "link"),
 )
 CORPUS_PATH = "trialspace/trialspace_corpus"
+VECTORS_PATH = f"trialspace/trialspace_round{ROUND}/mining"
+
+
+def dataset_paths() -> dict[str, str]:
+    """The dataset folders of the corpus and its vectors: the run's own, or the site config's
+    ``dashboard.synthetic.dataset_paths`` (``corpus``, ``vectors``)."""
+    configured = load_site_config().get("dashboard.synthetic.dataset_paths", resolve=False) or {}
+    unknown = sorted(set(configured) - {"corpus", "vectors"})
+    if unknown:
+        raise ValueError(f"dashboard.synthetic.dataset_paths: unknown keys {unknown} (keys: corpus, vectors)")
+    paths = {"corpus": CORPUS_PATH, "vectors": VECTORS_PATH,
+             **{k: str(v).strip("/") for k, v in configured.items() if v}}
+    if configured.get("corpus") and not configured.get("vectors"):
+        raise ValueError("dashboard.synthetic.dataset_paths: another corpus needs its own vectors (vectors)")
+    return paths
 
 
 def published_run() -> HubRef | None:
@@ -100,6 +120,8 @@ def prepare(settings, *, log=print) -> dict | None:
     model, revision = published_trialspace()
     record_path = run / RECORD
     wanted = {"format": FORMAT, "dataset": str(ref), "round": ROUND, "trialspace": f"{model}@{revision}"}
+    if dataset_paths() != {"corpus": CORPUS_PATH, "vectors": VECTORS_PATH}:
+        wanted["paths"] = dataset_paths()
     record = _read(record_path)
     if record and all(record.get(k) == v for k, v in wanted.items()) and _complete(settings, ref, model, revision):
         log(f"Synthetic run from {ref}: ready ({run})")
@@ -122,16 +144,18 @@ def prepare(settings, *, log=print) -> dict | None:
 # ---------------------------------------------------------------------------------------------- steps
 
 def _corpus_identity(ref: HubRef, shards: dict[str, list[Path]]) -> dict:
+    corpus = dataset_paths()["corpus"]
     return {"version": CORPUS_VERSION, "dataset": str(ref),
-            "files": {f"{CORPUS_PATH}/{p.name}": p.stat().st_size for paths in shards.values() for p in paths}}
+            "files": {f"{corpus}/{p.name}": p.stat().st_size for paths in shards.values() for p in paths}}
 
 
 def _shards(ref: HubRef) -> dict[str, list[Path]]:
-    folder = hub_path(HubRef(ref.repo_type, ref.repo_id, ref.revision, CORPUS_PATH))
+    corpus = dataset_paths()["corpus"]
+    folder = hub_path(HubRef(ref.repo_type, ref.repo_id, ref.revision, corpus))
     shards = {name: sorted(folder.glob(f"{name}-*.jsonl.zst")) for name in CORPUS_FILES}
     missing = [name for name, paths in shards.items() if not paths]
     if missing:
-        raise FileNotFoundError(f"{ref}: {CORPUS_PATH} has no {', '.join(missing)} shards")
+        raise FileNotFoundError(f"{ref}: {corpus} has no {', '.join(missing)} shards")
     return shards
 
 
@@ -171,7 +195,7 @@ def _published_vectors(ref: HubRef) -> dict[str, Path] | None:
     for name in VECTOR_FILES:
         try:
             files[name] = hub_path(HubRef(ref.repo_type, ref.repo_id, ref.revision,
-                                          f"trialspace/trialspace_round{ROUND}/mining/{name}"))
+                                          f"{dataset_paths()['vectors']}/{name}"))
         except FileNotFoundError:
             return None
     return files
@@ -207,10 +231,6 @@ def _check_published(published: dict, corpus: dict, encoder: dict) -> dict:
 
 def _round(settings, ref: HubRef, corpus: dict, model: str, revision: str | None, log) -> dict:
     """``trialspace_round<ROUND>/mining/``: the corpus's vectors, a manifest and a ``mine`` stage receipt."""
-    import numpy as np
-
-    from matchminer_ai.embedding.trialspace_contract import COHORT_PROMPT, PATIENT_PROMPT
-    from matchminer_ai.labeling.corpus import load_corpus
     from matchminer_ai.training.trialspace import stage
 
     folder = Path(settings.path("trialspace")) / f"trialspace_round{ROUND}" / "mining"
@@ -233,8 +253,21 @@ def _round(settings, ref: HubRef, corpus: dict, model: str, revision: str | None
         _write_json(folder / "manifest.json", manifest)
         return dict(stage.write_receipt(folder, "mine", identity, ["patients.npy", "cohorts.npy", "manifest.json"],
                                         upstream={"corpus": identity["corpus"]}))
-    patients, cohorts = load_corpus(settings.path("corpus"))
-    device = str(settings.device)
+    return _embed(settings.path("corpus"), folder, identity, content, model, revision, str(settings.device),
+                  dataset=str(ref), scope="the published corpus, embedded with the published TrialSpace "
+                  "(no candidate mining)", log=log)
+
+
+def _embed(corpus_folder, folder: Path, identity: dict, content: dict, model: str, revision: str | None, device: str,
+           *, dataset: str, scope: str, log) -> dict:
+    """Embed a corpus folder's patients and cohorts into ``folder``: vectors, manifest and ``mine`` stage receipt."""
+    import numpy as np
+
+    from matchminer_ai.embedding.trialspace_contract import COHORT_PROMPT, PATIENT_PROMPT
+    from matchminer_ai.labeling.corpus import load_corpus
+    from matchminer_ai.training.trialspace import stage
+
+    patients, cohorts = load_corpus(corpus_folder)
     encoder = round_encoder_settings(model, revision, device)
     if not device.startswith("cuda"):
         log(f"  TrialSpace embeds on {device}: expect hours, not minutes")
@@ -251,13 +284,55 @@ def _round(settings, ref: HubRef, corpus: dict, model: str, revision: str | None
             np.save(stream, values.astype(np.float32), allow_pickle=False)
         temporary.replace(folder / f"{name}.npy")
         log(f"  {name}: {round(time.monotonic() - started)} s")
-    manifest = {"version": ROUND_VERSION, "dataset": str(ref), "corpus": identity["corpus"],
+    manifest = {"version": ROUND_VERSION, "dataset": dataset, "corpus": identity["corpus"],
                 "encoder": identity["encoder"], "dimension": dimension, "patients": content.get("patient_sha256"),
-                "cohorts": content.get("cohort_sha256"),
-                "scope": "the published corpus, embedded with the published TrialSpace (no candidate mining)"}
+                "cohorts": content.get("cohort_sha256"), "scope": scope}
     _write_json(folder / "manifest.json", manifest)
     return dict(stage.write_receipt(folder, "mine", identity, ["patients.npy", "cohorts.npy", "manifest.json"],
                                     upstream={"corpus": identity["corpus"]}))
+
+
+def embed_corpus(corpus_folder, output, *, device: str = "cuda:0", log=print) -> dict:
+    """Vectors for a local corpus folder (``training.trialspace.prepare``'s, e.g. re-made from newer summaries), made
+    as a published run's are: the published TrialSpace, training mining's encoder settings. ``output`` is a round's
+    ``mining`` folder (``<trialspace>/trialspace_round3/mining``): the dashboard's round checks accept it
+    (``dashboard.synthetic.run_paths``), and its three files can be published for a Space
+    (``dashboard.synthetic.dataset_paths.vectors``). Returns its stage receipt."""
+    from matchminer_ai.labeling.corpus import load_corpus
+    from matchminer_ai.labeling.files import digest
+    from matchminer_ai.training.trialspace import stage
+
+    corpus_folder, folder = Path(corpus_folder), Path(output)
+    receipt = stage.read_receipt(corpus_folder)
+    if receipt is None or stage.check(corpus_folder, "prepare", receipt["identity"])[0] != stage.COMPLETE:
+        raise ValueError(f"{corpus_folder} is not a complete corpus (no valid prepare stage receipt)")
+    patients, cohorts = load_corpus(corpus_folder)
+    content = {"patients": len(patients), "cohorts": len(cohorts), "patient_sha256": digest(patients),
+               "cohort_sha256": digest(cohorts)}
+    model, revision = published_trialspace()
+    identity = _round_identity(dict(receipt), model, revision, None)
+    if stage.check(folder, "mine", identity)[0] == stage.COMPLETE:
+        log(f"{folder}: already complete")
+        return dict(stage.read_receipt(folder))
+    folder.mkdir(parents=True, exist_ok=True)
+    return _embed(corpus_folder, folder, identity, content, model, revision, device, dataset="",
+                  scope=f"the corpus {corpus_folder.name}, embedded with the published TrialSpace (no candidate "
+                  "mining)", log=log)
+
+
+def main(argv=None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Vectors for a synthetic patient corpus, as a published run's.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    embed = sub.add_parser("embed", help="Embed a corpus folder into a round's mining folder (published TrialSpace).")
+    embed.add_argument("--corpus", required=True, help="Corpus folder (training.trialspace.prepare's output).")
+    embed.add_argument("--output", required=True, help="Mining folder, e.g. <trialspace>/trialspace_round3/mining.")
+    embed.add_argument("--device", default="cuda:0")
+    args = parser.parse_args(argv)
+    receipt = embed_corpus(args.corpus, args.output, device=args.device)
+    print(json.dumps({"receipt_id": receipt.get("receipt_id"), "output": args.output}))
+    return 0
 
 
 def _encode(settings, texts: list[str], prompt: str, log, chunk: int = 8192):
@@ -354,3 +429,7 @@ def _write_json(path: Path, value) -> None:
     temporary = Path(path).with_name(Path(path).name + ".tmp")
     temporary.write_text(json.dumps(value, indent=1) + "\n")
     temporary.replace(path)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

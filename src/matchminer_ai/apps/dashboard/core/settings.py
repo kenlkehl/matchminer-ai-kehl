@@ -16,6 +16,11 @@ import sys
 from matchminer_ai.site import data_root, load_site_config
 
 
+#: The run layout's folders and files (``Settings.paths``); the site config's ``dashboard.synthetic.run_paths`` may
+#: take any of them from elsewhere.
+RUN_PATH_KEYS = ("corpus", "trialspace", "patient_metadata", "notes", "trials")
+
+
 def default_synthetic_run() -> Path:
     """The synthetic run the dashboard's patients, TrialSpace rounds and decision model come from: a local folder, or
     the folder built from a published run (``hf://datasets/...``; ``apps.dashboard.hub_run``)."""

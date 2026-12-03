@@ -210,6 +210,20 @@ class DashSettings(Settings):
                                                                           else tables))
             if self.trial_vectors is None and site.get("dashboard.synthetic.trial_vectors"):
                 self.trial_vectors = Path(site.get("dashboard.synthetic.trial_vectors")).expanduser()
+            # Folders of the run's layout taken from elsewhere (core.settings.Settings.paths), such as a patient
+            # corpus and its TrialSpace round re-made from newer summaries; paths given directly win.
+            run_paths = site.get("dashboard.synthetic.run_paths", resolve=False) or {}
+            if run_paths:
+                from .core.settings import RUN_PATH_KEYS
+
+                unknown = sorted(set(run_paths) - set(RUN_PATH_KEYS))
+                if unknown:
+                    raise ValueError(f"dashboard.synthetic.run_paths: unknown keys {unknown} (keys: {RUN_PATH_KEYS})")
+                if (any(is_hub_ref(value) for value in run_paths.values())
+                        or is_hub_ref(site.get("dashboard.synthetic_run", resolve=False))):
+                    raise ValueError("dashboard.synthetic.run_paths names local folders of a local run; a published "
+                                     "run's are dashboard.synthetic.dataset_paths")
+                self.paths = {**{k: Path(str(v)).expanduser() for k, v in run_paths.items()}, **(self.paths or {})}
         if self.trial_management is None:
             # Beside the store, not in it: the store folder is rebuildable, the users' edits are not.
             self.trial_management = site_default(self.mode, "trial_management",
@@ -232,6 +246,9 @@ class DashSettings(Settings):
                 value = getattr(self, name)
                 if value is not None and mode_side_error(self.mode, value):
                     raise ValueError(f"Synthetic mode never reads a phi folder: {name}.")
+            for name, value in self.paths.items():
+                if mode_side_error(self.mode, value):
+                    raise ValueError(f"Synthetic mode never reads a phi folder: paths.{name}.")
 
     @property
     def real(self) -> bool:

@@ -144,6 +144,8 @@ reasoning parser. The NVFP4 build needs native FP4 (Blackwell); on H100s, use th
 - **Prepare training** (`synthetic.prepare summaries`). Joins the final summaries to patient and cohort IDs, class,
   source trial and split, and keeps each summary's two sections apart: `patient_summary` is the key section (the
   cancer history, before `Other relevant history:`) and `patient_boilerplate_text` the boilerplate section.
+  `--base <earlier output>` updates a copy of an earlier output with re-made summaries for some patients (a split
+  summarized again with a newer prompt), in its row order; the earlier file is never written.
 
 CSV inputs share `cohort_format.read_clinical_csv`, which keeps literal text such as `None` or `NA`; only empty cells
 are missing.
