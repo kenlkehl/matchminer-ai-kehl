@@ -39,12 +39,16 @@ def _take_new_treatment(value: str) -> tuple[str, str]:
     """``value`` without its New treatment reasonable section(s), and the section's text ("" if none).
 
     A section runs from its heading to the next ``Other relevant history`` heading or the end, so a section
-    written before the other history (or twice) is still taken out whole; the last one written is kept."""
+    written before the other history (or twice) is still taken out whole; the last one written is kept. A heading
+    written twice in a row (as Nemotron 3.5 Super sometimes writes it) counts once."""
     texts: list[str] = []
     while (match := _NEW_TREATMENT_HEADING.search(value)) is not None:
         following = _HISTORY_HEADING.search(value, match.end())
         end = following.start() if following else len(value)
-        texts.append(value[match.end():end].strip())
+        text = value[match.end():end].strip()
+        while (repeated := _NEW_TREATMENT_HEADING.match(text)) is not None:
+            text = text[repeated.end():].strip()
+        texts.append(text)
         value = (value[:match.start()].rstrip() + "\n\n" + value[end:].lstrip()).strip()
     return value, next((text for text in reversed(texts) if text), "")
 

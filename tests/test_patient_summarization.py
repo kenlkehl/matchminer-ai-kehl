@@ -208,7 +208,9 @@ def test_new_treatment_section_is_in_neither_model_section_and_survives_existing
 
     key, other = 'Age: 60\nTreatment history:\n# 3/2021-present: docetaxel', 'ECOG 1.'
     for text in (f'{key}\n\nOther relevant history:\n{other}\n\nNew treatment reasonable:\nNo: docetaxel ongoing.',
-                 f'{key}\n\nNew treatment reasonable:\n\nNo: docetaxel ongoing.\n\nOther relevant history:\n{other}'):
+                 f'{key}\n\nNew treatment reasonable:\n\nNo: docetaxel ongoing.\n\nOther relevant history:\n{other}',
+                 f'{key}\n\nOther relevant history:\n{other}\n\nNew treatment reasonable:\nNew treatment reasonable:\n'
+                 'No: docetaxel ongoing.'):
         assert split_patient_summary(text) == (key, other)
         assert split_patient_summary_sections(text) == (key, other, 'No: docetaxel ongoing.')
     assert split_patient_summary_sections(f'{key}\n\nOther relevant history:\n{other}') == (key, other, None)
