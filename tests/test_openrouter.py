@@ -188,6 +188,9 @@ def test_a_preset_tokenizer_budgets_summary_prompts_in_its_own_tokens(monkeypatc
     from matchminer_ai.llm import connections
     from matchminer_ai.patients import prompt_builder as module
 
+    # A real-mode dashboard test earlier in a run can leave its connection policy (no OpenRouter) set.
+    monkeypatch.setattr(connections, "_connection_policy", None)
+
     def patient(model):
         config = load_default_preset()
         connections.connect_patient_section(
