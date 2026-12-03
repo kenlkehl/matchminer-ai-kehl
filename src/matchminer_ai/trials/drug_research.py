@@ -672,6 +672,10 @@ class GeneralWebEvidenceSource:
     def __init__(self, provider: GeneralWebProvider | None = None) -> None:
         self.provider = provider or DDGSWebProvider()
         self.name = f"web:{self.provider.name}"
+        #: From the provider: the source this one backs up (``None``: it runs for every query itself), and how many of
+        #: the chain's passages must name the subject before it is skipped (see :func:`research_subject`).
+        self.follows: str | None = getattr(self.provider, "follows", None)
+        self.follow_below: int = int(getattr(self.provider, "follow_below", 2))
         #: Optional cap on searches in flight across every subject; the anonymous
         #: provider times out rather than refusing when it is pushed too hard.
         self.search_slots: asyncio.Semaphore | None = None
@@ -1196,15 +1200,21 @@ class NCIDrugSource:
 
 
 def default_sources(
-    web_provider: GeneralWebProvider | None = None,
+    web_provider: GeneralWebProvider | Sequence[GeneralWebProvider] | None = None,
     *,
     ncbi_api_key: str | None = None,
 ) -> tuple[DrugEvidenceSource, ...]:
-    """Return authoritative adapters plus the configured general-web provider.
+    """Return authoritative adapters plus one general-web source per configured provider.
 
-    ``ncbi_api_key`` goes to PubMed; ``None`` leaves it reading ``NCBI_API_KEY``.
+    ``web_provider`` is one provider or several (such as Vertex AI Search apps that each answer their own rounds);
+    ``None`` is anonymous DDGS. ``ncbi_api_key`` goes to PubMed; ``None`` leaves it reading ``NCBI_API_KEY``.
     """
 
+    providers = (
+        list(web_provider)
+        if isinstance(web_provider, Sequence) and not isinstance(web_provider, str)
+        else [web_provider]
+    )
     return (
         ClinicalTrialsDrugSource(),
         PubMedDrugSource(api_key=ncbi_api_key),
@@ -1212,7 +1222,7 @@ def default_sources(
         CIViCDrugSource(),
         DailyMedDrugSource(),
         NCIDrugSource(),
-        GeneralWebEvidenceSource(web_provider),
+        *(GeneralWebEvidenceSource(provider) for provider in providers or [None]),
     )
 
 
@@ -1465,7 +1475,12 @@ async def research_subject(
     web_results_budget: int | None = None,
     web_documents_budget: int | None = None,
 ) -> tuple[list[EvidencePassage], list[ResearchAttempt], list[str]]:
-    """Run one retrieval axis: every requested facet against every source."""
+    """Run one retrieval axis: every requested facet against every source.
+
+    A source that ``follows`` another (one Vertex AI Search app backing up another) is not run on its own: it runs
+    right after the source it follows, for the same facet and round, when fewer than its ``follow_below`` of the
+    chain's passages so far name the subject.
+    """
 
     evidence: list[EvidencePassage] = []
     attempts: list[ResearchAttempt] = []
@@ -1473,6 +1488,13 @@ async def research_subject(
     if not subject.names or not facets or rounds < 1 or not sources:
         return evidence, attempts, failures
     semaphore = asyncio.Semaphore(max(1, settings.max_concurrency))
+    source_names = {source.name for source in sources}
+    # Each followed source's follower (a source whose followed source is absent runs on its own).
+    followers = {
+        source.follows: source
+        for source in sources
+        if getattr(source, "follows", None) in source_names
+    }
     maximum_web_queries = max(1, len(facets) * rounds)
     web_results_per_operation = max(
         1,
@@ -1496,6 +1518,22 @@ async def research_subject(
                 facets_to_run.append(facet)
         if not facets_to_run:
             break
+
+        async def run_chain(
+            source: DrugEvidenceSource, facet: str, round_index: int = round_index
+        ) -> list[tuple[str, str, list[EvidencePassage], list[ResearchAttempt], str]]:
+            results = [await run_one(source, facet, round_index)]
+            named = sum(
+                names_subject(f"{item.title} {item.passage}", subject.names) for item in results[0][2]
+            )
+            follower = followers.get(source.name)
+            while follower is not None and named < follower.follow_below:
+                results.append(await run_one(follower, facet, round_index))
+                named += sum(
+                    names_subject(f"{item.title} {item.passage}", subject.names) for item in results[-1][2]
+                )
+                follower = followers.get(follower.name)
+            return results
 
         async def run_one(
             source: DrugEvidenceSource, facet: str, round_index: int = round_index
@@ -1526,13 +1564,18 @@ async def research_subject(
                 )
             return facet, source.name, items, source_attempts, status
 
-        round_results = await asyncio.gather(
-            *(
-                run_one(source, facet)
-                for facet in facets_to_run
-                for source in sources
+        round_results = [
+            result
+            for chain in await asyncio.gather(
+                *(
+                    run_chain(source, facet)
+                    for facet in facets_to_run
+                    for source in sources
+                    if getattr(source, "follows", None) not in source_names
+                )
             )
-        )
+            for result in chain
+        ]
         statuses_by_facet: dict[str, list[tuple[str, str]]] = {
             facet: [] for facet in facets_to_run
         }

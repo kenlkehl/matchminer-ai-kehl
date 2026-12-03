@@ -385,14 +385,7 @@ def _checkpoint_run_spec(
         "ncit_resource": ncit_resource,
         "ncit_version": ncit_version,
         "research_settings": asdict(settings),
-        "sources": [
-            {
-                "name": str(getattr(source, "name", "")),
-                "source_type": str(getattr(source, "source_type", "")),
-                "implementation": _callable_identity(source, default=""),
-            }
-            for source in sources
-        ],
+        "sources": [_source_identity(source) for source in sources],
         "role_resolver": _callable_identity(
             role_resolver,
             default="matchminer_ai.default_intervention_screening_resolver",
@@ -405,6 +398,65 @@ def _checkpoint_run_spec(
         ),
         "teacher_fingerprint_sha256": teacher_fingerprint,
     }
+
+
+def _source_identity(source: DrugEvidenceSource) -> dict[str, Any]:
+    identity: dict[str, Any] = {
+        "name": str(getattr(source, "name", "")),
+        "source_type": str(getattr(source, "source_type", "")),
+        "implementation": _callable_identity(source, default=""),
+    }
+    # A general-web provider that can say what decides its results (a curated site list, say) has it fingerprinted.
+    fingerprint = getattr(getattr(source, "provider", None), "fingerprint", None)
+    if callable(fingerprint):
+        identity["provider"] = fingerprint()
+    return identity
+
+
+#: The catalog's checkpointed stages, in build order.
+CATALOG_STAGES = (
+    "ctgov",
+    "intervention_screening",
+    "research",
+    "classify",
+    "class_research",
+    "synthesis",
+    "class_synthesis",
+)
+#: The first stage that reads each checkpoint run-spec key (keys not listed: the first stage). A stage's checkpoints
+#: stay valid under new settings while no key read by it or an earlier stage has changed.
+_SPEC_FIRST_STAGE = {
+    "nct_ids": "ctgov",
+    "prompts_sha256": "intervention_screening",
+    "teacher_fingerprint_sha256": "intervention_screening",
+    "role_resolver": "intervention_screening",
+    "ncit_resource": "research",
+    "ncit_version": "research",
+    "research_settings": "research",
+    "sources": "research",
+    "class_resolver": "classify",
+    "synthesizer": "synthesis",
+}
+
+
+def _changed_spec_keys(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[str]:
+    return sorted(key for key in set(old) | set(new) if old.get(key) != new.get(key))
+
+
+def _first_changed_stage(old: Mapping[str, Any], new: Mapping[str, Any]) -> int:
+    """Index in :data:`CATALOG_STAGES` of the first stage reading a changed key (``len`` when none changed)."""
+    return min(
+        (
+            CATALOG_STAGES.index(_SPEC_FIRST_STAGE.get(key, CATALOG_STAGES[0]))
+            for key in _changed_spec_keys(old, new)
+        ),
+        default=len(CATALOG_STAGES),
+    )
+
+
+def _stage_index(stage: str) -> int | None:
+    stage = "ctgov" if stage == "registry" else stage  # the stage's name before "registry" became "ctgov"
+    return CATALOG_STAGES.index(stage) if stage in CATALOG_STAGES else None
 
 
 def _write_json_atomic(path: Path, value: Mapping[str, Any]) -> None:
@@ -432,8 +484,16 @@ def _write_json_atomic(path: Path, value: Mapping[str, Any]) -> None:
 
 @dataclass
 class _CatalogCheckpointStore:
+    """Per-item checkpoints of one build, under a manifest holding its run spec and fingerprint.
+
+    Each item records the run fingerprint it was saved under. An item is loaded under the current fingerprint, or
+    under an earlier one from the manifest's ``history`` (see ``restart_from``) whose run spec differs from the current
+    one only in keys that later stages read.
+    """
+
     root: Path
     manifest: dict[str, Any]
+    accepted: dict[str, frozenset[str]] = field(default_factory=dict)
 
     @classmethod
     def open(
@@ -442,7 +502,17 @@ class _CatalogCheckpointStore:
         *,
         run_spec: Mapping[str, Any],
         reset: bool,
+        restart_from: str | None = None,
     ) -> "_CatalogCheckpointStore":
+        """Open (or create) the directory for ``run_spec``.
+
+        A directory made with different settings is refused, unless ``restart_from`` names a stage at or before
+        which nothing read has changed: the stages from it onward are moved to ``superseded/`` and redone, the
+        earlier stages' checkpoints are kept, and the replaced run spec is kept in the manifest's ``history``.
+        With unchanged settings ``restart_from`` does nothing, so a restarted build resumes with the same call.
+        """
+        if restart_from is not None and restart_from not in CATALOG_STAGES:
+            raise ValueError(f"Unknown catalog stage {restart_from!r}; stages: {', '.join(CATALOG_STAGES)}.")
         unresolved_root = Path(path).expanduser()
         if unresolved_root.is_symlink():
             raise ValueError(
@@ -481,13 +551,19 @@ class _CatalogCheckpointStore:
                     f"Catalog checkpoint manifest fingerprint is invalid: {manifest_path}"
                 )
             if actual_fingerprint != expected_fingerprint:
-                raise ValueError(
-                    "Catalog checkpoints are incompatible with this run "
-                    f"({actual_fingerprint or 'missing fingerprint'} != "
-                    f"{expected_fingerprint}). Use a different checkpoint directory or "
-                    "explicitly reset the existing catalog checkpoints."
-                )
-            return cls(root=root, manifest=manifest)
+                if restart_from is None:
+                    raise ValueError(
+                        "Catalog checkpoints are incompatible with this run "
+                        f"({actual_fingerprint or 'missing fingerprint'} != "
+                        f"{expected_fingerprint}; changed: "
+                        f"{', '.join(_changed_spec_keys(stored_spec, run_spec))}). Use a "
+                        "different checkpoint directory, restart from a later stage, or "
+                        "explicitly reset the existing catalog checkpoints."
+                    )
+                manifest = cls._restart(root, manifest, run_spec, expected_fingerprint, restart_from)
+            store = cls(root=root, manifest=manifest)
+            store.accepted = store._accepted_fingerprints()
+            return store
 
         if root.exists():
             entries = list(root.iterdir())
@@ -516,7 +592,87 @@ class _CatalogCheckpointStore:
             "completed_at_utc": "",
         }
         _write_json_atomic(manifest_path, manifest)
-        return cls(root=root, manifest=manifest)
+        store = cls(root=root, manifest=manifest)
+        store.accepted = store._accepted_fingerprints()
+        return store
+
+    @staticmethod
+    def _restart(
+        root: Path,
+        manifest: Mapping[str, Any],
+        run_spec: Mapping[str, Any],
+        fingerprint: str,
+        restart_from: str,
+    ) -> dict[str, Any]:
+        stored_spec = manifest["run_spec"]
+        start = CATALOG_STAGES.index(restart_from)
+        first = _first_changed_stage(stored_spec, run_spec)
+        if first < start:
+            changed = [
+                key
+                for key in _changed_spec_keys(stored_spec, run_spec)
+                if CATALOG_STAGES.index(_SPEC_FIRST_STAGE.get(key, CATALOG_STAGES[0])) < start
+            ]
+            raise ValueError(
+                f"Cannot restart the catalog build from {restart_from}: {', '.join(changed)} changed, which "
+                f"{CATALOG_STAGES[first]} reads. Restart from {CATALOG_STAGES[first]} or earlier."
+            )
+        old_fingerprint = str(manifest["run_fingerprint_sha256"])
+        superseded = root / "superseded" / f"{utc_now().replace(':', '')}-{old_fingerprint[:12]}"
+        moved = []
+        for stage in (*CATALOG_STAGES[start:], *(("registry",) if start == 0 else ())):
+            if (root / stage).exists():
+                superseded.mkdir(parents=True, exist_ok=True)
+                os.replace(root / stage, superseded / stage)
+                moved.append(stage)
+        history = [
+            *(manifest.get("history") or []),
+            {
+                "run_fingerprint_sha256": old_fingerprint,
+                "run_spec": dict(stored_spec),
+                "created_at_utc": manifest.get("created_at_utc", ""),
+                "replaced_at_utc": utc_now(),
+                "changed": _changed_spec_keys(stored_spec, run_spec),
+                "restarted_from": restart_from,
+                "superseded": str(superseded.relative_to(root)) if moved else "",
+                "superseded_stages": moved,
+            },
+        ]
+        restarted = {
+            **manifest,
+            "run_fingerprint_sha256": fingerprint,
+            "run_spec": dict(run_spec),
+            "updated_at_utc": utc_now(),
+            "completed_catalog": "",
+            "completed_at_utc": "",
+            "history": history,
+        }
+        _write_json_atomic(root / "manifest.json", restarted)
+        logging.getLogger(__name__).info(
+            "Restarted the catalog build from %s (changed: %s; superseded: %s)",
+            restart_from,
+            ", ".join(history[-1]["changed"]),
+            ", ".join(moved) or "none",
+        )
+        return restarted
+
+    def _accepted_fingerprints(self) -> dict[str, frozenset[str]]:
+        spec = self.manifest["run_spec"]
+        accepted: dict[str, set[str]] = {stage: {self.run_fingerprint} for stage in CATALOG_STAGES}
+        for earlier in self.manifest.get("history") or []:
+            for stage in CATALOG_STAGES[: _first_changed_stage(earlier.get("run_spec") or {}, spec)]:
+                accepted[stage].add(str(earlier.get("run_fingerprint_sha256") or ""))
+        return {stage: frozenset(values) for stage, values in accepted.items()}
+
+    def restarts(self) -> list[dict[str, Any]]:
+        """The manifest's earlier run specs, without the specs: fingerprint, what changed, the stage restarted."""
+        return [
+            {
+                key: earlier.get(key)
+                for key in ("run_fingerprint_sha256", "changed", "restarted_from", "replaced_at_utc")
+            }
+            for earlier in self.manifest.get("history") or []
+        ]
 
     @property
     def run_fingerprint(self) -> str:
@@ -534,16 +690,19 @@ class _CatalogCheckpointStore:
         if not path.is_file():
             return None
         value = json.loads(path.read_text(encoding="utf-8"))
-        expected = {
-            "run_fingerprint_sha256": self.run_fingerprint,
-            "stage": stage,
-            "key": str(key),
-        }
+        expected = {"stage": stage, "key": str(key)}
         mismatched = {
-            field: (value.get(field), expected_value)
-            for field, expected_value in expected.items()
-            if value.get(field) != expected_value
+            name: (value.get(name), expected_value)
+            for name, expected_value in expected.items()
+            if value.get(name) != expected_value
         }
+        index = _stage_index(stage)
+        accepted = self.accepted.get(CATALOG_STAGES[index]) if index is not None else None
+        if value.get("run_fingerprint_sha256") not in (accepted or {self.run_fingerprint}):
+            mismatched["run_fingerprint_sha256"] = (
+                value.get("run_fingerprint_sha256"),
+                self.run_fingerprint,
+            )
         if mismatched:
             raise ValueError(f"Incompatible catalog checkpoint {path}: {mismatched}")
         # The same run's checkpoint for an input that has since changed is stale, and the stage redoes it: a class
@@ -3718,12 +3877,13 @@ async def build_good_option_catalog(
     config: MMAIConfig | None = None,
     settings: ResearchSettings | None = None,
     sources: Sequence[DrugEvidenceSource] | None = None,
-    web_provider: GeneralWebProvider | None = None,
+    web_provider: GeneralWebProvider | Sequence[GeneralWebProvider] | None = None,
     role_resolver: RoleResolver | None = None,
     synthesizer: SummarySynthesizer | None = None,
     class_resolver: ClassResolver | None = None,
     checkpoint_path: str | Path | None = None,
     reset_checkpoint: bool = False,
+    restart_from: str | None = None,
     overwrite: bool = False,
     progress_callback: Callable[[str, int, int, str], None] | None = None,
     subject_concurrency: int = 1,
@@ -3737,6 +3897,12 @@ async def build_good_option_catalog(
 
     ``exclude_sources`` leaves research sources out by name (``web`` matches every
     general-web provider); the sources used are part of the checkpoint fingerprint.
+
+    ``restart_from`` (a stage in :data:`CATALOG_STAGES`) reuses a checkpoint
+    directory made with other settings: the stages before it keep their
+    checkpoints, provided nothing they read changed, and it and the later stages
+    are redone. With the directory's own settings it does nothing, so the same
+    call resumes a restarted build.
 
     ``subject_concurrency`` drugs (and later classes) are researched at once.
     It and ``web_search_concurrency`` only schedule work, so they are left out
@@ -3818,6 +3984,7 @@ async def build_good_option_catalog(
             ncit_version=ncit_version,
         ),
         reset=reset_checkpoint,
+        restart_from=restart_from,
     )
     timeout = httpx.Timeout(max(1.0, resolved_settings.request_timeout))
     # Request limits are per IP, so every stage and every concurrent subject
@@ -4762,6 +4929,7 @@ async def build_good_option_catalog(
         settings=resolved_settings,
         nct_ids=normalized_ids,
         checkpoint_run_fingerprint=checkpoint.run_fingerprint,
+        checkpoint_restarts=checkpoint.restarts(),
         overwrite=overwrite,
     )
     catalog = load_good_option_catalog(output)
@@ -4788,6 +4956,7 @@ def _write_catalog_bundle(
     nct_ids: Sequence[str],
     checkpoint_run_fingerprint: str,
     overwrite: bool,
+    checkpoint_restarts: Sequence[Mapping[str, Any]] = (),
 ) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists() and not overwrite:
@@ -4890,6 +5059,12 @@ def _write_catalog_bundle(
             "teacher_config": config_snapshot(config).get("llm_good_option", {}),
             "catalog_checkpoint": {
                 "run_fingerprint_sha256": checkpoint_run_fingerprint,
+                # Earlier settings whose checkpoints for the first stages this build kept (restart_from).
+                **(
+                    {"restarts": [dict(item) for item in checkpoint_restarts]}
+                    if checkpoint_restarts
+                    else {}
+                ),
             },
             "files": files,
         }
@@ -5325,6 +5500,7 @@ def _read_good_option_catalog(root: Path, *, validate: bool) -> GoodOptionCatalo
 __all__ = [
     "CATALOG_PROMPTS",
     "CATALOG_SCHEDULING_KEYS",
+    "CATALOG_STAGES",
     "CLASS_ASSIGNMENTS",
     "CLASS_SOURCES",
     "DRUG_CLASS_JSON_SCHEMA",

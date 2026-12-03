@@ -4717,3 +4717,137 @@ def test_vertex_site_search_reads_results_and_writes_plain_queries():
     assert sent[0]["query"] == query and sent[0]["pageSize"] == 5
     with pytest.raises(WebSearchBudgetExhausted):
         provider.search("another", max_results=5)
+
+
+def test_vertex_apps_compare_sites_as_google_stores_them_and_setup_prunes(tmp_path: Path):
+    from matchminer_ai.trials import vertex_site_search as vertex
+
+    assert vertex.load_site_apps(None) == vertex.DEFAULT_APPS
+    assert [(app.name, app.after) for app in vertex.DEFAULT_APPS] == [
+        ("core", None), ("news", "core"), ("sponsors", "news")]
+    assert all(len(app.sites) <= vertex.MAX_SITES_PER_APP for app in vertex.DEFAULT_APPS)
+    grouped = tmp_path / "apps.yaml"
+    grouped.write_text("apps:\n  a:\n    engine: e-a\n    groups: {x: [example.com/*, www.other.org/*], y: [example.com/*]}\n"
+                       "  b:\n    engine: e-b\n    after: a\n    sites: [www.third.org/*]\n")
+    plain = tmp_path / "sites.txt"
+    plain.write_text("*.example.com/*  # a comment\n\nwww.other.org/*\n")
+    assert vertex.load_site_apps(grouped) == (
+        vertex.SiteSearchApp("a", "e-a", ("example.com/*", "www.other.org/*")),
+        vertex.SiteSearchApp("b", "e-b", ("www.third.org/*",), after="a"))
+    assert vertex.load_site_apps(plain)[0].sites == ("*.example.com/*", "www.other.org/*")
+    too_many = tmp_path / "many.txt"
+    too_many.write_text("\n".join(f"www.site{i}.org/*" for i in range(51)))
+    with pytest.raises(ValueError, match="at most 50"):
+        vertex.load_site_apps(too_many)
+    # Google lists a bare domain's pattern with "*.", so the two forms are one site.
+    assert vertex.compare_sites(["*.example.com/*", "www.gone.org/*"], ["example.com/*", "www.new.org/*"]) == {
+        "missing": ["www.new.org/*"], "extra": ["www.gone.org/*"]}
+
+    calls = []
+    sites = [{"name": "p/sites/1", "generatedUriPattern": "*.example.com/*", "type": "INCLUDE"},
+             {"name": "p/sites/2", "generatedUriPattern": "www.gone.org/*", "type": "INCLUDE"}]
+    done = {"done": True}
+
+    class Session:
+        def get(self, url, **_kwargs):
+            if url.endswith("/targetSites"):
+                return SimpleNamespace(status_code=200, ok=True, raise_for_status=lambda: None,
+                                       json=lambda: {"targetSites": sites})
+            body = {"searchEngineConfig": {"searchTier": "SEARCH_TIER_ENTERPRISE"}, "dataStoreIds": ["store"]}
+            return SimpleNamespace(status_code=200, ok=True, raise_for_status=lambda: None, json=lambda: body)
+
+        def post(self, url, **kwargs):
+            calls.append(("add", kwargs["json"]["providedUriPattern"]))
+            return SimpleNamespace(status_code=200, json=lambda: done)
+
+        def delete(self, url, **_kwargs):
+            calls.append(("remove", url.rsplit("/", 1)[-1]))
+            return SimpleNamespace(status_code=200, json=lambda: done)
+
+    wanted = vertex.SiteSearchApp("news", "store", ("example.com/*", "www.new.org/*"), after="core")
+    reason = vertex.check_site_search("project", wanted, session=Session())
+    assert "1 missing, 1 extra" in reason and "-www.new.org/*" in reason and "+www.gone.org/*" in reason
+    as_is = vertex.SiteSearchApp("news", "store", ("example.com/*", "www.gone.org/*"))
+    assert vertex.check_site_search("project", as_is, session=Session()) == ""
+    result = vertex.setup_site_search("project", wanted, prune=True, session=Session())
+    # Removals go first, so a list at the 50-site limit can swap sites.
+    assert calls == [("remove", "2"), ("add", "www.new.org/*")]
+    assert (result["sites_added"], result["sites_removed"]) == (1, 1)
+
+    providers = vertex.vertex_site_search_providers(
+        "project", [wanted, vertex.SiteSearchApp("core", "c", ("*.b.org/*", "www.a.com/*"))],
+        max_searches=1, session=Session())
+    assert [(p.name, p.follows) for p in providers] == [("vertex_news", "web:vertex_core"), ("vertex_core", None)]
+    assert providers[0].budget is providers[1].budget
+    fingerprint = providers[1].fingerprint()
+    assert fingerprint["sites"] == ["*.b.org/*", "www.a.com/*"] and "project" not in json.dumps(fingerprint)
+    source = research_module.GeneralWebEvidenceSource(providers[0])
+    assert (source.follows, source.follow_below) == ("web:vertex_core", 2)
+    assert catalog_module._source_identity(source)["provider"]["after"] == "core"
+
+
+def test_a_backup_web_source_runs_only_when_the_chain_so_far_names_the_drug_too_rarely():
+    queried = []
+
+    class Source:
+        source_type = "general_web"
+
+        def __init__(self, name, follows=None, named=0):
+            self.name, self.follows, self.follow_below, self.named = name, follows, 2, named
+
+        async def fetch(self, drug, *, facet, query, client, settings):
+            queried.append((self.name, facet))
+            return [EvidencePassage(evidence_id=f"{self.name}{i}", drug_id="NCIT:C1", facet=facet, source=self.name,
+                                    source_type="general_web", title="Agent X" if i < self.named else "Other",
+                                    passage="text", url=f"https://example.test/{self.name}/{i}",
+                                    source_locator="", content_sha256=f"{self.name}{facet}{i}")
+                    for i in range(2)]
+
+    subject = research_module.subject_for_drug(research_module.DrugIdentity("NCIT:C1", "Agent X"))
+
+    def run(core_named):
+        queried.clear()
+        asyncio.run(research_module.research_subject(
+            subject, sources=[Source("web:core", named=core_named), Source("web:news", "web:core", named=1),
+                              Source("web:sponsors", "web:news")],
+            settings=research_module.ResearchSettings(), facets=("safety",), rounds=1, client=httpx.AsyncClient(),
+            sleep=lambda _s: asyncio.sleep(0)))
+        return [name for name, _facet in queried]
+
+    assert run(core_named=2) == ["web:core"]
+    # Core names the drug once, news once more: two in the chain, so the sponsors are not searched.
+    assert run(core_named=1) == ["web:core", "web:news"]
+    assert run(core_named=0) == ["web:core", "web:news", "web:sponsors"]
+
+
+def test_checkpoint_restart_keeps_earlier_stages_and_records_the_replaced_settings(tmp_path: Path):
+    store_type = catalog_module._CatalogCheckpointStore
+    root = tmp_path / "checkpoints"
+    first = {"nct_ids": ["NCT1"], "prompts_sha256": "p", "research_settings": {"x": 1}, "sources": []}
+    store = store_type.open(root, run_spec=first, reset=False)
+    store.save("ctgov", "NCT1", input_value={"id": 1}, data={"record": 1})
+    store.save("research", "drug", input_value={"id": 2}, data={"evidence": 1})
+
+    second = {**first, "research_settings": {"x": 2}}
+    with pytest.raises(ValueError, match="changed: research_settings"):
+        store_type.open(root, run_spec=second, reset=False)
+    with pytest.raises(ValueError, match="Restart from research or earlier"):
+        store_type.open(root, run_spec=second, reset=False, restart_from="classify")
+    store = store_type.open(root, run_spec=second, reset=False, restart_from="research")
+    assert store.load("ctgov", "NCT1", input_value={"id": 1}) == {"record": 1}
+    assert store.load("research", "drug", input_value={"id": 2}) is None
+    assert len(list((root / "superseded").glob("*/research/*.json"))) == 1
+    history = json.loads((root / "manifest.json").read_text())["history"]
+    assert [(item["changed"], item["restarted_from"]) for item in history] == [(["research_settings"], "research")]
+
+    # The same call again resumes the restarted build.
+    store.save("research", "drug", input_value={"id": 2}, data={"evidence": 2})
+    store = store_type.open(root, run_spec=second, reset=False, restart_from="research")
+    assert store.load("research", "drug", input_value={"id": 2}) == {"evidence": 2}
+
+    # A prompt change is read from screening on; the first settings' trial records stay valid.
+    third = {**second, "prompts_sha256": "q"}
+    store = store_type.open(root, run_spec=third, reset=False, restart_from="intervention_screening")
+    assert store.load("ctgov", "NCT1", input_value={"id": 1}) == {"record": 1}
+    assert store.load("research", "drug", input_value={"id": 2}) is None
+    assert [item["restarted_from"] for item in store.restarts()] == ["research", "intervention_screening"]

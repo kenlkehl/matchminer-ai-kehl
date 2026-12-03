@@ -1,0 +1,192 @@
+# Public websites the GoodOption catalog searches with Vertex AI Search (matchminer_ai.trials.vertex_site_search; set
+# up with `python -m matchminer_ai.trials.vertex_site_search setup --project <project> --prune`).
+#
+# - Apps: Google allows at most 50 sites in a basic website data store (REACH_MAX_DOMAIN_NUMBER_LIMIT, 2026-12-03),
+#   and one app cannot blend several such stores (blending needs advanced indexing, which needs domain ownership). So
+#   the sites are split into apps, each one data store and one search app (`engine`, both with that ID), that back
+#   each other up (`after`): the core app is searched for every query; the news app too when fewer than `below` (2)
+#   of the core app's pages name the drug (or class), and the sponsor app when core and news together still have
+#   fewer. That is mostly investigational agents, whose documentation is mainly their sponsors', the newswires', the
+#   trade press's and meeting abstracts; a well-documented drug costs one search per query.
+# - Patterns are Vertex AI Search URL patterns in Google's own form: Google stores a bare domain's "example.com/*"
+#   as "*.example.com/*", so a bare domain is written that way here.
+# - A build checks that each app holds exactly its sites and records them in its checkpoint fingerprint, so a change
+#   here is a new build's settings.
+version: 2
+apps:
+  core:
+    engine: mmai-drug-sites
+    groups:
+      regulators_and_labels:
+        - "*.fda.gov/*"
+        - "dailymed.nlm.nih.gov/*"
+        - "www.ema.europa.eu/*"
+      nci_nlm_and_trial_records:
+        # Protocol and results documents live on cdn.clinicaltrials.gov.
+        - "*.cancer.gov/*"
+        - "pmc.ncbi.nlm.nih.gov/*"
+        - "www.ncbi.nlm.nih.gov/*"
+        - "pubchem.ncbi.nlm.nih.gov/*"
+        - "*.medlineplus.gov/*"
+        - "*.clinicaltrials.gov/*"
+      drug_monographs_and_references:
+        - "www.bccancer.bc.ca/*"
+        - "www.cancercareontario.ca/*"
+        - "www.eviq.org.au/*"
+        - "www.drugs.com/*"
+        - "*.medscape.com/*"
+        - "*.chemocare.com/*"
+        - "www.oncolink.org/*"
+        - "go.drugbank.com/*"
+        - "synapse.patsnap.com/*"
+        - "www.mycancergenome.org/*"
+        - "drugs.ncats.io/*"
+        - "adisinsight.springer.com/*"
+      societies_and_their_journals:
+        - "*.asco.org/*"
+        - "*.ascopubs.org/*"
+        - "www.ascopost.com/*"
+        - "*.esmo.org/*"
+        - "www.annalsofoncology.org/*"
+        - "www.esmoopen.com/*"
+        - "www.aacr.org/*"
+        - "*.aacrjournals.org/*"
+        - "*.ashpublications.org/*"
+      journals_and_publishers:
+        - "www.nejm.org/*"
+        - "www.thelancet.com/*"
+        - "*.jamanetwork.com/*"
+        - "www.nature.com/*"
+        - "link.springer.com/*"
+        - "www.sciencedirect.com/*"
+        - "onlinelibrary.wiley.com/*"
+        - "www.frontiersin.org/*"
+        - "www.mdpi.com/*"
+        - "academic.oup.com/*"
+        - "*.bmj.com/*"
+        - "www.cell.com/*"
+        - "*.biomedcentral.com/*"
+        - "www.tandfonline.com/*"
+        - "*.karger.com/*"
+        - "journals.lww.com/*"
+        - "www.oncotarget.com/*"
+      oncology_news_and_patient_organizations:
+        - "www.onclive.com/*"
+        - "www.cancer.org/*"
+        - "www.cancerresearchuk.org/*"
+  news:
+    engine: mmai-drug-sites-news
+    after: core
+    below: 2
+    groups:
+      meeting_abstracts:
+        # Abstract books and meeting journals; ASCO, ESMO, AACR and ASH abstracts are in the core app.
+        - "*.confex.com/*"
+        - "www.abstractsonline.com/*"
+        - "*.ehaweb.org/*"
+        - "www.sitcancer.org/*"
+        - "www.iaslc.org/*"
+        - "www.jto.org/*"
+        - "www.sabcs.org/*"
+        - "www.redjournal.org/*"
+        - "www.ejcancer.com/*"
+        - "www.gynecologiconcology-online.net/*"
+        - "*.snmjournals.org/*"
+        - "www.astctjournal.org/*"
+      oncology_news:
+        - "www.targetedonc.com/*"
+        - "www.cancernetwork.com/*"
+        - "www.urotoday.com/*"
+        - "www.curetoday.com/*"
+        - "www.ajmc.com/*"
+        - "www.cancertherapyadvisor.com/*"
+        - "www.healio.com/*"
+        - "www.medpagetoday.com/*"
+        - "www.mdedge.com/*"
+        - "www.oncologynewscentral.com/*"
+        - "www.precisiononcologynews.com/*"
+      biotech_and_pharma_news:
+        - "www.biospace.com/*"
+        - "www.fiercebiotech.com/*"
+        - "www.fiercepharma.com/*"
+        - "*.endpts.com/*"
+        - "www.statnews.com/*"
+        - "www.biopharmadive.com/*"
+        - "*.pharmaphorum.com/*"
+        - "www.firstwordpharma.com/*"
+        - "www.genengnews.com/*"
+        - "www.bioworld.com/*"
+        - "www.clinicaltrialsarena.com/*"
+        - "www.pharmaceutical-technology.com/*"
+        - "www.evaluate.com/*"
+        - "www.biocentury.com/*"
+        - "www.genomeweb.com/*"
+        - "www.adcreview.com/*"
+      press_releases_and_filings:
+        - "www.prnewswire.com/*"
+        - "www.globenewswire.com/*"
+        - "www.businesswire.com/*"
+        - "www.accessnewswire.com/*"
+        - "www.accesswire.com/*"
+        - "www.newswire.ca/*"
+        - "www.stocktitan.net/*"
+        - "www.eurekalert.org/*"
+        - "www.sec.gov/*"
+  sponsors:
+    engine: mmai-drug-sites-sponsors
+    after: news
+    below: 2
+    groups:
+      drug_companies:
+        # Oncology sponsors' own sites (pipeline pages, news and investor releases); smaller sponsors' releases reach
+        # the newswires in the news app.
+        - "*.pfizer.com/*"
+        - "*.novartis.com/*"
+        - "*.roche.com/*"
+        - "*.gene.com/*"
+        - "*.merck.com/*"
+        - "*.bms.com/*"
+        - "*.astrazeneca.com/*"
+        - "*.gsk.com/*"
+        - "*.sanofi.com/*"
+        - "*.lilly.com/*"
+        - "*.abbvie.com/*"
+        - "*.amgen.com/*"
+        - "*.gilead.com/*"
+        - "*.regeneron.com/*"
+        - "*.jnj.com/*"
+        - "*.takeda.com/*"
+        - "*.daiichisankyo.com/*"
+        - "*.astellas.com/*"
+        - "*.eisai.com/*"
+        - "*.bayer.com/*"
+        - "*.boehringer-ingelheim.com/*"
+        - "*.merckgroup.com/*"
+        - "*.beonemedicines.com/*"
+        - "*.genmab.com/*"
+        - "*.exelixis.com/*"
+        - "*.incyte.com/*"
+        - "*.servier.com/*"
+        - "*.ipsen.com/*"
+        - "*.jazzpharma.com/*"
+        - "*.biontech.com/*"
+        - "*.ono-pharma.com/*"
+        - "*.hutch-med.com/*"
+        - "*.zailaboratory.com/*"
+        - "*.innoventbio.com/*"
+        - "*.akesobio.com/*"
+        - "*.legendbiotech.com/*"
+        - "*.summittherapeutics.com/*"
+        - "*.revmed.com/*"
+        - "*.nuvalent.com/*"
+        - "*.arcusbio.com/*"
+        - "*.iovance.com/*"
+        - "*.immunocore.com/*"
+        - "*.syndax.com/*"
+        - "*.kuraoncology.com/*"
+        - "*.zymeworks.com/*"
+        - "*.macrogenics.com/*"
+        - "*.arvinas.com/*"
+        - "*.immatics.com/*"
+        - "*.autolus.com/*"
+        - "*.allogene.com/*"

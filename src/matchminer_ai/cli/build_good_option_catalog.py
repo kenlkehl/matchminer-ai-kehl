@@ -29,6 +29,7 @@ from matchminer_ai.config import MMAIConfig, load_config
 from matchminer_ai.good_options import ResearchSettings
 from matchminer_ai.llm.model_profiles import configure_served_model
 from matchminer_ai.trials.drug_catalog import (
+    CATALOG_STAGES,
     build_good_option_catalog,
     catalog_research_pacing,
     validate_good_option_catalog,
@@ -167,9 +168,9 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "General-web search: anonymous ddgs (default); Claude's web search "
             "tool through the site config's Databricks gateway (billed per search "
-            "and per token); or vertex, Vertex AI Search over a curated list of "
-            "sites (billed per query; set up once with python -m "
-            "matchminer_ai.trials.vertex_site_search setup). With claude or vertex "
+            "and per token); or vertex, Vertex AI Search apps over curated sites "
+            "that back each other up (billed per query; set up with "
+            "python -m matchminer_ai.trials.vertex_site_search setup). With claude or vertex "
             "the web is searched for drug and class names only, not for each "
             "disease of the indication axis. The provider is part of the "
             "checkpoint fingerprint."
@@ -181,9 +182,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Google Cloud project of the Vertex AI Search app (default: the site config's vertex.project).",
     )
     parser.add_argument(
-        "--vertex-search-engine",
-        default="mmai-drug-sites",
-        help="Vertex AI Search app (engine) ID for --web-search-provider vertex.",
+        "--vertex-sites-file",
+        default="",
+        help=(
+            "Vertex AI Search apps and their sites (the setup command's "
+            "--sites-file); default: the packaged presets/vertex_drug_sites.yaml. "
+            "The build refuses an app with other sites. Part of the checkpoint "
+            "fingerprint."
+        ),
     )
     parser.add_argument(
         "--web-search-model",
@@ -240,6 +246,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--research-request-timeout", type=float, default=None)
     parser.add_argument("--reset-checkpoints", action="store_true")
+    parser.add_argument(
+        "--restart-from",
+        choices=CATALOG_STAGES,
+        default=None,
+        help=(
+            "Reuse a checkpoint directory made with other settings: keep the "
+            "stages before this one (nothing they read may have changed) and redo "
+            "it and the later stages; the replaced settings stay in the "
+            "manifest's history. With the directory's own settings it does "
+            "nothing, so the same command resumes."
+        ),
+    )
     parser.add_argument("--overwrite", action="store_true")
     return parser
 
@@ -306,7 +324,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"General-web search: Claude ({args.web_search_model}) through the "
                 "Databricks gateway"
                 if args.web_search_provider == "claude"
-                else f"General-web search: Vertex AI Search app {args.vertex_search_engine}"
+                else "General-web search: Vertex AI Search apps "
+                + " -> ".join(p.app.name for p in web_provider)
             )
             + ", drug and class names only"
             + (
@@ -342,6 +361,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             settings=settings,
             checkpoint_path=args.checkpoint_dir or None,
             reset_checkpoint=args.reset_checkpoints,
+            restart_from=args.restart_from,
             overwrite=args.overwrite,
             progress_callback=progress,
             web_provider=web_provider,
@@ -353,9 +373,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             exclude_sources=args.exclude_source,
         )
     )
-    usage = getattr(web_provider, "usage", None)
-    if usage:
-        print(f"General-web search usage: {usage}", flush=True)
+    for provider in web_provider if isinstance(web_provider, list) else [web_provider]:
+        usage = getattr(provider, "usage", None)
+        if usage:
+            print(f"General-web search usage ({provider.name}): {usage}", flush=True)
     manifest = validate_good_option_catalog(catalog.path)
     print(f"Saved and validated {catalog.path}: counts={manifest['counts']}")
     return 0
@@ -365,17 +386,25 @@ def web_search_provider(args: argparse.Namespace):
     """The general-web provider the arguments choose; Claude's is checked against the gateway first."""
     if args.web_search_provider == "vertex":
         from matchminer_ai.site import load_site_config
-        from matchminer_ai.trials.vertex_site_search import VertexSiteSearchProvider, check_site_search
+        from matchminer_ai.trials.vertex_site_search import load_site_apps, vertex_site_search_providers
 
         project = args.vertex_project or str(load_site_config().get("vertex.project") or "")
         if not project:
             raise SystemExit("--web-search-provider vertex needs --vertex-project or the site config's vertex.project.")
-        problem = check_site_search(project, engine=args.vertex_search_engine)
-        if problem:
-            raise SystemExit(f"Vertex AI Search is unavailable: {problem}")
-        return VertexSiteSearchProvider(
-            project, engine=args.vertex_search_engine, max_searches=args.web_search_max_searches
+        providers = vertex_site_search_providers(
+            project, load_site_apps(args.vertex_sites_file or None), max_searches=args.web_search_max_searches
         )
+        # Each app must exist, be on the Enterprise tier and search exactly its configured sites.
+        for provider in providers:
+            problem = provider.check()
+            if problem:
+                raise SystemExit(f"Vertex AI Search is unavailable: {problem}")
+        print(
+            "Vertex AI Search apps checked: "
+            + ", ".join(f"{p.app.name} {len(p.app.sites)} sites" for p in providers),
+            flush=True,
+        )
+        return providers
     if args.web_search_provider != "claude":
         return DDGSWebProvider(backend=args.web_search_backend)
     from matchminer_ai.llm.anthropic_messages import check_gateway

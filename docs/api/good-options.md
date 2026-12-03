@@ -55,10 +55,11 @@ evidence, and writes and validates a Parquet bundle at `output_path`, returning 
 | `config` | default preset | Uses `llm_good_option` and `good_option_catalog`. |
 | `settings` | `ResearchSettings()` | Source caps, facets, axes, retries and timeouts for research. |
 | `sources` | `default_sources()` | Evidence adapters implementing `DrugEvidenceSource`. |
-| `web_provider` | `DDGSWebProvider()` | General-web search provider (`GeneralWebProvider`), such as `ClaudeWebSearchProvider` (`matchminer_ai.trials.claude_web_search`) or `VertexSiteSearchProvider` (`matchminer_ai.trials.vertex_site_search`). |
+| `web_provider` | `DDGSWebProvider()` | General-web search provider (`GeneralWebProvider`), or several, such as `ClaudeWebSearchProvider` (`matchminer_ai.trials.claude_web_search`) or `vertex_site_search_providers(project)` (`matchminer_ai.trials.vertex_site_search`: one provider per app, each backing up the one before). |
 | `role_resolver`, `synthesizer`, `class_resolver` | LLM stages | Callables that replace intervention screening, evidence synthesis, or class assignment. |
 | `checkpoint_path` | `<output>_checkpoints` | Checkpoint directory; must not contain or sit inside the output. |
 | `reset_checkpoint` | `False` | Discard a recognized checkpoint directory before starting. |
+| `restart_from` | `None` | A stage (`CATALOG_STAGES`): reuse a checkpoint directory made with other settings, keeping the stages before it and redoing it and the later ones (see [Checkpoints and validation](#checkpoints-and-validation)). |
 | `overwrite` | `False` | Replace an existing catalog. |
 | `progress_callback` | `None` | Called as `(stage, completed, total, label)`; stages are `ctgov`, `screening`, `research`, `classify`, `class_research`, `class_synthesis`, `synthesis`. |
 | `subject_concurrency` | 1 | Drugs, then classes, researched at once. |
@@ -218,8 +219,19 @@ drug research, class assignments and research, and syntheses are reused when the
 technically blocked fetches are retried. The checkpoint manifest fingerprints the NCT list, research settings and
 sources, the NCIt resource and version, the text of the catalog prompts, any custom resolver callables, and the
 `llm_good_option` and `good_option_catalog` sections (minus the pacing keys). An incompatible checkpoint fails
-explicitly instead of mixing evidence generations; pass `checkpoint_path` to use another directory or
-`reset_checkpoint=True` to discard it.
+explicitly instead of mixing evidence generations; pass `checkpoint_path` to use another directory,
+`reset_checkpoint=True` to discard it, or `restart_from` to redo a stage onward.
+
+`restart_from` (CLI `--restart-from`) reuses a directory made with other settings when nothing that the stages before
+the named one read has changed. Each fingerprinted key belongs to the first stage that reads it: the NCT list to
+`ctgov`; the prompts, the teacher configuration and the role resolver to `intervention_screening`; the NCIt
+resource, research settings and sources to `research`; the class resolver to `classify`; the synthesizer to
+`synthesis`. The named stage and the later ones move to `superseded/<time>-<old fingerprint>/` and are redone; the
+earlier stages' checkpoints stay valid under their original fingerprint. The replaced run spec goes into the
+manifest's `history`, and the catalog manifest's `catalog_checkpoint.restarts` lists each restart (old fingerprint,
+changed keys, stage). With the directory's own settings `restart_from` does nothing, so the same command resumes a
+restarted build. Example: a new web search provider, with the trial records and screening kept:
+`--web-search-provider vertex --restart-from research`.
 
 `validate_good_option_catalog(path)` verifies file hashes and the `compatibility_id`, screening decisions,
 trial-drug references, terminal research and synthesis states, query scopes, fact scopes, and that every fact's
@@ -260,9 +272,9 @@ prints the request rates it uses and whether an NCBI key is set, never the key.
 | `--subject-concurrency` | 8 | Drugs, then classes, researched at once. |
 | `--web-search-concurrency` | 12 | General-web searches in flight. |
 | `--web-search-backend` | `auto` | ddgs engines to ask, comma-separated. Name the ones that answer from your network: `auto` tries them all, two at a time, so blocked engines slow searches and can lose results. |
-| `--web-search-provider` | `ddgs` | `claude`: Claude's web search tool through the site config's Databricks gateway, billed per search; `vertex`: Vertex AI Search over curated sites, billed per query. With either, the web is searched for drug and class names only. Part of the fingerprint. |
-| `--vertex-project` | site config `vertex.project` | Google Cloud project of the Vertex AI Search app. |
-| `--vertex-search-engine` | `mmai-drug-sites` | Vertex AI Search app ID (`python -m matchminer_ai.trials.vertex_site_search setup`). |
+| `--web-search-provider` | `ddgs` | `claude`: Claude's web search tool through the site config's Databricks gateway, billed per search; `vertex`: Vertex AI Search apps over curated sites, billed per query. With either, the web is searched for drug and class names only. Part of the fingerprint. |
+| `--vertex-project` | site config `vertex.project` | Google Cloud project of the Vertex AI Search apps. |
+| `--vertex-sites-file` | packaged `presets/vertex_drug_sites.yaml` | The apps, their sites and their backup order; the build refuses an app whose sites differ. Part of the fingerprint. |
 | `--web-search-model` | `haiku` | Gateway model for the `claude` provider. |
 | `--web-search-max-searches` | | Cost cap: the `claude` or `vertex` provider's searches stop after this many. |
 | `--exclude-source NAME` | | Leave a research source out (such as `europe_pmc`); repeatable; `web` matches either web provider. Part of the fingerprint. |
@@ -270,6 +282,7 @@ prints the request rates it uses and whether an NCBI key is set, never the key.
 | `--ncbi-api-key-file` | | File holding an NCBI API key. |
 | `--research-request-timeout` | 30 s | Per research request (`ResearchSettings.request_timeout`). |
 | `--reset-checkpoints` | off | Discard a recognized checkpoint directory. |
+| `--restart-from STAGE` | | Reuse a checkpoint directory made with other settings: keep the stages before `STAGE`, redo it and the later ones. |
 | `--overwrite` | off | Replace an existing catalog. |
 
 `--llm-batch-size`, `--subject-concurrency`, `--web-search-concurrency`, `--web-search-backend`,

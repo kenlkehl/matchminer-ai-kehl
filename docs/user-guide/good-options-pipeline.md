@@ -99,15 +99,26 @@ The general web comes from one of two providers (`--web-search-provider`):
   of the second pass, and `--web-search-max-searches` caps a build's searches. The gateway's HIPAA configuration
   allows only the basic tool (`web_search_20250305`): its dynamic-filtering version and web fetch are refused.
   The provider is part of the checkpoint fingerprint, so changing it starts a new build.
-- `vertex`: Vertex AI Search over a curated list of public sites (`matchminer_ai.trials.vertex_site_search.
-  DEFAULT_SITES`: regulators and labels, NCI and NLM, drug monographs, oncology societies and journals, oncology
-  news), in a Google Cloud project (`--vertex-project`, default the site config's `vertex.project`). Queries are
-  written in plain words (the drug's name, the disease when there is one, and a few words for the facet), and the
-  result pages are downloaded and read as for the other providers. Pages on other sites are never found. Set the
-  project up once with `python -m matchminer_ai.trials.vertex_site_search setup --project <project>`, which creates
-  the website data store, its sites and the search app (`--vertex-search-engine`, default `mmai-drug-sites`).
-  Website search needs the Enterprise edition (billed per query). As with `claude`, the web is searched for drug and
-  class names only, `--web-search-max-searches` caps a build, and the app is checked before the build starts.
+- `vertex`: Vertex AI Search over curated public sites, in a Google Cloud project (`--vertex-project`, default the
+  site config's `vertex.project`). The sites are the package's `presets/vertex_drug_sites.yaml`
+  (`--vertex-sites-file` for another list). A basic website data store holds at most 50 sites and one search app
+  cannot blend several, so the list is split into apps that back each other up:
+  - `core` (searched for every query): regulators and labels, NCI and NLM, drug monographs and drug databases,
+    oncology societies and their journals, journals and publishers, OncLive and two cancer charities;
+  - `news` (searched too when fewer than two of the core app's pages name the drug or class): meeting abstracts,
+    oncology and biotech news, newswires and SEC filings;
+  - `sponsors` (when core and news together still have fewer than two): oncology companies' own sites.
+
+  So a well-documented drug costs one search per query, and investigational agents, documented mostly by their
+  sponsors, newswires, trade press and meeting abstracts, get the wider sites. Queries are written in plain words
+  (the drug's name, the disease when there is one, and a few words for the facet), and the result pages are
+  downloaded and read as for the other providers. Pages on other sites are never found. Set the project up with
+  `python -m matchminer_ai.trials.vertex_site_search setup --project <project> --prune`, which creates or updates
+  each app's data store, sites and search app; `... check --project <project>` compares them with the list. Website
+  search needs the Enterprise edition (billed per query). As with `claude`, the web is searched for drug and class
+  names only, and `--web-search-max-searches` caps a build's searches across the apps. Before the build starts,
+  each app is checked to exist and to search exactly its listed sites, and the sites and backup order are part of
+  the checkpoint fingerprint. The apps share one request rate (240 a minute; Google's quota is 300).
 
 A second pass searches the drug paired with a disease. The diseases come from the `conditionsModule.conditions` of
 the trials the drug appears in (their MeSH condition terms when a trial lists none). Generic conditions such as
@@ -243,6 +254,10 @@ passage that exists for that drug or class, drug facts carry `scope: agent` and 
 are no duplicate keys, and roles are legal. `load_good_option_catalog` runs this by default.
 
 Every stage checkpoints to disk, so a build that dies at hour six resumes rather than restarting.
+
+To redo part of a build under new settings, such as a different web search provider, `--restart-from research`
+keeps the trial records and screening, moves research and the later stages aside, and redoes them; the replaced
+settings are kept in the checkpoint manifest (see the [API reference](../api/good-options.md#checkpoints-and-validation)).
 
 ## Part B — Scoring one patient against one trial
 
