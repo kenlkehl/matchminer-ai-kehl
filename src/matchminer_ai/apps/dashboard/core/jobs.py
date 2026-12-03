@@ -71,10 +71,12 @@ class Job:
 
 
 def public_error(exc: BaseException) -> str:
-    """What the page shows for a failed job (a refused connection's message is a fixed text)."""
+    """What the page shows for a failed job (a refused connection's message is a fixed text; a prompt over a hosted
+    model's budget gives counts only)."""
     from matchminer_ai.llm.connections import ConnectionRefused
+    from matchminer_ai.patients.prompt_builder import PromptBudgetError
 
-    if isinstance(exc, (InputError, ConnectionRefused)):
+    if isinstance(exc, (InputError, ConnectionRefused, PromptBudgetError)):
         return str(exc)
     return f"{type(exc).__name__}: {GENERIC_ERROR}"
 

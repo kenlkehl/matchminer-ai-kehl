@@ -21,6 +21,11 @@ _worker_config: dict[str, Any] = {}
 _RESPONSE_TOKEN_MARGIN = 256
 
 
+class PromptBudgetError(ValueError):
+    """A hosted model's patient prompt that cannot fit its context budget. The message holds counts only, so an app
+    may show it."""
+
+
 def load_prompt_text(filename: str) -> str:
     """Load a prompt text file from the package."""
     prompt_path = resources.files("matchminer_ai.prompts").joinpath(filename)
@@ -189,21 +194,27 @@ def build_prompt_worker(item: PromptWorkItem) -> Prompt:
     prompt_token_count = len(
         _worker_tokenizer(prompt_text, add_special_tokens=False).input_ids
     )
-    if _worker_config.get("tokenizer_mode") == "bytes":
+    hosted = _worker_config.get("tokenizer_mode") == "bytes"
+    exact = bool(_worker_config.get("exact_tokenizer"))
+    if hosted and not exact:
         # Hosted models may not publish a tokenizer. Use the local tokenizer for
         # chunk boundaries, but budget conservatively instead of claiming its
-        # counts describe the remote model.
+        # counts describe the remote model. ``exact_tokenizer``: the local
+        # tokenizer is the remote model's own, so its counts are the budget.
         prompt_token_count = 64 + sum(
             len(message["content"].encode("utf-8")) + 32 for message in messages
         )
     max_tokens = int(_worker_config["sampling_params"]["max_tokens"])
+    max_model_len = int(_worker_config["max_model_len"])
     available_generation_tokens = (
-        int(_worker_config["max_model_len"])
-        - prompt_token_count
-        - _RESPONSE_TOKEN_MARGIN
+        max_model_len - prompt_token_count - _RESPONSE_TOKEN_MARGIN
     )
-    if _worker_config.get("tokenizer_mode") == "bytes" and available_generation_tokens <= 0:
-        raise ValueError("Patient prompt exceeds the configured context budget.")
+    if hosted and available_generation_tokens <= 0:
+        counted = "tokens" if exact else "tokens, counting each UTF-8 byte as one"
+        raise PromptBudgetError(
+            f"A summary prompt for this patient (about {prompt_token_count:,} {counted}) exceeds the "
+            f"model's context budget ({max_model_len:,}). Choose a model with a longer context."
+        )
     gen_tokens = max(1, min(available_generation_tokens, max_tokens))
     return Prompt(
         row_idx=item.row_idx,
@@ -220,6 +231,7 @@ def shutdown_prompt_pool(prompt_pool: PoolType) -> None:
 
 
 __all__ = [
+    "PromptBudgetError",
     "PromptWorkItem",
     "build_prompt_worker",
     "format_serial_summary_text",

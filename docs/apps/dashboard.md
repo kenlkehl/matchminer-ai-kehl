@@ -583,7 +583,9 @@ config and no GPU, so it also serves when no local model server can run.
   OpenRouter's `reasoning` parameter: Claude gets the same efforts as through the gateway (medium, high for the query
   writers) as `reasoning.effort` and `verbosity`, and no temperature, top_p or top_k; other models get their model
   profile's sampling (Nemotron 3.5 Super: NVIDIA's) and the **Reasoning** switch as `reasoning.enabled`. Outputs are
-  capped at 65,536 tokens; prompt budgets count UTF-8 bytes.
+  capped at 65,536 tokens. Prompt budgets count UTF-8 bytes, except for a model whose preset names its own
+  tokenizer (Nemotron 3.5 Super): its summary prompts are budgeted in its tokens. A summary prompt over the budget
+  fails with its size and the budget, and a model with a longer context is the remedy.
 - **Errors:** fixed texts for a refused key (401), too few credits (402), a refused model or input (403), no
   provider for the parameters (404) and rate limits (429); response bodies are not kept.
 - **Connection check:** reads the key's own record and the public model list, and checks that the model offers

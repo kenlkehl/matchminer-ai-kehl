@@ -531,10 +531,13 @@ def presets() -> dict:
 
 
 def model_settings(model: str) -> dict:
-    """``{"context", "tokenizer", "reasoning"}`` of a model: its preset's, else the defaults."""
+    """``{"context", "tokenizer", "exact_tokenizer", "reasoning"}`` of a model: its preset's, else the defaults.
+    ``exact_tokenizer``: the preset names the model's own tokenizer, so its counts are the model's (otherwise the
+    tokenizer only places chunk boundaries)."""
     entry = presets()["models"].get(model) or {}
     return {"context": int(entry.get("context") or DEFAULT_CONTEXT),
             "tokenizer": str(entry.get("tokenizer") or DEFAULT_TOKENIZER),
+            "exact_tokenizer": bool(entry.get("tokenizer")),
             "reasoning": bool(entry.get("reasoning", False))}
 
 

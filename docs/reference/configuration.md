@@ -315,6 +315,7 @@ Serial patient summarization (`patients.summarize_patients`). See [Patients](../
 | `summary_quality_trace_dir` | unset | Local directory keeping every prompt, answer and reasoning trace, rejected attempts included |
 | `prompt_files` | `patient.serial.user.primer.txt`, `patient.serial.user.question.txt` | Serial-summary prompt |
 | `tokenizer_mode` | unset | `bytes`: budget prompts by UTF-8 bytes, for hosted models whose tokenizer is unavailable |
+| `exact_tokenizer` | unset | With `tokenizer_mode: bytes`: `remote.tokenizer_name` is the hosted model's own tokenizer, so summary prompts are budgeted in its tokens (set for OpenRouter models whose preset names their tokenizer) |
 | `context_window` | unset | Context for `review_patient_workup`; unset uses the endpoint's reported length |
 | `text_token_threshold` | `95000` | Read only by the `LocalBackend.truncate_texts` helper; summarization does not use it |
 | `remote.tokenizer_name` | Nemotron 3.5 Super | Local tokenizer for chunking and prompt sizing in remote mode; usually the served model |

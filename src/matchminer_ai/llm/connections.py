@@ -497,6 +497,7 @@ def connect_patient_section(config, connection: Connection) -> None:
     patient["remote"].update(model_name=connection.model, tokenizer_name=connection.tokenizer or connection.model)
     patient["sampling_profile"] = "auto"
     patient["reasoning_effort"] = "xhigh"
+    patient.pop("exact_tokenizer", None)
     template = {} if connection.thinking is None else {"enable_thinking": connection.thinking}
     patient.setdefault("local", {})["chat_template_kwargs"] = template.copy()
     patient["remote"]["extra_body"] = {"chat_template_kwargs": template.copy()} if template else {}
@@ -518,9 +519,13 @@ def connect_patient_section(config, connection: Connection) -> None:
     elif connection.backend == OPENROUTER_BACKEND:
         settings = openrouter.model_settings(connection.model)
         claude = openrouter.is_claude(connection.model)
-        # Hosted prompt budgets count conservative UTF-8 bytes; Claude gets no sampling settings.
+        # Hosted prompt budgets count conservative UTF-8 bytes, unless the preset names the model's own tokenizer
+        # (Nemotron: byte counts kept its free tier's 131,072 from any record over about 120 KB); Claude gets no
+        # sampling settings.
+        exact = settings["exact_tokenizer"] and connection.tokenizer in ("", settings["tokenizer"])
         patient.update(sampling_profile="none" if claude else "auto", context_window=settings["context"],
-                       tokenizer_mode="bytes", **({"reasoning_effort": CLAUDE_EFFORT} if claude else {}))
+                       tokenizer_mode="bytes", exact_tokenizer=exact,
+                       **({"reasoning_effort": CLAUDE_EFFORT} if claude else {}))
         patient["local"]["engine"]["max_model_len"] = settings["context"]
         params = {**patient["remote"].get("request_params", {}), "max_tokens": openrouter.MAX_OUTPUT_TOKENS}
         if claude:

@@ -189,13 +189,24 @@ def synthetic_notes(settings, source="demo"):
     elif settings.synthetic_notes:
         path = Path(settings.synthetic_notes)
     else:
-        from huggingface_hub import hf_hub_download
+        from huggingface_hub import constants, hf_hub_download
+        from huggingface_hub.errors import LocalEntryNotFoundError
 
-        path = Path(hf_hub_download(
-            repo_id="ksg-dfci/mmai-synthetic", repo_type="dataset",
-            filename="sample_patient_notes.csv",
-            revision="b1845aaed70b8106868e0369c4c013ad24b48e72",
-        ))
+        try:
+            path = Path(hf_hub_download(
+                repo_id="ksg-dfci/mmai-synthetic", repo_type="dataset",
+                filename="sample_patient_notes.csv",
+                revision="b1845aaed70b8106868e0369c4c013ad24b48e72",
+            ))
+        except LocalEntryNotFoundError:
+            if constants.HF_HUB_OFFLINE:
+                raise InputError(
+                    "This case's notes (sample_patient_notes.csv in the ksg-dfci/mmai-synthetic dataset) are not in "
+                    "this dashboard's Hugging Face cache, and the dashboard runs offline, so it cannot download "
+                    "them. Restart it with --allow-downloads, or download the file into its cache."
+                ) from None
+            raise InputError("Could not download this case's notes from Hugging Face. Check the connection and "
+                             "retry.") from None
     if path.stat().st_size > settings.max_upload:
         raise InputError("Synthetic sample exceeds the upload limit.")
     result = parse_upload("synthetic.csv", path.read_bytes())

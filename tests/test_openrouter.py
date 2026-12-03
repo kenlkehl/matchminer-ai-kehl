@@ -177,3 +177,43 @@ def test_the_hosted_key_serves_one_model_within_its_limits(monkeypatch):
     assert len(readings) == 1  # the account's counter is read at most once a minute
     openrouter.discard_hosted()
     assert not openrouter.has_key(first)
+
+
+def test_a_preset_tokenizer_budgets_summary_prompts_in_its_own_tokens(monkeypatch):
+    """Nemotron's preset names its tokenizer, so summary prompts are budgeted in its tokens; a model the presets do not
+    list keeps the byte count. Over the budget, the error says so with counts only."""
+    from types import SimpleNamespace
+
+    from matchminer_ai.config import load_default_preset
+    from matchminer_ai.llm import connections
+    from matchminer_ai.patients import prompt_builder as module
+
+    def patient(model):
+        config = load_default_preset()
+        connections.connect_patient_section(
+            config, connections.Connection(connections.OPENROUTER_BACKEND, model, openrouter.ENDPOINT, ""))
+        return config.patient
+
+    assert patient("nvidia/nemotron-3.5-super-vl:free")["exact_tokenizer"] is True
+    assert patient("example/unlisted-model")["exact_tokenizer"] is False
+
+    class Tokenizer:
+        def apply_chat_template(self, **kwargs):
+            return "rendered"
+
+        def __call__(self, *args, **kwargs):
+            return SimpleNamespace(input_ids=[1] * 100)
+
+    monkeypatch.setattr(module, "_worker_tokenizer", Tokenizer())
+    monkeypatch.setattr(module, "get_serial_patient_prompt",
+                        lambda **kwargs: [{"role": "user", "content": "x" * 2000}])  # 2,000 bytes, 100 tokens
+    monkeypatch.setattr(module, "_worker_config", {
+        "prompt_files": {"primer": "unused", "question": "unused"}, "max_model_len": 1000, "prompt_margin_tokens": 0,
+        "model_name": "nvidia/nemotron-3.5-super-vl:free", "tokenizer_mode": "bytes", "exact_tokenizer": True,
+        "sampling_params": {"max_tokens": 900},
+    })
+    item = module.PromptWorkItem(0, None, "", "", "Fabricated note")
+    assert module.build_prompt_worker(item).max_tokens == 1000 - 100 - 256
+    module._worker_config["exact_tokenizer"] = False
+    with pytest.raises(module.PromptBudgetError, match="context budget"):
+        module.build_prompt_worker(item)
