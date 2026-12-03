@@ -3534,6 +3534,7 @@ def test_default_host_rates_pace_ctgov_dailymed_and_eutils_by_ncbi_key(
         "clinicaltrials.gov": 0.6,
         "dailymed.nlm.nih.gov": 1.0,
         "eutils.ncbi.nlm.nih.gov": 2.0,
+        "www.ebi.ac.uk": 2.0,
     }
     monkeypatch.setenv("NCBI_API_KEY", "synthetic-ncbi-key")
     assert default_host_rates()["eutils.ncbi.nlm.nih.gov"] == 7.0  # of 10/second
@@ -3903,6 +3904,7 @@ def test_catalog_pacing_and_ncbi_key_stay_out_of_fingerprint_and_files(
         "clinicaltrials.gov": 0.3,
         "dailymed.nlm.nih.gov": 0.5,
         "eutils.ncbi.nlm.nih.gov": 7.0,
+        "www.ebi.ac.uk": 2.0,
     }
     paced = build(
         "paced",
@@ -4640,3 +4642,49 @@ def test_a_checkpoint_whose_input_changed_is_redone(tmp_path):
     target.write_text(path.read_text())
     with pytest.raises(ValueError, match="Incompatible catalog checkpoint"):
         other.load("class_synthesis", "NCIT:C1", input_value={"evidence": ["a"]})
+
+
+def test_claude_web_search_returns_result_pages_and_counts_searches():
+    from matchminer_ai.trials.claude_web_search import ClaudeWebSearchProvider, WebSearchBudgetExhausted
+
+    sent = []
+    result = SimpleNamespace(url="https://example.test/label", title="Label", page_age=None)
+    message = SimpleNamespace(
+        content=[
+            SimpleNamespace(type="server_tool_use", id="s1", input={"query": "pembrolizumab mechanism"}),
+            SimpleNamespace(type="web_search_tool_result", tool_use_id="s1", content=[result, result]),
+            SimpleNamespace(type="text", text="done"),
+        ],
+        stop_reason="end_turn",
+        usage=SimpleNamespace(input_tokens=900, output_tokens=5,
+                              server_tool_use=SimpleNamespace(web_search_requests=1)),
+    )
+    client = SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: sent.append(kw) or message))
+    provider = ClaudeWebSearchProvider("endpoint", max_searches=1, client=client)
+    hits = provider.search('("Pembrolizumab") cancer treatment mechanism', max_results=5)
+    assert [(h["href"], h["search_query"]) for h in hits] == [
+        ("https://example.test/label", "pembrolizumab mechanism")]
+    assert sent[0]["tools"] == [{"type": "web_search_20250305", "name": "web_search", "max_uses": 1}]
+    assert provider.usage["searches"] == 1 and provider.usage["input_tokens"] == 900
+    with pytest.raises(WebSearchBudgetExhausted):
+        provider.search("another", max_results=5)
+
+
+def test_class_indication_subjects_ask_only_the_indication_sources():
+    queried = []
+
+    class Source:
+        def __init__(self, name, source_type):
+            self.name, self.source_type = name, source_type
+
+        async def fetch(self, drug, *, facet, query, client, settings):
+            queried.append((self.name, '"Melanoma"' in query or "Melanoma" in query))
+            return []
+
+    settings = research_module.ResearchSettings(indication_sources=("pubmed",))
+    asyncio.run(research_module.research_class(
+        "NCIT:C1", "PD-1 Inhibitor", indications=("Melanoma",),
+        sources=[Source("pubmed", "literature_abstract"), Source("web:fake", "general_web")],
+        settings=settings, client=httpx.AsyncClient(), sleep=lambda _s: asyncio.sleep(0)))
+    assert ("web:fake", True) not in queried
+    assert ("web:fake", False) in queried and ("pubmed", True) in queried

@@ -200,6 +200,12 @@ def _client(base_url: str, profile: str):
     return anthropic.Anthropic(base_url=base_url, credentials=credentials, max_retries=2)
 
 
+def gateway_client(base_url: str, profile: str = ""):
+    """The Anthropic SDK client for a gateway URL and Databricks profile, for callers that use Messages features the
+    chat-completions contract has no field for (such as server tools). It fetches a token before each request."""
+    return _client(base_url, profile)
+
+
 def _retry_after(response) -> float | None:
     from .structured import _retry_after_seconds
 
@@ -429,6 +435,7 @@ __all__ = [
     "chat_completion",
     "check_gateway",
     "fallbacks_supported",
+    "gateway_client",
     "gateway_url_error",
     "messages_request",
     "remote_body",

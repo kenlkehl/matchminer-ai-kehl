@@ -35,6 +35,7 @@ from matchminer_ai.trials.drug_catalog import (
 )
 from matchminer_ai.trials.drug_research import (
     DEFAULT_HOST_REQUESTS_PER_SECOND,
+    FACETS,
     NCBI_API_KEY_REQUESTS_PER_SECOND,
     DDGSWebProvider,
 )
@@ -160,6 +161,32 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--web-search-provider",
+        choices=("ddgs", "claude"),
+        default="ddgs",
+        help=(
+            "General-web search: anonymous ddgs (default), or Claude's web search "
+            "tool through the site config's Databricks gateway (billed per search "
+            "and per token). With claude the web is searched for drug and class "
+            "names only, not for each disease of the indication axis. The provider "
+            "is part of the checkpoint fingerprint."
+        ),
+    )
+    parser.add_argument(
+        "--web-search-model",
+        default="haiku",
+        help="Gateway model for --web-search-provider claude (default haiku).",
+    )
+    parser.add_argument(
+        "--web-search-max-searches",
+        type=int,
+        default=None,
+        help=(
+            "Cost cap for --web-search-provider claude: searches stop after this "
+            "many and the rest fail. Not part of the checkpoint fingerprint."
+        ),
+    )
+    parser.add_argument(
         "--host-requests-per-second",
         type=host_rate,
         action="append",
@@ -237,6 +264,29 @@ def main(argv: Sequence[str] | None = None) -> int:
         if value is not None
     }
     settings = dataclasses.replace(ResearchSettings(), **overrides)
+    web_provider = web_search_provider(args)
+    if args.web_search_provider == "claude":
+        # One billed search per query: the indication axis would search every
+        # disease of a drug's trials (up to 75 queries per drug) for the web alone.
+        # Each search returns about ten pages, all of them paid for, so a drug's
+        # queries may use every one (the 24-document cap per drug still applies).
+        settings = dataclasses.replace(
+            settings,
+            indication_sources=tuple(
+                source for source in settings.indication_sources if source != "web"
+            ),
+            max_web_results_per_drug=settings.web_results_per_query * len(FACETS) * 3,
+        )
+        print(
+            f"General-web search: Claude ({args.web_search_model}) through the "
+            "Databricks gateway, drug and class names only"
+            + (
+                f", at most {args.web_search_max_searches} searches"
+                if args.web_search_max_searches is not None
+                else ""
+            ),
+            flush=True,
+        )
     host_rates = dict(args.host_requests_per_second)
     rates, api_key = catalog_research_pacing(
         config,
@@ -265,7 +315,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             reset_checkpoint=args.reset_checkpoints,
             overwrite=args.overwrite,
             progress_callback=progress,
-            web_provider=DDGSWebProvider(backend=args.web_search_backend),
+            web_provider=web_provider,
             subject_concurrency=args.subject_concurrency,
             web_search_concurrency=args.web_search_concurrency,
             host_requests_per_second=host_rates,
@@ -273,9 +323,30 @@ def main(argv: Sequence[str] | None = None) -> int:
             llm_batch_size=args.llm_batch_size,
         )
     )
+    usage = getattr(web_provider, "usage", None)
+    if usage:
+        print(f"General-web search usage: {usage}", flush=True)
     manifest = validate_good_option_catalog(catalog.path)
     print(f"Saved and validated {catalog.path}: counts={manifest['counts']}")
     return 0
+
+
+def web_search_provider(args: argparse.Namespace):
+    """The general-web provider the arguments choose; Claude's is checked against the gateway first."""
+    if args.web_search_provider != "claude":
+        return DDGSWebProvider(backend=args.web_search_backend)
+    from matchminer_ai.llm.anthropic_messages import check_gateway
+    from matchminer_ai.llm.connections import claude_connection, databricks_profile
+    from matchminer_ai.trials.claude_web_search import ClaudeWebSearchProvider
+
+    connection = claude_connection(args.web_search_model)
+    # A failed login would otherwise fail every search of the build, one at a time.
+    status = check_gateway(connection.endpoint, connection.model, profile=databricks_profile())
+    if not status.get("available"):
+        raise SystemExit(f"Claude web search is unavailable: {status.get('error')}")
+    return ClaudeWebSearchProvider(
+        args.web_search_model, max_searches=args.web_search_max_searches
+    )
 
 
 if __name__ == "__main__":

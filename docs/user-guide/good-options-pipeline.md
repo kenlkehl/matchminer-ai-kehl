@@ -65,8 +65,9 @@ successful empty search stays distinct from an exhausted technical failure. If e
 failed, the drug is marked blocked and never synthesized.
 
 Many drugs are researched at once (`subject_concurrency`, `--subject-concurrency` on the command line), so requests
-to ClinicalTrials.gov, DailyMed, and the NCBI E-utilities behind PubMed are paced per host in one shared budget,
-retries included: by default 0.6, 1.0, and 2.0 requests a second, about 30% under each service's per-IP limit. An
+to ClinicalTrials.gov, DailyMed, the NCBI E-utilities behind PubMed, and Europe PMC are paced per host in one shared
+budget, retries included: by default 0.6, 1.0, 2.0, and 2.0 requests a second, about 30% under each service's per-IP
+limit (Europe PMC publishes none; unpaced, a full build slowed its searches until most timed out). An
 NCBI API key raises E-utilities to 7 a second; give it as a file with `--ncbi-api-key-file` (or
 `good_option_catalog.ncbi_api_key_file`), or in the `NCBI_API_KEY` environment variable. Rates and key only schedule
 requests, so a checkpointed build resumes after either changes. See
@@ -87,6 +88,17 @@ general-web passage whose title and text never name its drug or class (by its na
 punctuation) is left out of synthesis and of the catalog. Checkpoints keep every passage, so the rule also applies
 to a resumed build's saved research. `--web-search-backend` names the DDGS engines to ask (default `auto`, which
 tries them all); name the ones that answer from your network.
+
+The general web comes from one of two providers (`--web-search-provider`):
+
+- `ddgs` (default): anonymous search through DDGS. `--web-search-backend` names its engines.
+- `claude`: Claude's web search tool through the site config's Databricks gateway (`--web-search-model`, default
+  Haiku 5.5). Each query goes to Claude, which runs one web search for it, and the result pages are downloaded and
+  read as for DDGS. Only the query is sent: drug or class names and a facet's topic. Searches are billed per search
+  and per token, so with this provider the web is searched for the drug and class names only, not for each disease
+  of the second pass, and `--web-search-max-searches` caps a build's searches. The gateway's HIPAA configuration
+  allows only the basic tool (`web_search_20250305`): its dynamic-filtering version and web fetch are refused.
+  The provider is part of the checkpoint fingerprint, so changing it starts a new build.
 
 A second pass searches the drug paired with a disease. The diseases come from the `conditionsModule.conditions` of
 the trials the drug appears in (their MeSH condition terms when a trial lists none). Generic conditions such as

@@ -412,6 +412,10 @@ DEFAULT_HOST_REQUESTS_PER_SECOND: Mapping[str, float] = {
     "dailymed.nlm.nih.gov": 1.0,
     # NCBI allows 3 requests a second per IP without an API key.
     "eutils.ncbi.nlm.nih.gov": 2.0,
+    # Europe PMC publishes no limit. Unpaced, the 2026-12-02 build sent about 2
+    # a second (plus full-text fetches) and searches slowed from 1-3 s to 16-40 s:
+    # 80% of them hit the read timeout. Stopped, they took 1-3 s again.
+    "www.ebi.ac.uk": 2.0,
 }
 #: E-utilities rate with an NCBI API key, which NCBI allows 10 a second.
 NCBI_API_KEY_REQUESTS_PER_SECOND = 7.0
@@ -1622,7 +1626,15 @@ async def research_class(
                 clean_indication(value) for value in indications if clean_indication(value)
             )
         )[: max(0, resolved_settings.class_indication_terms)]
-        if terms:
+        # The disease-conditioned subjects ask the indication axis's sources, as
+        # for a drug, so a costly general-web provider can be kept to the class
+        # name alone.
+        indication_sources = [
+            source
+            for source in resolved_sources
+            if source_matches(source, resolved_settings.indication_sources)
+        ]
+        if terms and indication_sources:
             per_subject = replace(
                 resolved_settings,
                 max_pubmed_records=resolved_settings.max_indication_pubmed_records,
@@ -1640,7 +1652,7 @@ async def research_class(
                 *(
                     research_subject(
                         subject_for_class(class_id, class_name, aliases, indication=term),
-                        sources=resolved_sources,
+                        sources=indication_sources,
                         settings=per_subject,
                         facets=resolved_settings.indication_facets,
                         rounds=1,
