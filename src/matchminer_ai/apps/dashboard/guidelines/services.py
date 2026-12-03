@@ -169,7 +169,7 @@ def synthetic_note_sources(settings):
     if settings.phi:
         return []
     sources = []
-    if settings.biliary_synthetic_notes.is_file():
+    if settings.biliary_synthetic_notes and Path(settings.biliary_synthetic_notes).is_file():
         sources.append({"id": "biliary", "label": "Biliary cancer · cholangiocarcinoma"})
     sources.append({
         "id": "demo",

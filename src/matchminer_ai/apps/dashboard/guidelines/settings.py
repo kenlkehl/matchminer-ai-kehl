@@ -274,7 +274,9 @@ class Settings:
         if self.population_notes is None:
             self.population_notes = site_path(False, "population_notes", "no_phi/all_synthetic_notes.parquet")
         if self.biliary_synthetic_notes is None:
-            self.biliary_synthetic_notes = data_path("no_phi/guideline_fetcher_examples/biliary_patient_notes.csv")
+            # Site config dashboard.synthetic.biliary_synthetic_notes (a Hub file on the Space), else the data root's.
+            self.biliary_synthetic_notes = site_path(
+                False, "biliary_synthetic_notes", "no_phi/guideline_fetcher_examples/biliary_patient_notes.csv")
         self.duckdb_roots = [Path(p) for p in self.duckdb_roots]
         if self.extraction_records is None:
             self.extraction_records = default_extraction_records(self.phi)

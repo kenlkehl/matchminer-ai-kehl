@@ -83,6 +83,8 @@ folder the revision does not have reads as a missing path, so that feature is un
   every start. They are taken only when they match the round's encoder; cohorts they lack are embedded.
 - `dashboard.synthetic.population_summaries`, `population_notes`, `extraction_records`, `good_options_catalog`: files
   and folders of the dataset. A new extraction store in another folder is a change of that line.
+- `dashboard.synthetic.biliary_synthetic_notes`: the dataset's `examples/biliary_patient_notes.csv`, Patient-centric
+  search's biliary example case beside the SCLC demo.
 - `dashboard.guideline_catalogs`: the dataset's `guideline_catalogs/pdq/`, the NCI PDQ catalogs, shown in the
   Patient-centric Guidelines sub-tab and Guideline concordance reporting. While the dataset has none, both are
   hidden. Catalogs derived from licensed guidelines (NCCN) must never be published there.

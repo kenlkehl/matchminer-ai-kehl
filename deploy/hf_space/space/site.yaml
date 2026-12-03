@@ -34,6 +34,8 @@ dashboard:
     population_summaries: hf://datasets/ksg-dfci/mmai-synthetic-1226@${MMAI_DATASET_REVISION:-main}/summaries/patient_summaries_with_spaces.parquet
     population_notes: hf://datasets/ksg-dfci/mmai-synthetic-1226@${MMAI_DATASET_REVISION:-main}/patients/all_synthetic_notes.parquet
     population_split: test
+    # Patient-centric search's biliary example case (one patient of mmai-synthetic-0526, beside the SCLC demo).
+    biliary_synthetic_notes: hf://datasets/ksg-dfci/mmai-synthetic-1226@${MMAI_DATASET_REVISION:-main}/examples/biliary_patient_notes.csv
     population_key: patient_id
     # The structured extraction store (Nemotron 3.5 Super, the 1,000-patient test sample). A new store: change
     # this line's folder.
