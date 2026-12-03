@@ -70,6 +70,7 @@ from .drug_research import (
     research_class,
     research_drug,
     resolve_host_rates,
+    source_matches,
     subject_web_evidence,
     utc_now,
 )
@@ -3730,8 +3731,12 @@ async def build_good_option_catalog(
     host_requests_per_second: Mapping[str, float] | None = None,
     ncbi_api_key_file: str | Path | None = None,
     llm_batch_size: int | None = None,
+    exclude_sources: Sequence[str] = (),
 ) -> GoodOptionCatalog:
     """Screen and research cancer-treatment agents with public-only checkpoints.
+
+    ``exclude_sources`` leaves research sources out by name (``web`` matches every
+    general-web provider); the sources used are part of the checkpoint fingerprint.
 
     ``subject_concurrency`` drugs (and later classes) are researched at once.
     It and ``web_search_concurrency`` only schedule work, so they are left out
@@ -3779,8 +3784,12 @@ async def build_good_option_catalog(
         ncbi_api_key_file=ncbi_api_key_file,
     )
     resolved_sources = tuple(
-        sources or default_sources(web_provider, ncbi_api_key=api_key)
+        source
+        for source in (sources or default_sources(web_provider, ncbi_api_key=api_key))
+        if not source_matches(source, tuple(exclude_sources))
     )
+    if not resolved_sources:
+        raise ValueError("Every research source is excluded.")
     resolved_checkpoint_path = (
         Path(checkpoint_path).expanduser().resolve()
         if checkpoint_path is not None

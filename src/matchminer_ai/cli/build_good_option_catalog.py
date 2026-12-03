@@ -187,6 +187,16 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--exclude-source",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help=(
+            "Leave a research source out, such as europe_pmc; repeat per source "
+            "('web' matches either web provider). Part of the checkpoint fingerprint."
+        ),
+    )
+    parser.add_argument(
         "--host-requests-per-second",
         type=host_rate,
         action="append",
@@ -321,6 +331,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             host_requests_per_second=host_rates,
             ncbi_api_key_file=args.ncbi_api_key_file or None,
             llm_batch_size=args.llm_batch_size,
+            exclude_sources=args.exclude_source,
         )
     )
     usage = getattr(web_provider, "usage", None)
