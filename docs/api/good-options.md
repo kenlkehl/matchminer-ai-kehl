@@ -55,7 +55,7 @@ evidence, and writes and validates a Parquet bundle at `output_path`, returning 
 | `config` | default preset | Uses `llm_good_option` and `good_option_catalog`. |
 | `settings` | `ResearchSettings()` | Source caps, facets, axes, retries and timeouts for research. |
 | `sources` | `default_sources()` | Evidence adapters implementing `DrugEvidenceSource`. |
-| `web_provider` | `DDGSWebProvider()` | General-web search provider (`GeneralWebProvider`), such as `ClaudeWebSearchProvider` (`matchminer_ai.trials.claude_web_search`). |
+| `web_provider` | `DDGSWebProvider()` | General-web search provider (`GeneralWebProvider`), such as `ClaudeWebSearchProvider` (`matchminer_ai.trials.claude_web_search`) or `VertexSiteSearchProvider` (`matchminer_ai.trials.vertex_site_search`). |
 | `role_resolver`, `synthesizer`, `class_resolver` | LLM stages | Callables that replace intervention screening, evidence synthesis, or class assignment. |
 | `checkpoint_path` | `<output>_checkpoints` | Checkpoint directory; must not contain or sit inside the output. |
 | `reset_checkpoint` | `False` | Discard a recognized checkpoint directory before starting. |
@@ -260,9 +260,11 @@ prints the request rates it uses and whether an NCBI key is set, never the key.
 | `--subject-concurrency` | 8 | Drugs, then classes, researched at once. |
 | `--web-search-concurrency` | 12 | General-web searches in flight. |
 | `--web-search-backend` | `auto` | ddgs engines to ask, comma-separated. Name the ones that answer from your network: `auto` tries them all, two at a time, so blocked engines slow searches and can lose results. |
-| `--web-search-provider` | `ddgs` | `claude`: Claude's web search tool through the site config's Databricks gateway, billed per search; the web is then searched for drug and class names only. Part of the fingerprint. |
+| `--web-search-provider` | `ddgs` | `claude`: Claude's web search tool through the site config's Databricks gateway, billed per search; `vertex`: Vertex AI Search over curated sites, billed per query. With either, the web is searched for drug and class names only. Part of the fingerprint. |
+| `--vertex-project` | site config `vertex.project` | Google Cloud project of the Vertex AI Search app. |
+| `--vertex-search-engine` | `mmai-drug-sites` | Vertex AI Search app ID (`python -m matchminer_ai.trials.vertex_site_search setup`). |
 | `--web-search-model` | `haiku` | Gateway model for the `claude` provider. |
-| `--web-search-max-searches` | | Cost cap: the `claude` provider's searches stop after this many. |
+| `--web-search-max-searches` | | Cost cap: the `claude` or `vertex` provider's searches stop after this many. |
 | `--exclude-source NAME` | | Leave a research source out (such as `europe_pmc`); repeatable; `web` matches either web provider. Part of the fingerprint. |
 | `--host-requests-per-second HOST=RATE` | | Per-host request rate; repeatable; `0` leaves a host unpaced. |
 | `--ncbi-api-key-file` | | File holding an NCBI API key. |

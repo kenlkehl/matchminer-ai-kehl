@@ -162,15 +162,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--web-search-provider",
-        choices=("ddgs", "claude"),
+        choices=("ddgs", "claude", "vertex"),
         default="ddgs",
         help=(
-            "General-web search: anonymous ddgs (default), or Claude's web search "
+            "General-web search: anonymous ddgs (default); Claude's web search "
             "tool through the site config's Databricks gateway (billed per search "
-            "and per token). With claude the web is searched for drug and class "
-            "names only, not for each disease of the indication axis. The provider "
-            "is part of the checkpoint fingerprint."
+            "and per token); or vertex, Vertex AI Search over a curated list of "
+            "sites (billed per query; set up once with python -m "
+            "matchminer_ai.trials.vertex_site_search setup). With claude or vertex "
+            "the web is searched for drug and class names only, not for each "
+            "disease of the indication axis. The provider is part of the "
+            "checkpoint fingerprint."
         ),
+    )
+    parser.add_argument(
+        "--vertex-project",
+        default="",
+        help="Google Cloud project of the Vertex AI Search app (default: the site config's vertex.project).",
+    )
+    parser.add_argument(
+        "--vertex-search-engine",
+        default="mmai-drug-sites",
+        help="Vertex AI Search app (engine) ID for --web-search-provider vertex.",
     )
     parser.add_argument(
         "--web-search-model",
@@ -182,8 +195,9 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help=(
-            "Cost cap for --web-search-provider claude: searches stop after this "
-            "many and the rest fail. Not part of the checkpoint fingerprint."
+            "Cost cap for --web-search-provider claude or vertex: searches stop "
+            "after this many and the rest fail. Not part of the checkpoint "
+            "fingerprint."
         ),
     )
     parser.add_argument(
@@ -275,7 +289,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     settings = dataclasses.replace(ResearchSettings(), **overrides)
     web_provider = web_search_provider(args)
-    if args.web_search_provider == "claude":
+    if args.web_search_provider in ("claude", "vertex"):
         # One billed search per query: the indication axis would search every
         # disease of a drug's trials (up to 75 queries per drug) for the web alone.
         # Each search returns about ten pages, all of them paid for, so a drug's
@@ -288,8 +302,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_web_results_per_drug=settings.web_results_per_query * len(FACETS) * 3,
         )
         print(
-            f"General-web search: Claude ({args.web_search_model}) through the "
-            "Databricks gateway, drug and class names only"
+            (
+                f"General-web search: Claude ({args.web_search_model}) through the "
+                "Databricks gateway"
+                if args.web_search_provider == "claude"
+                else f"General-web search: Vertex AI Search app {args.vertex_search_engine}"
+            )
+            + ", drug and class names only"
             + (
                 f", at most {args.web_search_max_searches} searches"
                 if args.web_search_max_searches is not None
@@ -344,6 +363,19 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def web_search_provider(args: argparse.Namespace):
     """The general-web provider the arguments choose; Claude's is checked against the gateway first."""
+    if args.web_search_provider == "vertex":
+        from matchminer_ai.site import load_site_config
+        from matchminer_ai.trials.vertex_site_search import VertexSiteSearchProvider, check_site_search
+
+        project = args.vertex_project or str(load_site_config().get("vertex.project") or "")
+        if not project:
+            raise SystemExit("--web-search-provider vertex needs --vertex-project or the site config's vertex.project.")
+        problem = check_site_search(project, engine=args.vertex_search_engine)
+        if problem:
+            raise SystemExit(f"Vertex AI Search is unavailable: {problem}")
+        return VertexSiteSearchProvider(
+            project, engine=args.vertex_search_engine, max_searches=args.web_search_max_searches
+        )
     if args.web_search_provider != "claude":
         return DDGSWebProvider(backend=args.web_search_backend)
     from matchminer_ai.llm.anthropic_messages import check_gateway

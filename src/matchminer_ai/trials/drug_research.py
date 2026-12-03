@@ -1314,6 +1314,10 @@ def build_source_query(
         return build_europe_pmc_term(subject, facet)
     if source.name == "nci":
         return build_nci_query(subject, facet)
+    # A web provider may write its own queries (such as plain words for a site index).
+    provider_query = getattr(getattr(source, "provider", None), "build_query", None)
+    if source.source_type == "general_web" and callable(provider_query):
+        return provider_query(subject, facet, round_index=round_index)
     return build_web_query(subject, facet, round_index=round_index)
 
 

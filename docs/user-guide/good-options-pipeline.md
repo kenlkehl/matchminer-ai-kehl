@@ -99,6 +99,15 @@ The general web comes from one of two providers (`--web-search-provider`):
   of the second pass, and `--web-search-max-searches` caps a build's searches. The gateway's HIPAA configuration
   allows only the basic tool (`web_search_20250305`): its dynamic-filtering version and web fetch are refused.
   The provider is part of the checkpoint fingerprint, so changing it starts a new build.
+- `vertex`: Vertex AI Search over a curated list of public sites (`matchminer_ai.trials.vertex_site_search.
+  DEFAULT_SITES`: regulators and labels, NCI and NLM, drug monographs, oncology societies and journals, oncology
+  news), in a Google Cloud project (`--vertex-project`, default the site config's `vertex.project`). Queries are
+  written in plain words (the drug's name, the disease when there is one, and a few words for the facet), and the
+  result pages are downloaded and read as for the other providers. Pages on other sites are never found. Set the
+  project up once with `python -m matchminer_ai.trials.vertex_site_search setup --project <project>`, which creates
+  the website data store, its sites and the search app (`--vertex-search-engine`, default `mmai-drug-sites`).
+  Website search needs the Enterprise edition (billed per query). As with `claude`, the web is searched for drug and
+  class names only, `--web-search-max-searches` caps a build, and the app is checked before the build starts.
 
 A second pass searches the drug paired with a disease. The diseases come from the `conditionsModule.conditions` of
 the trials the drug appears in (their MeSH condition terms when a trial lists none). Generic conditions such as

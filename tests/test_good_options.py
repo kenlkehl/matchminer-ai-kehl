@@ -4688,3 +4688,32 @@ def test_class_indication_subjects_ask_only_the_indication_sources():
         settings=settings, client=httpx.AsyncClient(), sleep=lambda _s: asyncio.sleep(0)))
     assert ("web:fake", True) not in queried
     assert ("web:fake", False) in queried and ("pubmed", True) in queried
+
+
+def test_vertex_site_search_reads_results_and_writes_plain_queries():
+    from matchminer_ai.trials.vertex_site_search import VertexSiteSearchProvider, WebSearchBudgetExhausted
+
+    sent = []
+    payload = {"results": [
+        {"document": {"derivedStructData": {"link": "https://example.test/a", "title": "A",
+                                             "snippets": [{"snippet": "Durvalumab in BTC"}]}}},
+        {"document": {"derivedStructData": {"link": "https://example.test/a", "title": "A again"}}},
+        {"document": {"derivedStructData": {"title": "no link"}}},
+    ]}
+
+    class Session:
+        def post(self, url, **kwargs):
+            sent.append(kwargs["json"])
+            return SimpleNamespace(status_code=200, json=lambda: payload)
+
+    provider = VertexSiteSearchProvider("project", max_searches=1, session=Session())
+    subject = research_module.subject_for_indication(
+        research_module.DrugIdentity("NCIT:C1", "Durvalumab", aliases=("MEDI4736",)), "Biliary Tract Carcinoma")
+    source = research_module.GeneralWebEvidenceSource(provider)
+    query = research_module.build_source_query(source, subject, "efficacy_by_tumor", round_index=0)
+    assert query == "Durvalumab Biliary Tract Carcinoma clinical trial efficacy"
+    hits = provider.search(query, max_results=5)
+    assert [(h["href"], h["body"]) for h in hits] == [("https://example.test/a", "Durvalumab in BTC")]
+    assert sent[0]["query"] == query and sent[0]["pageSize"] == 5
+    with pytest.raises(WebSearchBudgetExhausted):
+        provider.search("another", max_results=5)
