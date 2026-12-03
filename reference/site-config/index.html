@@ -2418,6 +2418,16 @@ other's folders); shared values sit directly under <code>dashboard</code>.</p>
 <td>Published TrialSpace vectors of those cohorts (<code>apps.dashboard.vectors.write_vectors</code> format: cohort text keys, vectors, encoder identity), taken at startup when the round's encoder made them; cohorts they lack are embedded</td>
 </tr>
 <tr>
+<td><code>synthetic.run_paths</code></td>
+<td>none</td>
+<td>Folders and files of a local <code>synthetic_run</code>'s layout taken from elsewhere: <code>corpus</code>, <code>trialspace</code>, <code>patient_metadata</code>, <code>notes</code>, <code>trials</code>. For example a patient corpus re-made from newer summaries and its TrialSpace round (<code>trialspace</code> holding <code>trialspace_round3/mining/</code>, made by <code>python -m matchminer_ai.apps.dashboard.hub_run embed</code>); see <a href="../../apps/hf-space/#newer-patient-summaries">newer patient summaries</a></td>
+</tr>
+<tr>
+<td><code>synthetic.dataset_paths</code></td>
+<td>the run's own</td>
+<td>A published <code>synthetic_run</code>'s corpus and vectors from other dataset folders: <code>corpus</code> (zstd JSON-lines shards) and <code>vectors</code> (a round's <code>mining/</code> files: <code>manifest.json</code>, <code>patients.npy</code>, <code>cohorts.npy</code>)</td>
+</tr>
+<tr>
 <td><code>synthetic.frame_ancestors</code></td>
 <td>none</td>
 <td>https origins whose pages may show synthetic mode in a frame, e.g. <code>[https://huggingface.co]</code> for a Space page (as <code>--frame-ancestors</code>)</td>

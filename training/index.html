@@ -2272,7 +2272,9 @@ reasoning parser. The NVFP4 build needs native FP4 (Blackwell); on H100s, use th
   OncoReasoning trains on) and each patient's final summary. There is no note tagging or retrieval step.
 - <strong>Prepare training</strong> (<code>synthetic.prepare summaries</code>). Joins the final summaries to patient and cohort IDs, class,
   source trial and split, and keeps each summary's two sections apart: <code>patient_summary</code> is the key section (the
-  cancer history, before <code>Other relevant history:</code>) and <code>patient_boilerplate_text</code> the boilerplate section.</p>
+  cancer history, before <code>Other relevant history:</code>) and <code>patient_boilerplate_text</code> the boilerplate section.
+  <code>--base &lt;earlier output&gt;</code> updates a copy of an earlier output with re-made summaries for some patients (a split
+  summarized again with a newer prompt), in its row order; the earlier file is never written.</p>
 </li>
 </ul>
 <p>CSV inputs share <code>cohort_format.read_clinical_csv</code>, which keeps literal text such as <code>None</code> or <code>NA</code>; only empty cells

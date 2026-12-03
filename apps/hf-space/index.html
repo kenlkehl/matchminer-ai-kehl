@@ -1200,6 +1200,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#newer-patient-summaries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Newer patient summaries
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2214,6 +2225,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#newer-patient-summaries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Newer patient summaries
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2333,6 +2355,8 @@ folder the revision does not have reads as a missing path, so that feature is un
   are the dataset's own when it publishes them (<code>trialspace/trialspace_round3/mining/{patients,cohorts}.npy</code> and the
   mining <code>manifest.json</code>, checked against the corpus rows); otherwise the app embeds the corpus with the preset's
   pinned TrialSpace-1226 (the model that made them). The decision model is the preset's pinned MatchEval-1226.</li>
+<li><code>dashboard.synthetic.dataset_paths</code>: other dataset folders for that corpus and its vectors (<code>corpus</code>, <code>vectors</code>),
+  such as a corpus re-made from newer patient summaries; see <a href="#newer-patient-summaries">Newer patient summaries</a>.</li>
 <li><code>dashboard.synthetic.trial_cohorts</code> and <code>trial_tables</code>: the trials the Space shows, the dataset's
   <code>trials_ctgov_all/</code> (every ClinicalTrials.gov cancer treatment trial in the pool, extracted afresh;
   <code>cohorts.parquet</code> and <code>trials.parquet</code>). Another trial set in the dataset, in the same table form, is a change of
@@ -2521,6 +2545,25 @@ GPU; Super itself needs about 80 GiB on a Blackwell GPU.</p>
 <p>The code, TrialSpace-1226 and the dataset are CC BY-NC-ND 4.0; MatchEval-1226 is under the LFM Open License v1.0;
 Nemotron 3.5 Super and Bolt (with Bolt's draft model) are under OpenMDW-1.1, which permits use and redistribution with
 the license kept. The Space card lists them.</p>
+<h2 id="newer-patient-summaries">Newer patient summaries<a class="headerlink" href="#newer-patient-summaries" title="Permanent link">&para;</a></h2>
+<p>The run's patient summaries are its training data, so newer ones (a newer summary prompt, such as the one with the
+New treatment reasonable section) are published beside them, never over them, and the apps are pointed at them:</p>
+<ol>
+<li>Summarize the patients again (<code>python -m matchminer_ai.training.summaries.summarize</code>) into a new folder, for all
+   patients or a split.</li>
+<li><code>python -m matchminer_ai.training.synthetic.prepare summaries --input &lt;new patient_summaries.parquet&gt; --patients
+   &lt;synthetic_patient_metadata.parquet&gt; --base &lt;the run's patient_summaries_with_spaces.parquet&gt; --output &lt;new
+   file&gt;</code>: the run's table with those patients' summaries replaced, in its row order (Population management's
+   samples are positional, so the default sample and the extraction store built for it keep their patients).</li>
+<li><code>python -m matchminer_ai.training.trialspace.prepare --patients &lt;new file&gt; --cohorts &lt;the run's retrieval cohorts&gt;
+   --output &lt;edition&gt;/trialspace_corpus --merge-source-splits</code>: the patient corpus the Patient-centric and Trials
+   views read (its rows carry <code>new_treatment</code>).</li>
+<li><code>python -m matchminer_ai.apps.dashboard.hub_run embed --corpus &lt;edition&gt;/trialspace_corpus --output
+   &lt;edition&gt;/trialspace/trialspace_round3/mining --device cuda:0</code>: its vectors, made as a published run's are.</li>
+<li>Locally: <code>dashboard.synthetic.run_paths</code> (<code>corpus</code>, <code>trialspace</code>) and <code>population_summaries</code> name the new
+   folders and file. For the Space: upload the corpus as zstd shards and the three vector files to new dataset
+   folders, and set <code>dashboard.synthetic.dataset_paths</code> and <code>population_summaries</code> in <code>space/site.yaml</code>.</li>
+</ol>
 
 
 
