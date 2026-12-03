@@ -679,6 +679,9 @@ class GeneralWebEvidenceSource:
         #: Optional cap on searches in flight across every subject; the anonymous
         #: provider times out rather than refusing when it is pushed too hard.
         self.search_slots: asyncio.Semaphore | None = None
+        #: Hits whose pages could not be downloaded, kept for the retry of the same query: a retry downloads them
+        #: again without searching again (billed providers charge per search).
+        self._hits_for_retry: dict[tuple[str, int], list[Mapping[str, Any]]] = {}
 
     async def fetch(
         self,
@@ -689,18 +692,21 @@ class GeneralWebEvidenceSource:
         client: httpx.AsyncClient,
         settings: ResearchSettings,
     ) -> list[EvidencePassage]:
-        try:
-            async with self.search_slots or contextlib.nullcontext():
-                hits = await asyncio.to_thread(
-                    self.provider.search,
-                    query,
-                    max_results=settings.web_results_per_query,
-                )
-        except Exception as error:  # noqa: BLE001 - normalized retry boundary.
-            raise RetryableResearchError(
-                f"General-web search failed via {self.provider.name}: "
-                f"{type(error).__name__}: {clean_text(error, max_chars=500)}"
-            ) from error
+        retry_key = (query, settings.web_results_per_query)
+        hits = self._hits_for_retry.pop(retry_key, None)
+        if hits is None:
+            try:
+                async with self.search_slots or contextlib.nullcontext():
+                    hits = await asyncio.to_thread(
+                        self.provider.search,
+                        query,
+                        max_results=settings.web_results_per_query,
+                    )
+            except Exception as error:  # noqa: BLE001 - normalized retry boundary.
+                raise RetryableResearchError(
+                    f"General-web search failed via {self.provider.name}: "
+                    f"{type(error).__name__}: {clean_text(error, max_chars=500)}"
+                ) from error
         if not hits:
             return []
         passages: list[EvidencePassage] = []
@@ -739,6 +745,9 @@ class GeneralWebEvidenceSource:
             if len(passages) >= settings.max_web_documents_per_drug:
                 break
         if not passages and fetch_failures:
+            if len(self._hits_for_retry) >= 4096:
+                self._hits_for_retry.pop(next(iter(self._hits_for_retry)))
+            self._hits_for_retry[retry_key] = list(hits)
             raise RetryableResearchError(
                 f"Search returned {len(hits)} hits but no document could be fetched."
             )

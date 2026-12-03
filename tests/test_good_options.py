@@ -4851,3 +4851,28 @@ def test_checkpoint_restart_keeps_earlier_stages_and_records_the_replaced_settin
     assert store.load("ctgov", "NCT1", input_value={"id": 1}) == {"record": 1}
     assert store.load("research", "drug", input_value={"id": 2}) is None
     assert [item["restarted_from"] for item in store.restarts()] == ["research", "intervention_screening"]
+
+
+def test_a_web_retry_after_failed_downloads_does_not_search_again(monkeypatch: pytest.MonkeyPatch):
+    searches = []
+
+    class Provider:
+        name = "billed"
+
+        def search(self, query, *, max_results):
+            searches.append(query)
+            return [{"href": "https://example.test/a", "title": "Agent X", "body": ""}]
+
+    downloads = iter([None, "Agent X targets the thing."])
+
+    async def fetch_text(url, *, client, settings):
+        return next(downloads)
+
+    monkeypatch.setattr(research_module, "_fetch_document_text", fetch_text)
+    source = research_module.GeneralWebEvidenceSource(Provider())
+    drug = research_module.DrugIdentity("NCIT:C1", "Agent X")
+    settings = research_module.ResearchSettings()
+    with pytest.raises(research_module.RetryableResearchError, match="no document could be fetched"):
+        asyncio.run(source.fetch(drug, facet="safety", query="Agent X safety", client=None, settings=settings))
+    passages = asyncio.run(source.fetch(drug, facet="safety", query="Agent X safety", client=None, settings=settings))
+    assert searches == ["Agent X safety"] and len(passages) == 1
