@@ -3235,6 +3235,11 @@ and <code>trial.cohorts.criteria.user.txt</code>, shared with full protocols.</p
 <td><code>bytes</code>: budget prompts by UTF-8 bytes, for hosted models whose tokenizer is unavailable</td>
 </tr>
 <tr>
+<td><code>exact_tokenizer</code></td>
+<td>unset</td>
+<td>With <code>tokenizer_mode: bytes</code>: <code>remote.tokenizer_name</code> is the hosted model's own tokenizer, so summary prompts are budgeted in its tokens (set for OpenRouter models whose preset names their tokenizer)</td>
+</tr>
+<tr>
 <td><code>context_window</code></td>
 <td>unset</td>
 <td>Context for <code>review_patient_workup</code>; unset uses the endpoint's reported length</td>
