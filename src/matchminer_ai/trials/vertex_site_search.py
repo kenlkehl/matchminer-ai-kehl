@@ -240,8 +240,12 @@ class VertexSiteSearchProvider:
         if response.status_code != 200:
             with self._lock:
                 self.usage["failed"] += 1
-            # Google's error bodies can quote the request; keep the status only.
-            raise RuntimeError(f"Vertex AI Search HTTP {response.status_code}")
+            # Google's error messages can quote the request; keep the HTTP status and Google's status code only.
+            try:
+                code = str((response.json().get("error") or {}).get("status") or "")
+            except ValueError:
+                code = ""
+            raise RuntimeError(f"Vertex AI Search HTTP {response.status_code} {code}".strip())
         hits = read_search_results(response.json())
         with self._lock:
             self.usage["results"] += len(hits)
