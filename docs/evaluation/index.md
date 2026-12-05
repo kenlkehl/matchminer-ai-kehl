@@ -185,6 +185,17 @@ needs the extraction stage's per-trial checkpoints, which the n=5000 run did not
   3. `build_items --summaries DIR/soc_validation/summaries` judges those summaries. The events are still drawn from
      the evaluation's own summaries.
 
+**OA trials: protocols and their listings** (2026-12-05): `build_items --run-dir RUN --oa-trials <OA trial folder>
+--extraction-prompts <prompts> --components extraction --extraction-trials 50` judges a seeded, stratified sample
+of OA trials twice, as `<id>-protocol` and `<id>-ctgov` items.
+- **Documents:** each judge sees the document as the extractor read it. For a protocol this is the whole protocol
+  text, with the same rubric worded for a protocol.
+- **Large extractions:** one review covers at most 300 numbered lines. Gemini 4 Neon writes about 180 output tokens
+  a line, and one answer is capped at 65,536 tokens. A larger extraction gets the lines of a seeded subset of whole
+  cohorts judged; its other cohorts are shown with their criteria, so the cohort set and merges are still judged
+  whole. Its line units are weighted by lines / lines shown.
+- **Metrics:** reported separately for the protocol and listing extractions.
+
 Adjudication, browsing runs and rerunning compare and metrics are on the [dashboard](../apps/dashboard.md)'s
 Benchmarking tab, which finds runs under the site config's `dashboard.<mode>.benchmark_roots`. Real mode serves this
 PHI on loopback only, with the access token. Decisions are appended to the run's `adjudications.jsonl` (owner only)

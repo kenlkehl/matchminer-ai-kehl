@@ -282,6 +282,10 @@ def metrics(run_dir):
                      agreement=agreement(mine, decisions, judges))
         if component == 'extraction':
             entry['results'] = extraction_results(mine, ref)
+            documents = {i['item_id']: i.get('document') for i in items}
+            if len(set(documents.values()) - {None}) > 1:  # an OA run: protocol and listing extractions apart
+                entry['by_document'] = {d: extraction_results([u for u in mine if documents[u['item_id']] == d], ref)
+                                        for d in sorted(set(documents.values()) - {None})}
         elif component == 'summary':
             entry['results'] = summary_results(mine, ref, items)
         else:
@@ -360,6 +364,16 @@ def report(result):
                         lines.append(f'| {name} | {family} | {r["n"]} | {r["reference_yes"]} | '
                                      f'{ci(r["teacher_accuracy"])} | {ci(r["model_auroc"], "value")} | '
                                      f'{ci(r["model_brier"], "value")} |')
+        elif entry.get('by_document'):
+            names = list(entry['by_document'])
+            lines += ['| Measure | ' + ' | '.join(f'{d}: units | {d}: rate (95% CI)' for d in names) + ' |',
+                      '|---' * (1 + 2 * len(names)) + '|']
+            for name in entry['by_document'][names[0]]:
+                cells = []
+                for d in names:
+                    r = entry['by_document'][d].get(name)
+                    cells += [str(r['n']) if r else '0', ci(r) if r else '-']
+                lines.append(f'| {name} | ' + ' | '.join(cells) + ' |')
         else:
             lines += ['| Measure | Units | Items | Rate (95% CI) |', '|---|---|---|---|']
             for name, r in results.items():

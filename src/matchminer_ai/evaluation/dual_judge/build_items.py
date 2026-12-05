@@ -13,6 +13,9 @@ Options for a run on newer outputs (user, 2026-12-05):
 - ``--list-summary-events FILE``: write the drawn summary events (``--summary-events``, ``--seed``) and stop, so
   they can be summarized again (``summarize_retro_cohorts --events FILE``); then ``--summaries`` names the folder of
   those summaries, whose text is judged.
+- ``--oa-trials``: the OA trial folder; the extraction component is then a seeded sample of OA trials judged on
+  their protocol extraction and their ClinicalTrials.gov listing extraction (``rubric_extraction.build_oa``; needs
+  ``--extraction-prompts``, and no ``--fidelity-dir`` or ``--denominators``).
 - ``--decision-pairs``: a ``dual_judge.pairs`` stage; the decision component is then every task of its pairs
   (``rubric_decision.build_pairs``) instead of the per-task sample (``--match-pairs``, ``--boilerplate-pairs``,
   ``--criteria-lines``).
@@ -49,7 +52,10 @@ def code_digest(name):
 
 def build_component(name, args):
     module = component_module(name)
-    if name == 'extraction':
+    if name == 'extraction' and args.oa_trials:
+        items, instructions, design = module.build_oa(args.oa_trials, args.extraction_prompts, args.extraction_trials,
+                                                      args.seed)
+    elif name == 'extraction':
         items, instructions, design = module.build(args.fidelity_dir, args.extraction_prompts or frozen_prompts(),
                                                    args.extraction_trials, args.seed)
     elif name == 'summary' and args.synthetic_notes:
@@ -77,7 +83,8 @@ def build_component(name, args):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--run-dir', required=True, type=Path)
-    p.add_argument('--fidelity-dir', required=True, type=Path, help='the retro_fidelity run (E)')
+    p.add_argument('--fidelity-dir', type=Path, help='the retro_fidelity run (E); not for --oa-trials')
+    p.add_argument('--oa-trials', type=Path, help='the OA trial folder: judge its protocol and listing extractions')
     p.add_argument('--denominators', type=Path, help='real_eval_denominators_20261114 (R), for a real run')
     p.add_argument('--synthetic-notes', type=Path, help="a synthetic run: the n=5000 run's all_synthetic_notes.parquet")
     p.add_argument('--synthetic-summaries', type=Path,
@@ -101,6 +108,13 @@ def main(argv=None):
                         'requests that did not change still count (answers are matched by request id)')
     args = p.parse_args(argv)
     synthetic = bool(args.synthetic_notes)
+    if args.oa_trials:
+        if args.components != ['extraction'] or not args.extraction_prompts or args.fidelity_dir:
+            p.error('--oa-trials judges the extraction component only (--components extraction), with '
+                    '--extraction-prompts and no --fidelity-dir')
+        args.denominators = Path('oa')  # no denominators: names the source in the build settings
+    elif not args.fidelity_dir:
+        p.error('--fidelity-dir is required (except with --oa-trials)')
     if synthetic and not (args.synthetic_summaries and args.synthetic_prompts):
         p.error('a synthetic run needs --synthetic-notes, --synthetic-summaries and --synthetic-prompts')
     if not synthetic and not args.denominators:
@@ -123,7 +137,8 @@ def main(argv=None):
         version=VERSION, components={})
     source = (f'synthetic:{args.synthetic_notes.name}+{args.synthetic_summaries.name}' if synthetic
               else args.denominators.name)
-    settings = dict(seed=args.seed, fidelity_dir=args.fidelity_dir.name, denominators=source,
+    settings = dict(seed=args.seed, fidelity_dir=args.fidelity_dir.name if args.fidelity_dir else
+                    f'oa:{args.oa_trials.name}', denominators=source,
                     sizes=dict(extraction=args.extraction_trials, summary=args.summary_events,
                                decision=dict(match=args.match_pairs, boilerplate=args.boilerplate_pairs,
                                              criteria=args.criteria_lines)))

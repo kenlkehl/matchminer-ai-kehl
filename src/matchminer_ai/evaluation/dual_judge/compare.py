@@ -74,7 +74,8 @@ def compare(run_dir, audit_fraction=0.0, seed=42, judges=None):
                     unit_id=f'{component}:{item["item_id"]}:{key}', component=component, item_id=item['item_id'],
                     key=key, kind=kind, values=values, compared=comp, status=status,
                     details={j: per_judge[j][key][2] if key in per_judge[j] else None for j in JUDGES},
-                    stratum=item.get('stratum'), weight=item.get('weight', 1.0)))
+                    stratum=item.get('stratum'), weight=module.unit_weight(item, key) if hasattr(module, 'unit_weight')
+                    else item.get('weight', 1.0)))
         summary['components'][component] = dict(items=len(items), judge_status=statuses)
     rng = random.Random(f'{seed}:audit')
     for unit in units:

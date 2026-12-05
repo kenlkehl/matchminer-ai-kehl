@@ -228,3 +228,17 @@ def test_pair_sample_takes_each_stratum_s_share_once_with_union_weights():
     items = [dict(number=n, criterion_type='inclusion', text=f'line {n}') for n in range(1, 8)]
     lines = sample_lines(chosen[:1], {'c1': dict(trial_id='t1', items=items)}, 5, seed=42)
     assert len(lines) == 5 and lines[0]['weight'] == pytest.approx(chosen[0]['weight'] * 7 / 5)
+
+
+def test_protocol_rubric_wording_and_whole_cohort_line_subsets():
+    listing = rubric_extraction.rubric_text('ctgov')
+    protocol = rubric_extraction.rubric_text('protocol')
+    assert listing == judging.prompt_text(rubric_extraction.PROMPT).rstrip('\n')
+    assert not __import__('re').search(r'\blisting\b', protocol) and 'listing_text' in protocol
+    assert 'full protocol document' in protocol
+    cohorts = [dict(number=i, items=[{}] * size) for i, size in enumerate([120, 150, 90, 40])]
+    shown, others = rubric_extraction.line_subset(cohorts, 'NCT1', 'protocol', seed=42, cap=300)
+    assert 0 < sum(len(c['items']) for c in shown) <= 300 and len(shown) + len(others) == 4
+    assert rubric_extraction.line_subset(cohorts[:2], 'NCT1', 'protocol', seed=42, cap=300) == (cohorts[:2], [])
+    item = dict(weight=2.0, line_weight_factor=1.5)
+    assert rubric_extraction.unit_weight(item, 'c1/l3/fidelity') == 3.0 and rubric_extraction.unit_weight(item, 'screen') == 2.0
