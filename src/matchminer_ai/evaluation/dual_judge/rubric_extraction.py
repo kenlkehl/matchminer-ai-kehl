@@ -451,10 +451,13 @@ def build_oa(trial_data, prompts_dir, n, seed):
         return text
 
     def check_trial_files(document, trial):
+        """The trial's own records: its extraction and line tags, and its merge when this run sent one (a trial
+        with one assembled cohort sends none, and a merge.json left from an earlier run is not this run's)."""
         folder = root / document / 'trials' / trial
+        merged_here = trial in (runs[document]['merge'].get('trial_attempts') or {})
         for name in ('extraction.json', 'deboilerplate.json', 'merge.json'):
             path = folder / name
-            if not path.exists():
+            if not path.exists() or (name == 'merge.json' and not merged_here):
                 continue
             data = json.loads(path.read_text())
             if name == 'extraction.json':
