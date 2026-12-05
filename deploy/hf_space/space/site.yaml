@@ -40,8 +40,9 @@ dashboard:
     # The structured extraction store (Nemotron 3.5 Super, the 1,000-patient test sample). A new store: change
     # this line's folder.
     extraction_records: hf://datasets/ksg-dfci/mmai-synthetic-1226@${MMAI_DATASET_REVISION:-main}/extraction_records/n5000_test1000_nemotron
-    # The trials' drugs and drug classes.
-    good_options_catalog: hf://datasets/ksg-dfci/mmai-synthetic-1226@${MMAI_DATASET_REVISION:-main}/good_options_catalog/n5000
+    # The trials' drugs and drug classes: the catalog of every trial in trials_ctgov_all (the earlier catalog of the
+    # 5,000 sampled trials is good_options_catalog/n5000).
+    good_options_catalog: hf://datasets/ksg-dfci/mmai-synthetic-1226@${MMAI_DATASET_REVISION:-main}/good_options_catalog/ctgov_all
     # No benchmark_roots: the Benchmarking tab stays hidden.
     # The Space page shows the app in a frame.
     frame_ancestors: [https://huggingface.co]
