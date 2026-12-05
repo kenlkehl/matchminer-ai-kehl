@@ -2346,6 +2346,34 @@ unit.</p>
 &lt;all_synthetic_notes.parquet&gt; --synthetic-summaries &lt;patient_summaries_with_spaces.parquet&gt; --synthetic-prompts
 &lt;the prompts of the code snapshot that wrote the summaries&gt; --components summary decision</code>. The extraction component
 needs the extraction stage's per-trial checkpoints, which the n=5000 run did not keep.</p>
+<p><strong>A run on a fidelity run's ranker lists and newer outputs</strong> (2026-12-05):
+- <strong>Decision pairs:</strong> <code>python -m matchminer_ai.evaluation.dual_judge.pairs --fidelity-dir E --lists E/lists_d
+  --output RUN/pairs --pairs 100 --lines-per-pair 5</code> samples candidate pairs.
+  - The strata are workflow x ranker over the four rankers' top-20 lists, with an equal share each.
+  - Each pair is judged on its match request, its boilerplate request and 5 seeded criteria lines.
+  - Weights estimate over the union of the lists. The metrics resample pairs and add a table per ranker (the pairs
+    on its lists).
+  - What the fidelity run lacks is labeled and scored into <code>RUN/teacher/&lt;task&gt;</code> and <code>RUN/decide/&lt;task&gt;</code>. The commands
+    are in the module's docstring: <code>label.py</code> with <code>--skip-labeled</code> and <code>decide.py</code> with <code>--reuse</code>.
+  - <code>build_items --decision-pairs RUN/pairs</code> then builds the decision component from them.
+- <strong>Cohorts from a code snapshot:</strong> <code>--extraction-prompts</code> names the snapshot's prompt folder (a fidelity run made
+  with <code>--extraction-source</code>). Its hashes are checked against the extraction's manifest and checkpoints.
+- <strong>Newer summaries:</strong>
+  1. <code>build_items --list-summary-events FILE</code> writes the drawn events.
+  2. <code>summarize_retro_cohorts --cohorts soc_validation --events FILE --out DIR</code> summarizes them with the current
+     summarizer (with its New treatment reasonable section).
+  3. <code>build_items --summaries DIR/soc_validation/summaries</code> judges those summaries. The events are still drawn from
+     the evaluation's own summaries.</p>
+<p><strong>OA trials: protocols and their listings</strong> (2026-12-05): <code>build_items --run-dir RUN --oa-trials &lt;OA trial folder&gt;
+--extraction-prompts &lt;prompts&gt; --components extraction --extraction-trials 50</code> judges a seeded, stratified sample
+of OA trials twice, as <code>&lt;id&gt;-protocol</code> and <code>&lt;id&gt;-ctgov</code> items.
+- <strong>Documents:</strong> each judge sees the document as the extractor read it. For a protocol this is the whole protocol
+  text, with the same rubric worded for a protocol.
+- <strong>Large extractions:</strong> one review covers at most 300 numbered lines. Gemini 4 Neon writes about 180 output tokens
+  a line, and one answer is capped at 65,536 tokens. A larger extraction gets the lines of a seeded subset of whole
+  cohorts judged; its other cohorts are shown with their criteria, so the cohort set and merges are still judged
+  whole. Its line units are weighted by lines / lines shown.
+- <strong>Metrics:</strong> reported separately for the protocol and listing extractions.</p>
 <p>Adjudication, browsing runs and rerunning compare and metrics are on the <a href="../apps/dashboard/">dashboard</a>'s
 Benchmarking tab, which finds runs under the site config's <code>dashboard.&lt;mode&gt;.benchmark_roots</code>. Real mode serves this
 PHI on loopback only, with the access token. Decisions are appended to the run's <code>adjudications.jsonl</code> (owner only)
