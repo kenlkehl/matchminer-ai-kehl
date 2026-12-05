@@ -210,3 +210,21 @@ def test_answers_to_superseded_requests_are_not_used(tmp_path):
 def test_usage_cost_bills_anthropic_cache_tokens():
     usage = dict(input_tokens=1_000_000, cache_write_tokens=1_000_000, cache_read_tokens=1_000_000, output_tokens=0)
     assert judging.usage_cost(usage, dict(usd_in=4.0, usd_out=20.0)) == pytest.approx(4.0 * (1 + 1.25 + 0.1))
+
+
+def test_pair_sample_takes_each_stratum_s_share_once_with_union_weights():
+    import pandas as pd
+    from matchminer_ai.evaluation.dual_judge.pairs import STRATA, sample_lines, sample_pairs
+    rows = []
+    for workflow, ranker in STRATA:  # five pairs of each stratum's own, and pair "shared" on every list
+        for patient in [f'{workflow}/{ranker}/{i}' for i in range(5)] + ['shared']:
+            rows.append(dict(workflow=workflow, ranker=ranker, patient_id=patient, cohort_id='c1'))
+    chosen, pools = sample_pairs(pd.DataFrame(rows), 16, seed=42)
+    keys = [(r['patient_id'], r['cohort_id']) for r in chosen]
+    assert len(keys) == len(set(keys)) == 16 and all(v['sampled'] == 2 for v in pools.values())
+    for row in chosen:  # one stratum: 1 / (2 of 6); every stratum: 1 / (1 - (4/6) ** 8)
+        expected = 3.0 if row['patient_id'] != 'shared' else 1 / (1 - (4 / 6) ** 8)
+        assert row['weight'] == pytest.approx(expected) and row['pair_id'].startswith('P')
+    items = [dict(number=n, criterion_type='inclusion', text=f'line {n}') for n in range(1, 8)]
+    lines = sample_lines(chosen[:1], {'c1': dict(trial_id='t1', items=items)}, 5, seed=42)
+    assert len(lines) == 5 and lines[0]['weight'] == pytest.approx(chosen[0]['weight'] * 7 / 5)

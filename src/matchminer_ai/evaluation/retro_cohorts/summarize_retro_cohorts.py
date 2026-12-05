@@ -38,6 +38,10 @@ then start --shards processes of this script (recorded in <out>/<--launch-record
 run.<cohorts>.shard<i>.log otherwise. While any shard runs, the OA resume waiter (data/phi/real_time/
 resume_oa_after_retro.py) keeps OA from starting, since it waits for every summarize_retro_cohorts.py process.
 
+``--events FILE`` (user, 2026-12-05): summarize only these index events of one cohort (a JSON list of pseudo_mrns, or
+a dual-judge ``--list-summary-events`` file), for example to summarize a judged sample again with the current
+summarizer; give an --out of its own, since batches are named by position.
+
 Prints counts and batch names only, never clinical text or identifiers. Research summaries for evaluation, not
 clinical documentation.
 """
@@ -101,7 +105,10 @@ def parse_args(argv=None):
     p.add_argument("--notes-wait-hours", type=float, default=6,
                    help="launch: wait this long for each cohort's note dataset (its .summary.json, written last)")
     p.add_argument("--poll-seconds", type=int, default=300)
+    p.add_argument("--events", type=Path, help="summarize only these index events of one cohort (JSON; see above)")
     args = p.parse_args(argv)
+    if args.events and (len([c for c in args.cohorts.split(",") if c.strip()]) != 1 or not args.out):
+        p.error("--events needs one --cohorts and its own --out")
     args.run = args.run or phi("real_eval_denominators_20261114")
     args.out = args.out or args.run / "summaries"
     args.server_url = args.server_url or load_site_config().require("endpoints.teacher.url")
@@ -264,6 +271,13 @@ def main(argv=None) -> int:
     for path in (args.out, args.work.parent, args.work):
         os.chmod(path, 0o700)
     notes = {c: load_notes(c) for c in cohorts}
+    if args.events:
+        listed = json.loads(args.events.read_text())
+        events = {int(e['event'] if isinstance(e, dict) else e) for e in (listed['events'] if isinstance(listed, dict)
+                                                                        else listed)}
+        notes = {c: frame[frame.pseudo_mrn.isin(events)].reset_index(drop=True) for c, frame in notes.items()}
+        found = {int(e) for frame in notes.values() for e in frame.pseudo_mrn.unique()}
+        logger.info("--events: %d listed, %d with notes.", len(events), len(found))
     everything = plan(cohorts, notes, args.batch_size)
     mine = everything[args.shard::args.shards] + [b for i, b in enumerate(everything) if i % args.shards != args.shard]
     done = {p.stem for c in cohorts for p in (args.out / c / "summaries").glob("*.parquet")}

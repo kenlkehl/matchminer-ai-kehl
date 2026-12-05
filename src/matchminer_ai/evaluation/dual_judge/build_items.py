@@ -2,10 +2,20 @@
 """Sample and freeze the items of a dual-judge run and render one request per item (where the data lives, with the package installed).
 
 Reads the fidelity evaluation's outputs (``--fidelity-dir``: extraction, corpus sample, teacher labels, decision
-scores), the validation SOC notes and summaries (``--denominators``) and training's frozen extraction prompts, and
-writes ``items/<component>.jsonl``, ``requests/<component>.jsonl`` and ``build.json`` into ``--run-dir``. A component
+scores), the validation SOC notes and summaries (``--denominators``) and the extraction's prompts, and writes
+``items/<component>.jsonl``, ``requests/<component>.jsonl`` and ``build.json`` into ``--run-dir``. A component
 already built with the same settings is skipped; one built under other settings is refused (use a new run
 directory). Counts only in the log.
+
+Options for a run on newer outputs (user, 2026-12-05):
+- ``--extraction-prompts``: the prompt folder of the code snapshot that extracted the cohorts (a fidelity run made
+  with ``--extraction-source``); default training's frozen prompts.
+- ``--list-summary-events FILE``: write the drawn summary events (``--summary-events``, ``--seed``) and stop, so
+  they can be summarized again (``summarize_retro_cohorts --events FILE``); then ``--summaries`` names the folder of
+  those summaries, whose text is judged.
+- ``--decision-pairs``: a ``dual_judge.pairs`` stage; the decision component is then every task of its pairs
+  (``rubric_decision.build_pairs``) instead of the per-task sample (``--match-pairs``, ``--boilerplate-pairs``,
+  ``--criteria-lines``).
 """
 import argparse
 from pathlib import Path
@@ -40,13 +50,17 @@ def code_digest(name):
 def build_component(name, args):
     module = component_module(name)
     if name == 'extraction':
-        items, instructions, design = module.build(args.fidelity_dir, frozen_prompts(), args.extraction_trials, args.seed)
+        items, instructions, design = module.build(args.fidelity_dir, args.extraction_prompts or frozen_prompts(),
+                                                   args.extraction_trials, args.seed)
     elif name == 'summary' and args.synthetic_notes:
         items, instructions, design = module.build_synthetic(
             args.fidelity_dir, dict(notes=args.synthetic_notes, summaries=args.synthetic_summaries,
                                     prompts=args.synthetic_prompts), args.summary_events, args.seed)
     elif name == 'summary':
-        items, instructions, design = module.build(args.fidelity_dir, args.denominators, args.summary_events, args.seed)
+        items, instructions, design = module.build(args.fidelity_dir, args.denominators, args.summary_events, args.seed,
+                                                   summaries_folder=args.summaries)
+    elif args.decision_pairs:
+        items, instructions, design = module.build_pairs(args.fidelity_dir, args.decision_pairs)
     else:
         items, instructions, design = module.build(
             args.fidelity_dir, dict(match=args.match_pairs, boilerplate=args.boilerplate_pairs,
@@ -77,6 +91,11 @@ def main(argv=None):
     p.add_argument('--match-pairs', type=int, default=16)
     p.add_argument('--boilerplate-pairs', type=int, default=12)
     p.add_argument('--criteria-lines', type=int, default=24)
+    p.add_argument('--extraction-prompts', type=Path,
+                   help="the prompt folder of the code snapshot that extracted the fidelity run's cohorts")
+    p.add_argument('--summaries', type=Path, help='a folder of newer summaries of the drawn events, judged instead')
+    p.add_argument('--list-summary-events', type=Path, help='write the drawn summary events to this file and stop')
+    p.add_argument('--decision-pairs', type=Path, help='a dual_judge.pairs stage: judge every task of its pairs')
     p.add_argument('--rebuild', nargs='+', default=[], choices=COMPONENTS,
                    help='rebuild these components: their items and requests move to superseded/<time>/, and answers to '
                         'requests that did not change still count (answers are matched by request id)')
@@ -91,6 +110,14 @@ def main(argv=None):
         p.error('a synthetic run judges the summary and decision components only (--components summary decision)')
     private()
     private_dir(args.run_dir)
+    if args.list_summary_events:
+        if synthetic:
+            p.error('--list-summary-events is for a real run')
+        events = component_module('summary').build(args.fidelity_dir, args.denominators, args.summary_events, args.seed,
+                                                   events_only=True)
+        write_json(args.list_summary_events, dict(seed=args.seed, summary_events=args.summary_events, events=events))
+        log(f'{len(events)} summary events written')
+        return 0
     manifest_path = args.run_dir / 'build.json'
     manifest = __import__('json').loads(manifest_path.read_text()) if manifest_path.exists() else dict(
         version=VERSION, components={})
@@ -100,6 +127,14 @@ def main(argv=None):
                     sizes=dict(extraction=args.extraction_trials, summary=args.summary_events,
                                decision=dict(match=args.match_pairs, boilerplate=args.boilerplate_pairs,
                                              criteria=args.criteria_lines)))
+    if args.extraction_prompts:
+        settings['sizes']['extraction'] = dict(trials=args.extraction_trials, prompts=sha256(
+            {f.name: f.read_text() for f in sorted(args.extraction_prompts.glob('trial.cohorts.*.user.txt'))}))
+    if args.summaries:
+        settings['sizes']['summary'] = dict(events=args.summary_events, summaries=args.summaries.name)
+    if args.decision_pairs:
+        from matchminer_ai.training.trialspace import stage
+        settings['sizes']['decision'] = dict(pairs=stage.receipt_id(args.decision_pairs))
     for name in args.components:
         identity = dict(version=VERSION, seed=args.seed, fidelity_dir=settings['fidelity_dir'],
                         denominators=settings['denominators'], size=settings['sizes'][name], code=code_digest(name))

@@ -1,9 +1,9 @@
 """Component A: the ctgov cohort extraction of one trial (screen, cohort names, criteria, merge, line tags).
 
-Non-PHI: a ClinicalTrials.gov listing and what training's frozen programs extracted from it
-(``retro_fidelity/cohorts.py``, ``<E>/extraction``). The judges see the listing exactly as the extractor saw it
-(title, brief summary and eligibility criteria as one document), the extractor's five frozen prompts (checked
-against the hashes the extraction recorded), and the final cohorts with their numbered, tagged lines.
+Non-PHI: a ClinicalTrials.gov listing and what the evaluation's extraction made of it (``retro_fidelity/cohorts.py``,
+``<E>/extraction``: training's frozen programs, or a code snapshot). The judges see the listing exactly as the
+extractor saw it (title, brief summary and eligibility criteria as one document), the extractor's five prompts
+(checked against the hashes the extraction recorded), and the final cohorts with their numbered, tagged lines.
 """
 from matchminer_ai.evaluation.dual_judge.judging import prompt_text, quote_found
 
@@ -188,7 +188,15 @@ def unit_target(item, key):
 
 def build(fidelity_dir, frozen, n, seed):
     """Seeded, stratified trials of the extraction stage: the rejected trial(s), multi-cohort trials with a merge,
-    multi-cohort trials without one, and single-cohort trials. Returns (items, instructions, design)."""
+    multi-cohort trials without one, and single-cohort trials. Returns (items, instructions, design).
+
+    Two extraction layouts:
+    - training's frozen programs (``cohorts.py``'s default; ``deboilerplate_v4.json`` beside the outputs):
+      ``frozen`` is dict(step1=, step2=), the prompt folders of the two code snapshots;
+    - a code snapshot (``--extraction-source``; one ``0d_extract_ctgov_cohorts.py`` pass): ``frozen`` is the
+      snapshot's prompt folder. Its prompts are checked against the hashes in the extraction's ``manifest.json`` and
+      each checkpoint; the merged cohorts' ``merged_from`` indexes the unmerged rows
+      (``trial_cohort_lineitems_unmerged.csv``)."""
     import csv
     import gzip
     import json
@@ -200,13 +208,26 @@ def build(fidelity_dir, frozen, n, seed):
     csv.field_size_limit(sys.maxsize)
     root = Path(fidelity_dir) / 'extraction'
     instructions, hashes = {}, {}
+    snapshot = not isinstance(frozen, dict)
     for step in STEPS:
-        source = frozen['step2' if step == 'deboilerplate' else 'step1'] / f'trial.cohorts.{step}.user.txt'
+        folder = Path(frozen) if snapshot else frozen['step2' if step == 'deboilerplate' else 'step1']
+        source = folder / f'trial.cohorts.{step}.user.txt'
         instructions[step] = source.read_text().removesuffix('\n')  # load_prompt_text: only the final newline
         hashes[step] = __import__('hashlib').sha256(instructions[step].encode()).hexdigest()
-    recorded = json.loads((root / 'deboilerplate_v4.json').read_text())['prompt_sha256']
-    if recorded != hashes['deboilerplate']:
-        raise ValueError('The frozen deboilerplate prompt is not the one the extraction used')
+    if snapshot:
+        manifest = json.loads((root / 'extraction' / 'manifest.json').read_text())['identity']
+        recorded = dict(manifest['prompt_sha256'], merge=manifest['merge']['prompt_sha256'],
+                        deboilerplate=manifest['deboilerplate']['prompt_sha256'])
+        for step in STEPS:
+            if recorded[step] != hashes[step]:
+                raise ValueError(f'The snapshot {step} prompt is not the one the extraction used')
+        unmerged_rows = {}
+        for row in csv.DictReader((root / 'trial_cohort_lineitems_unmerged.csv').open()):
+            unmerged_rows.setdefault(row['trial_id'], []).append(row)
+    else:
+        recorded = json.loads((root / 'deboilerplate_v4.json').read_text())['prompt_sha256']
+        if recorded != hashes['deboilerplate']:
+            raise ValueError('The frozen deboilerplate prompt is not the one the extraction used')
 
     listings = {row['nct_id']: row for row in map(json.loads, (root / 'trials.jsonl').open())}
     screened = {row['nct_id']: row['cancer_treatment_trial'] for row in csv.DictReader((root / 'trials_with_cohorts.csv').open())}
@@ -223,7 +244,16 @@ def build(fidelity_dir, frozen, n, seed):
         merge_sha = (data.get('merge') or {}).get('prompt_sha256')
         if merge_sha and merge_sha != hashes['merge']:
             raise ValueError(f'{trial}: the frozen merge prompt is not the one the extraction used')
+        deboilerplate_sha = (data.get('deboilerplate') or {}).get('prompt_sha256')
+        if deboilerplate_sha and deboilerplate_sha != hashes['deboilerplate']:
+            raise ValueError(f'{trial}: the deboilerplate prompt is not the one the extraction used')
         return data
+
+    def unmerged_names(trial, data):
+        if snapshot:
+            rows = sorted(unmerged_rows.get(trial, []), key=lambda r: int(r['cohort_number']))
+            return [r['cohort_name'] for r in rows]
+        return [r['cohort_name'] for r in data.get('unmerged_cohort_rows') or data.get('cohort_rows') or []]
 
     strata = {'rejected': [], 'merged': [], 'multi': [], 'single': []}
     for trial in sorted(listings):
@@ -245,7 +275,7 @@ def build(fidelity_dir, frozen, n, seed):
     for name, size in take.items():
         for trial in sorted(rng.sample(strata[name], size)):
             data, listing = checkpoint(trial), listings[trial]
-            unmerged = [r['cohort_name'] for r in data.get('unmerged_cohort_rows') or data.get('cohort_rows') or []]
+            unmerged = unmerged_names(trial, data)
             names = json.loads(data['metadata']['trial_responses'][trial]['list']['answer'])['cohorts'] \
                 if screened[trial] == 'yes' else []
             final = []
@@ -258,5 +288,6 @@ def build(fidelity_dir, frozen, n, seed):
                               listing=ctgov_trial_text(listing['title'], listing['brief_summary'],
                                                        listing['eligibility_criteria']),
                               screen=screened[trial], cohort_names=names, cohorts=final))
-    design = dict(strata={name: len(ids) for name, ids in strata.items()}, sampled=take, prompt_sha256=hashes)
+    design = dict(strata={name: len(ids) for name, ids in strata.items()}, sampled=take, prompt_sha256=hashes,
+                  layout='snapshot' if snapshot else 'frozen programs')
     return items, instructions, design

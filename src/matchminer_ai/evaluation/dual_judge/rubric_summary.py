@@ -281,9 +281,15 @@ def build_synthetic(fidelity_dir, sources, n, seed):
     return items, instructions, design
 
 
-def build(fidelity_dir, denominators, n, seed):
+def build(fidelity_dir, denominators, n, seed, summaries_folder=None, events_only=False):
     """Seeded events of the evaluation's 500 query events, stratified by note volume. Returns (items, instructions,
-    design); items carry the notes and the summary (PHI) and an opaque item id, never the MRN."""
+    design); items carry the notes and the summary (PHI) and an opaque item id, never the MRN.
+
+    The events are drawn from those with one of the evaluation's own summaries (``<denominators>/summaries``).
+    ``summaries_folder``: a folder of newer summaries of the same events (``summarize_retro_cohorts --events``; user,
+    2026-12-05, for the New treatment reasonable section), whose text is judged instead; every drawn event must have
+    one, made by this package's summarizer prompts (the instructions the judges see). ``events_only``: return the
+    drawn events (dicts of event and stratum) only, to summarize them before building."""
     import json
     import random
     from pathlib import Path
@@ -302,28 +308,43 @@ def build(fidelity_dir, denominators, n, seed):
                              filter=pc.field('pseudo_mrn').isin(queries))
     notes = table.to_pandas().sort_values(['pseudo_mrn', 'date', 'RPT_ID'], kind='stable')
     chars = notes.text.str.len().groupby(notes.pseudo_mrn).sum()
-    summaries = pd.concat([pd.read_parquet(p, columns=['patient_id', 'patient_summary'])
-                           for p in sorted((Path(denominators) / 'summaries' / 'soc_validation' / 'summaries').glob('*.parquet'))])
-    summaries = summaries.set_index(summaries.patient_id.astype(str)).patient_summary
+
+    def read_summaries(folder):
+        frame = pd.concat([pd.read_parquet(p, columns=['patient_id', 'patient_summary'])
+                           for p in sorted(Path(folder).glob('*.parquet'))])
+        return frame.set_index(frame.patient_id.astype(str)).patient_summary
+
+    summaries = read_summaries(Path(denominators) / 'summaries' / 'soc_validation' / 'summaries')
+    texts = summaries if summaries_folder is None else None
     rng = random.Random(f'{seed}:summary')
     counts = [int(share * n) for _, share, _, _ in STRATA]
     for i in range(n - sum(counts)):
         counts[i % len(counts)] += 1
     items, design = [], dict(strata={}, sampled={}, query_events=len(queries),
                              with_summary=sum(str(e) in summaries.index for e in chars.index))
+    drawn = []
     for (name, _, low, high), count in zip(STRATA, counts):
         tokens = chars / 4
         pool = sorted(int(e) for e in tokens[(tokens >= low) & ((tokens < high) if high else True)].index
                       if str(e) in summaries.index)
         design['strata'][name], design['sampled'][name] = len(pool), min(count, len(pool))
-        for event in sorted(rng.sample(pool, min(count, len(pool)))):
-            rows = notes[notes.pseudo_mrn == event]
-            frame = pd.DataFrame(dict(patient_id=rows.pseudo_mrn.astype(str), note_text=rows.text, note_date=rows.date))
-            text = notes_text(frame)
-            summary = summaries[str(event)]
-            items.append(dict(item_id=f'S{len(items) + 1:02d}', event=str(event), stratum=name,
-                              weight=len(pool) / max(1, min(count, len(pool))), notes=text, note_rows=len(rows),
-                              summary=summary, statements=statements(summary),
-                              new_treatment=summary_new_treatment(summary)))
+        drawn += [(name, event, len(pool) / max(1, min(count, len(pool))))
+                  for event in sorted(rng.sample(pool, min(count, len(pool))))]
+    if events_only:
+        return [dict(event=str(event), stratum=name) for name, event, _ in drawn]
+    if texts is None:
+        texts = read_summaries(summaries_folder)
+        absent = sum(str(event) not in texts.index for _, event, _ in drawn)
+        if absent:
+            raise ValueError(f'{absent} drawn events have no summary in {summaries_folder}')
+        design['summaries'] = f'newer summaries ({Path(summaries_folder).name})'
+    for name, event, weight in drawn:
+        rows = notes[notes.pseudo_mrn == event]
+        frame = pd.DataFrame(dict(patient_id=rows.pseudo_mrn.astype(str), note_text=rows.text, note_date=rows.date))
+        text = notes_text(frame)
+        summary = texts[str(event)]
+        items.append(dict(item_id=f'S{len(items) + 1:02d}', event=str(event), stratum=name, weight=weight, notes=text,
+                          note_rows=len(rows), summary=summary, statements=statements(summary),
+                          new_treatment=summary_new_treatment(summary)))
     design['prompt_sha256'] = {k: __import__('hashlib').sha256(v.encode()).hexdigest() for k, v in instructions.items()}
     return items, instructions, design

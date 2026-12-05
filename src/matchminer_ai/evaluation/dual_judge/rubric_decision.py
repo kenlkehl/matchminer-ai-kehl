@@ -9,6 +9,13 @@ answer. The agreed or adjudicated answer is the reference for scoring the teache
 Polarity is the decision model's: yes = potentially eligible (reasonableness, boilerplate), yes = the cohort
 specifically requires the dimension and the patient documentedly satisfies it (the four other match questions),
 yes = the patient does not clearly fail the line (per-criterion).
+
+Two samples (``build_items``):
+- ``build``: requests sampled per task, stratified by teacher answer x decision model answer;
+- ``build_pairs`` (``--decision-pairs``, user 2026-12-05): candidate pairs sampled by workflow x ranker
+  (``dual_judge.pairs``), each judged on every task: its match request, its boilerplate request and its sampled
+  criteria lines. Items carry the pair (``pair_id``, ``cluster``) and the rankers whose lists hold it (``rankers``),
+  so metrics resample pairs and report each ranker's pairs.
 """
 from matchminer_ai.evaluation.dual_judge.judging import prompt_text
 
@@ -82,7 +89,8 @@ def units(item, answer):
 
 def view(item):
     _, user = render(item)
-    return dict(kind='decision', title=f'{item["task"]}: {item["cohort_id"]}', task=item['task'],
+    pair = f'{item["pair_id"]} ' if item.get('pair_id') else ''
+    return dict(kind='decision', title=f'{pair}{item["task"]}: {item["cohort_id"]}', task=item['task'],
                 source=dict(kind='task', text=user), criterion_number=item.get('number'),
                 criterion_type=item.get('criterion_type'))
 
@@ -186,7 +194,8 @@ def _scan(path, wanted=None):
         for line in handle:
             row = json.loads(line)
             out.append(dict({k: row.get(k) for k in ('patient_id', 'cohort_id', 'trial_id', 'number', 'criterion_type',
-                                                       'labels', 'excluded', 'criterion', 'contract', 'prompt_sha256')},
+                                                       'labels', 'excluded', 'criterion', 'contract', 'prompt_sha256',
+                                                       'boilerplate_combination', 'line_key')},
                             first_stratum=row.get('stratum'), offset=offset))
             offset += len(line)
     return out
@@ -284,4 +293,120 @@ def build(fidelity_dir, counts, seed):
                 teacher=row['teacher'],
                 teacher_detail=stored.get('labels') or stored.get('criterion') or dict(excluded=stored.get('excluded')),
                 decision_p_yes=row['decision_p_yes'], contract=row['contract'], source=f'labels/{task}_{row["part"]}'))
+    return items, None, design
+
+
+def build_pairs(fidelity_dir, pairs_dir):
+    """Items of a pair sample (``dual_judge.pairs``): per pair, in pair order, its match item, its boilerplate item
+    (when its cohort has boilerplate criteria; pairs sharing one combination of the two texts share one item, whose
+    weight is their sum) and an item per sampled criteria line. Returns (items, None, design).
+
+    Teacher labels come from the fidelity run (``<E>/labels/<task>_*``) and the judge run's own labels of what it
+    lacked (``<run>/teacher/<task>``, ``<run>`` = the pairs stage's parent); decision-model scores from
+    ``<run>/decide/<task>``. A pair, combination or line without either is an error naming the missing stage."""
+    from pathlib import Path
+    import pandas as pd
+    from matchminer_ai.evaluation.dual_judge.judging import read_jsonl
+    from matchminer_ai.matching.decision_model import CRITERION_LABEL_JSON_SCHEMA
+    from matchminer_ai.matching.match_labels import MATCH_LABELS_JSON_SCHEMA
+    from matchminer_ai.labeling.tasks import contract_hash
+    from matchminer_ai.training.trialspace import stage
+
+    root, pairs_dir = Path(fidelity_dir), Path(pairs_dir)
+    run = pairs_dir.parent
+    if stage.read_receipt(pairs_dir) is None:
+        raise ValueError(f'{pairs_dir} has no stage receipt; run dual_judge.pairs first')
+    contracts = {task: contract_hash(task) for task in TASKS}
+    pairs = read_jsonl(pairs_dir / 'pairs.jsonl')
+    lines = read_jsonl(pairs_dir / 'criteria_lines.jsonl')
+
+    def scores(task):
+        directory = run / 'decide' / task
+        if stage.read_receipt(directory) is None:
+            raise ValueError(f'{directory} is not complete; run decide.py {task} for the pairs first')
+        return pd.read_parquet(directory / 'scores.parquet')
+
+    frame = scores('match')
+    p_match = {(str(r.patient_id), r.cohort_id): {label: float(getattr(r, f'p_{label}')) for label in MATCH_LABELS}
+               for r in frame.itertuples()}
+    frame = scores('boilerplate')
+    p_boilerplate = {(str(r.patient_id), r.cohort_id): (r.combination, float(r.p_boilerplate))
+                     for r in frame.itertuples()}
+    p_criterion = {r.line_key: float(r.p_yes) for r in scores('criteria').itertuples()}
+
+    def label_rows(task, key):
+        """key(row) -> (path, small row) over every complete label directory of the task."""
+        found = {}
+        directories = sorted((root / 'labels').glob(f'{task}_*')) + [run / 'teacher' / task]
+        for directory in directories:
+            path = directory / 'labels.jsonl'
+            if not path.exists() or stage.read_receipt(directory) is None:
+                continue
+            for row in _scan(path):
+                if row['contract'] != contracts[task]:
+                    raise ValueError(f'{path}: a row was labeled under another contract')
+                found.setdefault(key(row), (path, row))
+        return found
+
+    labels = dict(match=label_rows('match', lambda r: (str(r['patient_id']), r['cohort_id'])),
+                  boilerplate=label_rows('boilerplate', lambda r: r['boilerplate_combination']),
+                  criteria=label_rows('criteria', lambda r: r['line_key']))
+    plan, combination_item = [], {}
+    lines_of = {}
+    for line in lines:
+        lines_of.setdefault(line['pair_id'], []).append(line)
+    for pair in pairs:
+        key = (str(pair['patient_id']), pair['cohort_id'])
+        if key not in labels['match'] or key not in p_match:
+            raise ValueError(f'{pair["pair_id"]}: no match label or score (label.py match / decide.py match)')
+        plan.append(('match', pair, labels['match'][key], dict(p_match[key]), pair['weight'], None))
+        if key in p_boilerplate:
+            combination, p = p_boilerplate[key]
+            if combination not in labels['boilerplate']:
+                raise ValueError(f'{pair["pair_id"]}: no boilerplate label for its combination (label.py boilerplate)')
+            if combination in combination_item:
+                combination_item[combination][4] += pair['weight']
+                combination_item[combination][6].append(pair['pair_id'])
+            else:
+                entry = ['boilerplate', pair, labels['boilerplate'][combination], {'boilerplate': p}, pair['weight'],
+                         None, [pair['pair_id']]]
+                combination_item[combination] = entry
+                plan.append(entry)
+        for line in lines_of.get(pair['pair_id'], []):
+            if line['line_key'] not in labels['criteria'] or line['line_key'] not in p_criterion:
+                raise ValueError(f'{pair["pair_id"]}: no label or score for a criteria line (label.py criteria / '
+                                 'decide.py criteria)')
+            plan.append(('criteria', pair, labels['criteria'][line['line_key']],
+                         {'criterion': p_criterion[line['line_key']]}, line['weight'], line))
+    by_path = {}
+    for entry in plan:
+        path, row = entry[2]
+        by_path.setdefault(str(path), set()).add(row['offset'])
+    full = {path: _scan(path, offsets) for path, offsets in by_path.items()}
+    items, counter = [], dict.fromkeys(TASKS, 0)
+    for entry in plan:
+        task, pair, (path, row), p, weight, line = entry[:6]
+        stored = full[str(path)][row['offset']]
+        if task == 'match':
+            teacher = {label: row['labels'][label]['answer'] for label in MATCH_LABELS}
+        elif task == 'boilerplate':
+            teacher = {'boilerplate': 'no' if row['excluded'] else 'yes'}
+        else:
+            teacher = {'criterion': row['criterion']['answer']}
+        counter[task] += 1
+        items.append(dict(
+            item_id=f'{task}-{counter[task]:03d}', task=task, pair_id=pair['pair_id'], cluster=pair['pair_id'],
+            pair_ids=entry[6] if task == 'boilerplate' else [pair['pair_id']], rankers=pair['rankers'],
+            patient_id=str(pair['patient_id']), cohort_id=pair['cohort_id'], trial_id=pair['trial_id'],
+            number=line['number'] if line else None, criterion_type=line['criterion_type'] if line else None,
+            stratum=pair['stratum'], weight=weight, messages=stored['messages'],
+            schema=dict(match=MATCH_LABELS_JSON_SCHEMA, criteria=CRITERION_LABEL_JSON_SCHEMA).get(task),
+            teacher=teacher,
+            teacher_detail=stored.get('labels') or stored.get('criterion') or dict(excluded=stored.get('excluded')),
+            decision_p_yes=p, contract=row['contract'], source=str(Path(path).parent.relative_to(
+                root if Path(path).is_relative_to(root) else run))))
+    sample = __import__('json').loads((pairs_dir / 'sample.json').read_text())
+    design = dict(kind='pairs', pairs_stage=stage.receipt_id(pairs_dir), strata=sample['strata'],
+                  items={task: counter[task] for task in TASKS}, contracts=contracts,
+                  shared_boilerplate_items=sum(len(e[6]) > 1 for e in combination_item.values()))
     return items, None, design

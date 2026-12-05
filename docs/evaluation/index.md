@@ -166,6 +166,25 @@ A synthetic judge run builds its items from a synthetic fidelity run: `build_ite
 <the prompts of the code snapshot that wrote the summaries> --components summary decision`. The extraction component
 needs the extraction stage's per-trial checkpoints, which the n=5000 run did not keep.
 
+**A run on a fidelity run's ranker lists and newer outputs** (2026-12-05):
+- **Decision pairs:** `python -m matchminer_ai.evaluation.dual_judge.pairs --fidelity-dir E --lists E/lists_d
+  --output RUN/pairs --pairs 100 --lines-per-pair 5` samples candidate pairs.
+  - The strata are workflow x ranker over the four rankers' top-20 lists, with an equal share each.
+  - Each pair is judged on its match request, its boilerplate request and 5 seeded criteria lines.
+  - Weights estimate over the union of the lists. The metrics resample pairs and add a table per ranker (the pairs
+    on its lists).
+  - What the fidelity run lacks is labeled and scored into `RUN/teacher/<task>` and `RUN/decide/<task>`. The commands
+    are in the module's docstring: `label.py` with `--skip-labeled` and `decide.py` with `--reuse`.
+  - `build_items --decision-pairs RUN/pairs` then builds the decision component from them.
+- **Cohorts from a code snapshot:** `--extraction-prompts` names the snapshot's prompt folder (a fidelity run made
+  with `--extraction-source`). Its hashes are checked against the extraction's manifest and checkpoints.
+- **Newer summaries:**
+  1. `build_items --list-summary-events FILE` writes the drawn events.
+  2. `summarize_retro_cohorts --cohorts soc_validation --events FILE --out DIR` summarizes them with the current
+     summarizer (with its New treatment reasonable section).
+  3. `build_items --summaries DIR/soc_validation/summaries` judges those summaries. The events are still drawn from
+     the evaluation's own summaries.
+
 Adjudication, browsing runs and rerunning compare and metrics are on the [dashboard](../apps/dashboard.md)'s
 Benchmarking tab, which finds runs under the site config's `dashboard.<mode>.benchmark_roots`. Real mode serves this
 PHI on loopback only, with the access token. Decisions are appended to the run's `adjudications.jsonl` (owner only)

@@ -6,7 +6,11 @@ partial adjudication (pending units are counted and left out).
 Reference (gold) per unit: the user's latest adjudication, else the judges' agreed value; disputed or single units
 not yet adjudicated are pending. Estimates weight each item by its sampling weight (stratum size / sampled), so
 oversampled strata (for example teacher-model disagreements in the decision sample) do not distort rates; 95%
-intervals come from a bootstrap over items (one item = one trial, one index event, or one teacher request).
+intervals come from a bootstrap over items (one item = one trial, one index event, or one teacher request; in a pair
+sample, ``dual_judge.pairs``, one candidate pair with all its requests).
+
+A pair sample's decision results are also reported per ranker (``decision_by_ranker``): over the pairs on that
+ranker's top-20 lists, with the same weights.
 """
 import argparse
 from collections import defaultdict
@@ -19,6 +23,9 @@ from matchminer_ai.evaluation.dual_judge.judging import (COMPONENTS, PRICES, com
 from matchminer_ai.evaluation.dual_judge.compare import current_requests, final_answers  # noqa: E402
 
 DRAWS = 1000
+# retro_fidelity.common.RANKERS, as the fidelity report letters them (this module needs the standard library only)
+RANKER_LETTERS = dict(embeddinggemma2='A', trialspace_round2='B', trialspace_round2_decision='C',
+                      trialspace_round2_composite='D')
 
 
 # --- statistics ----------------------------------------------------------------------------------------------------
@@ -236,16 +243,26 @@ def decision_results(units, ref, items):
             if u['kind'] != family or u['unit_id'] not in ref:
                 continue
             item, y = by_id[u['item_id']], int(ref[u['unit_id']] == 'yes')
-            teacher.append((u['item_id'], u['weight'], int(item['teacher'][family] == ref[u['unit_id']])))
+            cluster = item.get('cluster') or u['item_id']
+            teacher.append((cluster, u['weight'], int(item['teacher'][family] == ref[u['unit_id']])))
             p = item['decision_p_yes'].get(family)
             if p is not None:
-                model.append((u['item_id'], u['weight'], y, p))
+                model.append((cluster, u['weight'], y, p))
         out[family] = dict(n=len(teacher), reference_yes=sum(y for _, _, y, _ in model),
                            teacher_accuracy=rate(teacher), model_auroc=scored(model, auroc),
                            model_auprc_yes=scored(model, average_precision),
                            model_auprc_no=scored([(c, w, 1 - y, 1 - p) for c, w, y, p in model], average_precision),
                            model_brier=scored(model, brier))
     return out
+
+
+def decision_by_ranker(units, ref, items):
+    """decision_results over the pairs on each ranker's lists (items with ``rankers``; a pair sample only)."""
+    by_id = {i['item_id']: i for i in items}
+    present = {r for i in items for r in i.get('rankers') or []}
+    order = [r for r in RANKER_LETTERS if r in present] + sorted(present - set(RANKER_LETTERS))
+    return {r: decision_results([u for u in units if r in (by_id[u['item_id']].get('rankers') or [])], ref, items)
+            for r in order}
 
 
 def metrics(run_dir):
@@ -269,6 +286,9 @@ def metrics(run_dir):
             entry['results'] = summary_results(mine, ref, items)
         else:
             entry['results'] = decision_results(mine, ref, items)
+            by_ranker = decision_by_ranker(mine, ref, items)
+            if by_ranker:
+                entry['by_ranker'] = by_ranker
         result['components'][component] = entry
     return result
 
@@ -330,6 +350,16 @@ def report(result):
                 lines.append(f'| {family} | {r["n"]} | {r["reference_yes"]} | {ci(r["teacher_accuracy"])} | '
                              f'{ci(r["model_auroc"], "value")} | {ci(r["model_auprc_yes"], "value")} | '
                              f'{ci(r["model_auprc_no"], "value")} | {ci(r["model_brier"], "value")} |')
+            if entry.get('by_ranker'):
+                lines += ['', "### By ranker (the pairs on each ranker's top-20 lists)", '',
+                          '| Ranker | Question | n | Reference yes | Teacher accuracy | Model AUROC | Brier |',
+                          '|---|---|---|---|---|---|---|']
+                for ranker, families in entry['by_ranker'].items():
+                    name = f'{RANKER_LETTERS[ranker]} ({ranker})' if ranker in RANKER_LETTERS else ranker
+                    for family, r in families.items():
+                        lines.append(f'| {name} | {family} | {r["n"]} | {r["reference_yes"]} | '
+                                     f'{ci(r["teacher_accuracy"])} | {ci(r["model_auroc"], "value")} | '
+                                     f'{ci(r["model_brier"], "value")} |')
         else:
             lines += ['| Measure | Units | Items | Rate (95% CI) |', '|---|---|---|---|']
             for name, r in results.items():
