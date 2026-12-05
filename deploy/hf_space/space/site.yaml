@@ -30,8 +30,13 @@ dashboard:
     trial_tables:
       - hf://datasets/ksg-dfci/mmai-synthetic-1226@${MMAI_DATASET_REVISION:-main}/trials_ctgov_all/trials.parquet
     trial_vectors: hf://datasets/ksg-dfci/mmai-synthetic-1226@${MMAI_DATASET_REVISION:-main}/trials_ctgov_all/cohort_vectors.npz
-    # Population management samples these (1,000 test-split patients with seed 23 by default).
-    population_summaries: hf://datasets/ksg-dfci/mmai-synthetic-1226@${MMAI_DATASET_REVISION:-main}/summaries/patient_summaries_with_spaces.parquet
+    # Newer patient summaries (the current prompt, with its New treatment reasonable section), published beside the
+    # run's own: the patient corpus made from them and its vectors (dataset folders), and the patient table.
+    # Population management samples the table (1,000 test-split patients with seed 23 by default).
+    dataset_paths:
+      corpus: trialspace_20261203/trialspace_corpus
+      vectors: trialspace_20261203/trialspace_round3/mining
+    population_summaries: hf://datasets/ksg-dfci/mmai-synthetic-1226@${MMAI_DATASET_REVISION:-main}/summaries_20261203/patient_summaries_with_spaces.parquet
     population_notes: hf://datasets/ksg-dfci/mmai-synthetic-1226@${MMAI_DATASET_REVISION:-main}/patients/all_synthetic_notes.parquet
     population_split: test
     # Patient-centric search's biliary example case (one patient of mmai-synthetic-0526, beside the SCLC demo).
