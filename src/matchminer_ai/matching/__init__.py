@@ -21,10 +21,13 @@ from .match import generate_candidate_matches, rank_similarity
 from .rerank import interpret_match_quality, score_match_quality, score_match_quality_pairs
 from .guidelines import retrieve_guideline_considerations
 from .guideline_patients import (
+    MIN_REPRODUCED_COSINE,
     PatientEmbeddings,
+    differs_only_in_libraries,
     embed_guideline_patients,
     guideline_encoder_identity,
     retrieve_guideline_patients,
+    reverify_patient_embeddings,
 )
 from .guideline_report import write_guideline_considerations_report
 
@@ -51,9 +54,12 @@ __all__ = [
     "score_match_quality_with_llm",
     "retrieve_guideline_considerations",
     "retrieve_guideline_patients",
+    "MIN_REPRODUCED_COSINE",
     "PatientEmbeddings",
+    "differs_only_in_libraries",
     "embed_guideline_patients",
     "guideline_encoder_identity",
+    "reverify_patient_embeddings",
     "write_guideline_considerations_report",
 ]
 

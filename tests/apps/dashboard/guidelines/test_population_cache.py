@@ -103,6 +103,29 @@ def test_a_cache_from_another_encoder_is_refused(built, monkeypatch):
     assert not population_cache._LOADED
 
 
+def test_a_cache_from_other_library_versions_loads_once_its_vectors_reproduce(built, monkeypatch):
+    """Only torch/transformers versions differ: a re-embedded sample must reproduce the vectors, else it is refused."""
+    from matchminer_ai.apps.dashboard.guidelines import population_cache
+    settings, output, manifest, _ = built
+    current = {**IDENTITY, "libraries": {"torch": "newer", "transformers": "newer"}}
+    monkeypatch.setattr("matchminer_ai.matching.guideline_encoder_identity", lambda config=None: current)
+    monkeypatch.setattr("matchminer_ai.embedding.inference._embedding_cache_identity", lambda config, model: current)
+    population_cache._LOADED.clear()
+    cache = population_cache.open_cache(settings)
+    assert cache.embeddings.encoder_identity == current
+    population_cache._LOADED.clear()
+
+    def other(frame, *, entity_type, **kwargs):  # the same model, other vectors: refused
+        result = frame[["patient_id"]].copy()
+        result["embedding"] = [[1.0, float(len(t))] for t in frame.cancer_history_summary]
+        return result, {"model_metadata": {"embed_for_matching": {"model_name": "fake/TrialSpace"}}}
+
+    monkeypatch.setattr("matchminer_ai.embedding.embed_for_matching", other)
+    with pytest.raises(InputError, match="other library versions"):
+        population_cache.open_cache(settings)
+    assert not population_cache._LOADED
+
+
 def test_build_is_atomic_and_never_silently_replaces(built, monkeypatch):
     from matchminer_ai.apps.dashboard.guidelines.population_cache import build_population_cache
 

@@ -41,6 +41,7 @@ import hashlib
 import importlib
 import json
 import re
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -308,6 +309,70 @@ def resolve_dtype(device: str, dtype: str = "auto") -> str:
     return "bfloat16"
 
 
+def _plain_decorator(*args, **kwargs):
+    return lambda obj: obj
+
+
+def _package_or_torch(func_name: str, package: str, internal_path: str | None = None):
+    """transformers' ``use_kernel_func_from_hub_with_fallback`` without hub kernels: the package's function where
+    it is installed (``causal_conv1d``), else the torch function."""
+    def decorator(torch_function):
+        try:
+            module = importlib.import_module(package if internal_path is None else f"{package}.{internal_path}")
+        except ImportError:
+            return torch_function
+        return getattr(module, func_name, None) or torch_function
+    return decorator
+
+
+#: transformers' hub-kernel decorators the checkpoint's LFM3 copy imports, as releases to 5.22 gave them where the
+#: installed ``kernels`` package was outside their supported range (they leave the code as written).
+_PLAIN_KERNEL_DECORATORS = {"use_kernel_forward_from_hub": _plain_decorator, "use_kernelized_func": _plain_decorator,
+                            "use_kernel_func_from_hub_with_fallback": _package_or_torch}
+
+
+@contextmanager
+def checkpoint_lfm3():
+    """While a d1 checkpoint loads, keep it on the copy of LFM3's code it ships, run as it was trained.
+
+    The checkpoint's code (``native_lfm3``, ``native_lfm3_vl``) takes transformers' own LFM3 classes once a release has
+    them, else its vendored copy. Releases to 5.22 have none, so the decision model was trained and evaluated on the
+    copy, and with the ``kernels`` package installed at 0.19 (outside 5.22's supported range) its hub-kernel
+    decorators changed nothing: plain PyTorch. transformers 5.25 ships LFM3 with a rewritten short convolution, so
+    the checkpoint's ``lfm3_conv`` patch stopped loading (``can_use_lfm3_conv`` is gone), its classes' answers drift
+    from the copy's (P(yes) up to 0.07 apart on synthetic requests), and 5.25 enforces those decorators.
+
+    Inside this block ``from transformers import Lfm3...`` fails, so the checkpoint imports its copy, and
+    ``transformers.integrations`` gives the copy 5.22's plain decorators. On 5.22 and before this changes nothing.
+    Only a process's first load imports the checkpoint's code, so every load goes through here."""
+    import transformers
+    import transformers.integrations as integrations
+
+    lazy = type(transformers)
+    original = lazy.__getattr__
+
+    def hidden(module, name):
+        if module is transformers and name.startswith("Lfm3"):
+            raise AttributeError(name)
+        return original(module, name)
+
+    saved = {name: transformers.__dict__.pop(name) for name in list(transformers.__dict__) if name.startswith("Lfm3")}
+    absent = object()
+    decorators = {name: integrations.__dict__.get(name, absent) for name in _PLAIN_KERNEL_DECORATORS}
+    lazy.__getattr__ = hidden
+    integrations.__dict__.update(_PLAIN_KERNEL_DECORATORS)
+    try:
+        yield
+    finally:
+        lazy.__getattr__ = original
+        transformers.__dict__.update(saved)
+        for name, value in decorators.items():
+            if value is absent:
+                integrations.__dict__.pop(name, None)
+            else:
+                integrations.__dict__[name] = value
+
+
 def load_decision_model(settings: Mapping[str, Any]):
     """The decision model (cached): its Hugging Face class with the System One API, in ``resolve_dtype``'s dtype."""
     name, revision = str(settings["model_name"]), settings.get("revision")
@@ -318,9 +383,10 @@ def load_decision_model(settings: Mapping[str, Any]):
     if key not in _MODELS:
         import torch
         from transformers import AutoModel
-        model = AutoModel.from_pretrained(str(Path(name).expanduser()) if local else name,
-                                          revision=None if local else revision, trust_remote_code=True,
-                                          dtype=getattr(torch, dtype))
+        with checkpoint_lfm3():
+            model = AutoModel.from_pretrained(str(Path(name).expanduser()) if local else name,
+                                              revision=None if local else revision, trust_remote_code=True,
+                                              dtype=getattr(torch, dtype))
         model = model.to(settings["device"]).eval()
         model.engine.token_budget = int(settings["token_budget"])
         if settings["compile"]:

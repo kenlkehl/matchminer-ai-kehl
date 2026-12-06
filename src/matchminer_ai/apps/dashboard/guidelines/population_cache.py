@@ -354,29 +354,50 @@ def _same(a, b):
     return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
 
 
-def _require_current_encoder(settings, manifest):
-    """Refuse a cache whose vectors another TrialSpace model or encoding made.
+def _current_encoder(settings, manifest, summaries, embeddings):
+    """The cache's embeddings, refused when another TrialSpace model or encoding made them.
 
     Both modes embed with the inference package's default TrialSpace settings; the
-    guideline spaces searched against these vectors are embedded with them now.
+    guideline spaces searched against these vectors are embedded with them now. A cache
+    whose encoder differs from the current one only in the library versions it records
+    (torch, transformers, sentence-transformers) loads once re-embedding a seeded sample
+    of its summaries reproduces its vectors (``matching.reverify_patient_embeddings``),
+    relabeled with the current encoder for retrieval's own check.
     """
     import matchminer_ai.matching as matching
 
     stored = manifest["embedding"].get("encoder_identity")
-    current = matching.guideline_encoder_identity(settings.inference_config())
-    if current is None or not _same(stored, current):
-        model = (stored or {}).get("model_path") or "an unrecorded model"
-        raise InputError(
-            f"This population cache was embedded by another TrialSpace encoder ({model}), "
-            "so its vectors cannot be compared with the current model's. Rebuild it with "
-            "the preprocess_population command."
-        )
+    config = settings.inference_config()
+    current = matching.guideline_encoder_identity(config)
+    if current is not None and _same(stored, current):
+        return embeddings
+    if matching.differs_only_in_libraries(stored, current):
+        try:
+            embeddings, report = matching.reverify_patient_embeddings(summaries, embeddings, current, config=config)
+        except ValueError as error:
+            raise InputError(
+                "This population cache was embedded under other library versions, and its vectors "
+                f"could not be reproduced with the installed ones ({error}). Rebuild it with the "
+                "preprocess_population command."
+            ) from None
+        versions = report["libraries"]
+        print(f"  population cache embedded under {versions['saved']}; {report['sample']} summaries "
+              f"re-embedded under {versions['current']} reproduce its vectors (least cosine "
+              f"{report['min_cosine']:.6f})", flush=True)
+        return embeddings
+    model = (stored or {}).get("model_path") or "an unrecorded model"
+    raise InputError(
+        f"This population cache was embedded by another TrialSpace encoder ({model}), "
+        "so its vectors cannot be compared with the current model's. Rebuild it with "
+        "the preprocess_population command."
+    )
 
 
 def open_cache(settings, value=None, expected=None):
     """Load once per server process and share read-only across browser sessions.
 
-    A cache made with another TrialSpace encoder than the current one is refused.
+    A cache made with another TrialSpace encoder than the current one is refused
+    (``_current_encoder``).
     """
     from matchminer_ai._storage import digest
     from matchminer_ai.matching import PatientEmbeddings
@@ -390,18 +411,17 @@ def open_cache(settings, value=None, expected=None):
         cache = _LOADED.get(key)
         if cache is None:
             manifest = _manifest(path)
-            _require_current_encoder(settings, manifest)
             summaries = pd.read_parquet(path / "summaries.parquet")
             vectors = np.load(path / "embeddings.npy")
             if vectors.shape != (len(summaries), manifest["embedding"]["dimension"]):
                 raise InputError("Cached embeddings do not match the summaries. Rebuild the cache.")
-            embeddings = PatientEmbeddings(
+            embeddings = _current_encoder(settings, manifest, summaries, PatientEmbeddings(
                 patient_ids=tuple(summaries.patient_id),
                 summary_sha256=tuple(summaries.summary_sha256),
                 vectors=vectors,
                 model_metadata=manifest["embedding"]["model_metadata"],
                 encoder_identity=manifest["embedding"]["encoder_identity"],
-            )
+            ))
             cache = PopulationCache(path, manifest, key[1], summaries[[
                 "patient_id", "cancer_history_summary", "general_exclusion_criteria_evidence"
             ]], embeddings)

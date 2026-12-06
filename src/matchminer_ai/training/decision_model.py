@@ -355,7 +355,7 @@ def train(args):
     from datasets import Dataset
     from transformers import AutoModel, AutoTokenizer, Trainer, TrainingArguments
     from transformers.trainer_utils import get_last_checkpoint
-    from matchminer_ai.matching.decision_model import questions_digest
+    from matchminer_ai.matching.decision_model import checkpoint_lfm3, questions_digest
 
     data = Path(args.data_dir)
     prepared = json.loads((data / 'prepared.json').read_text())
@@ -367,8 +367,9 @@ def train(args):
     if not rows:
         raise ValueError('No examples to train on')
     tokenizer = AutoTokenizer.from_pretrained(args.base_model, revision=args.base_revision, trust_remote_code=False)
-    model = AutoModel.from_pretrained(args.base_model, revision=args.base_revision, trust_remote_code=True,
-                                      dtype=torch.float32)
+    with checkpoint_lfm3():  # the LFM3 code d1-2B ships, as earlier runs trained on (matching.decision_model)
+        model = AutoModel.from_pretrained(args.base_model, revision=args.base_revision, trust_remote_code=True,
+                                          dtype=torch.float32)
     if args.attention:
         model.config.d1_attention = args.attention
     attention = model.config.d1_attention

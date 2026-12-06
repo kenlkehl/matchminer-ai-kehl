@@ -39,3 +39,5 @@ so source and clinician review remain necessary.
         - embed_guideline_patients
         - retrieve_guideline_patients
         - guideline_encoder_identity
+        - differs_only_in_libraries
+        - reverify_patient_embeddings

@@ -107,6 +107,13 @@ the embedded population may be searched.
 Nothing is written to disk. If you persist vectors, store them as privately as the summaries, and compare their
 saved identity with `guideline_encoder_identity(config)` before loading them.
 
+When the saved identity differs from the current one only in its library versions (torch, transformers,
+sentence-transformers; `differs_only_in_libraries`), `reverify_patient_embeddings` embeds a seeded sample of the
+summaries again and accepts the vectors, relabeled with the current identity, only if every one has cosine at least
+`MIN_REPRODUCED_COSINE` (0.9995) with its saved vector. The real-mode dashboard's population cache loads this way
+after a library upgrade. A cache embedded under torch 2.13 and transformers 5.20 came back at 0.99995 or more under
+torch 2.14 and transformers 5.25. Any other difference still means rebuilding the vectors.
+
 ## Cohort objects
 
 `PatientCohort` holds `summaries`, `notes`, `provenance`, the optional `compressed_notes` and `compression`

@@ -40,6 +40,13 @@ See the [GPU recommendations](gpu-recommendations.md) for memory sizes and the h
   [site config](../reference/site-config.md). Embed patients and cohorts with the same model.
 - **Decision model:** [`ksg-dfci/MatchEval-1226`](https://huggingface.co/ksg-dfci/MatchEval-1226) at a pinned revision is downloaded from Hugging Face on first use. It runs its own model
   code (`trust_remote_code`). Set `decision_model.model_name` to another checkpoint to use one.
+  - **transformers versions:** the model was trained on the copy of LFM3's code that d1-2B ships, since no
+    transformers release before 5.25 has LFM3.
+    - The package loads the checkpoint on that copy on every release, with transformers' hub-kernel decorators left
+      plain, as they were then (`matching.decision_model.checkpoint_lfm3`).
+    - Its answers on 5.20, 5.22 and 5.25 are identical.
+    - transformers 5.25's own LFM3 classes stopped the checkpoint loading. Patched to load, they gave answers up
+      to 0.07 apart in P(yes).
 - **LLM:** downloaded from Hugging Face when it runs in-process. In either setup, `summarize_patients` loads the LLM's
   tokenizer (`patient.remote.tokenizer_name` or the model name) to split notes into chunks.
 

@@ -228,3 +228,21 @@ def test_the_decision_models_automatic_dtype(monkeypatch):
     assert resolve_dtype("cpu") == "bfloat16"
     with pytest.raises(ValueError):
         resolve_dtype("cuda", "half")
+
+
+def test_a_checkpoint_loads_its_own_lfm3_code_on_any_transformers():
+    """transformers 5.25 ships LFM3; while a d1 checkpoint loads it gets its own copy, as on 5.22 (plain decorators)."""
+    import transformers
+    import transformers.integrations as integrations
+
+    from matchminer_ai.matching.decision_model import checkpoint_lfm3
+
+    before = integrations.use_kernelized_func
+    with checkpoint_lfm3():
+        with pytest.raises(ImportError):
+            from transformers import Lfm3Config  # noqa: F401
+        assert integrations.use_kernelized_func(len)(dict) is dict
+        assert integrations.use_kernel_func_from_hub_with_fallback("fn", "no_such_package")(len) is len
+    assert integrations.use_kernelized_func is before
+    if hasattr(transformers.models, "lfm3"):  # a release that ships LFM3 gives it back afterwards
+        from transformers import Lfm3Config  # noqa: F401

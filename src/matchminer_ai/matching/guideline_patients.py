@@ -130,6 +130,57 @@ def embed_guideline_patients(
     )
 
 
+#: The least cosine a re-embedded summary may have with its saved vector (``reverify_patient_embeddings``). Under
+#: torch 2.14 and transformers 5.25, 16 real summaries embedded under torch 2.13 and transformers 5.20 came back at
+#: 0.99996 or more (bfloat16 autocast).
+MIN_REPRODUCED_COSINE = 0.9995
+
+
+def _without_libraries(identity):
+    return {k: v for k, v in (identity or {}).items() if k != "libraries"}
+
+
+def differs_only_in_libraries(stored, current):
+    """True when two encoder identities differ, and only in the library versions they record (``libraries``:
+    sentence-transformers, transformers, torch)."""
+    return (stored is not None and current is not None and not _same(stored, current)
+            and _same(_without_libraries(stored), _without_libraries(current)))
+
+
+def reverify_patient_embeddings(patient_summaries, embeddings, current, *, config=None, sample=8, seed=23,
+                                min_cosine=MIN_REPRODUCED_COSINE):
+    """Saved vectors made under other library versions, accepted once a re-embedding reproduces them.
+
+    ``embeddings``'s encoder identity must equal ``current`` (``guideline_encoder_identity``) except for its library
+    versions. A seeded sample of ``sample`` summaries (``patient_summaries``, row for row with ``embeddings``) is
+    embedded again with ``config``; every vector must have cosine at least ``min_cosine`` with its saved one.
+    Returns ``(embeddings relabeled with current, report)``; the report holds versions, counts and the least cosine
+    only. Raises ValueError otherwise. Nothing is written to disk.
+    """
+    import dataclasses
+
+    if not differs_only_in_libraries(embeddings.encoder_identity, current):
+        raise ValueError("The encoders differ in more than their library versions.")
+    patients = _patient_frame(patient_summaries)
+    if tuple(patients.patient_id) != embeddings.patient_ids or _summary_digests(patients) != embeddings.summary_sha256:
+        raise ValueError("The summaries do not match the saved vectors row for row.")
+    n = len(patients)
+    rows = np.sort(np.random.default_rng(seed).choice(n, min(sample, n), replace=False))
+    fresh = embed_guideline_patients(patients.iloc[rows], config=config, batch_size=max(1, len(rows)))
+    if not _same(fresh.encoder_identity, current):
+        raise ValueError("The re-embedding ran under another encoder than the current one.")
+    a = np.asarray(fresh.vectors, dtype=float)
+    b = np.asarray(embeddings.vectors[rows], dtype=float)
+    cosines = (a * b).sum(axis=1) / (np.linalg.norm(a, axis=1) * np.linalg.norm(b, axis=1))
+    report = {"libraries": {"saved": (embeddings.encoder_identity or {}).get("libraries"),
+                            "current": current.get("libraries")},
+              "sample": int(len(rows)), "min_cosine": float(cosines.min()), "required": float(min_cosine)}
+    if not np.isfinite(cosines).all() or cosines.min() < min_cosine:
+        raise ValueError(f"Re-embedding {len(rows)} summaries gave cosine {cosines.min():.6f} with their saved "
+                         f"vectors, below {min_cosine}.")
+    return dataclasses.replace(embeddings, encoder_identity=current), report
+
+
 def _precomputed_patients(patients, embeddings):
     """Select verified rows for these patients; never re-embeds or guesses."""
     if not isinstance(embeddings, PatientEmbeddings):
