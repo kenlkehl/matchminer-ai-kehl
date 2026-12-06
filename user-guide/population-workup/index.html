@@ -2324,6 +2324,12 @@ a summary changed, or the current encoder differs or cannot be verified; rebuild
 the embedded population may be searched.</p>
 <p>Nothing is written to disk. If you persist vectors, store them as privately as the summaries, and compare their
 saved identity with <code>guideline_encoder_identity(config)</code> before loading them.</p>
+<p>When the saved identity differs from the current one only in its library versions (torch, transformers,
+sentence-transformers; <code>differs_only_in_libraries</code>), <code>reverify_patient_embeddings</code> embeds a seeded sample of the
+summaries again and accepts the vectors, relabeled with the current identity, only if every one has cosine at least
+<code>MIN_REPRODUCED_COSINE</code> (0.9995) with its saved vector. The real-mode dashboard's population cache loads this way
+after a library upgrade. A cache embedded under torch 2.13 and transformers 5.20 came back at 0.99995 or more under
+torch 2.14 and transformers 5.25. Any other difference still means rebuilding the vectors.</p>
 <h2 id="cohort-objects">Cohort objects<a class="headerlink" href="#cohort-objects" title="Permanent link">&para;</a></h2>
 <p><code>PatientCohort</code> holds <code>summaries</code>, <code>notes</code>, <code>provenance</code>, the optional <code>compressed_notes</code> and <code>compression</code>
 report, the selected <code>space</code>, the retrieval <code>matches</code> and the review <code>report</code>. It is immutable: every stage returns

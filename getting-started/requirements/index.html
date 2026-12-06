@@ -2239,6 +2239,15 @@ approved for your data and institution.</p>
   <a href="../../reference/site-config/">site config</a>. Embed patients and cohorts with the same model.</li>
 <li><strong>Decision model:</strong> <a href="https://huggingface.co/ksg-dfci/MatchEval-1226"><code>ksg-dfci/MatchEval-1226</code></a> at a pinned revision is downloaded from Hugging Face on first use. It runs its own model
   code (<code>trust_remote_code</code>). Set <code>decision_model.model_name</code> to another checkpoint to use one.</li>
+<li><strong>transformers versions:</strong> the model was trained on the copy of LFM3's code that d1-2B ships, since no
+    transformers release before 5.25 has LFM3.<ul>
+<li>The package loads the checkpoint on that copy on every release, with transformers' hub-kernel decorators left
+  plain, as they were then (<code>matching.decision_model.checkpoint_lfm3</code>).</li>
+<li>Its answers on 5.20, 5.22 and 5.25 are identical.</li>
+<li>transformers 5.25's own LFM3 classes stopped the checkpoint loading. Patched to load, they gave answers up
+  to 0.07 apart in P(yes).</li>
+</ul>
+</li>
 <li><strong>LLM:</strong> downloaded from Hugging Face when it runs in-process. In either setup, <code>summarize_patients</code> loads the LLM's
   tokenizer (<code>patient.remote.tokenizer_name</code> or the model name) to split notes into chunks.</li>
 </ul>
