@@ -28,6 +28,52 @@ trained on exactly what it sees in use.
 > [!WARNING]
 > The package is pre-v1 and under active development. APIs, configuration and outputs may change.
 
+## Try it
+
+### In your browser
+
+The [MatchMiner-AI Space](https://huggingface.co/spaces/ksg-dfci/matchminer-ai-1226) runs the dashboard on Hugging
+Face, in synthetic mode.
+- **Its data:** the published synthetic patients ([`ksg-dfci/mmai-synthetic-1226`](https://huggingface.co/datasets/ksg-dfci/mmai-synthetic-1226))
+  and the ClinicalTrials.gov cancer treatment trials in the dataset's pool.
+- **Its models:** TrialSpace-1226 and MatchEval-1226, on the Space's GPU.
+- **Starting it:** open the page. After five hours without visitors the Space sleeps, and the next visit wakes it,
+  which takes a few minutes.
+- **What needs no LLM:** searching trials for a patient or patients for a trial, the decision model's scores, and
+  Benchmarking.
+- **What uses an LLM:** the Assistant and the other LLM tasks go through OpenRouter. By default they use a shared
+  free quota of Nemotron 3.5 Super. You can enter your own OpenRouter API key under Data and models; it is kept only in
+  the app's memory, for your browser session.
+- **Data:** the Space holds synthetic data only. Do not enter real patient information.
+
+### On your own machine, with the synthetic data
+
+You need Linux, Python 3.12 or later, and Node.js 20.19+ or 22.12+ with [pnpm](https://pnpm.io)
+(`npm install -g pnpm`). An NVIDIA GPU with about 8 GB free runs the decision model and TrialSpace. Without one they
+run on the CPU, slowly.
+
+```shell
+git clone https://github.com/kenlkehl/matchminer-ai-kehl.git
+cd matchminer-ai-kehl
+uv venv --python 3.12 && source .venv/bin/activate
+uv pip install -e ".[apps]"
+(cd frontend/dashboard && pnpm install && pnpm build)    # the web frontend, once
+mkdir -p ~/mmai-data
+mmai-dashboard --mode synthetic --site-config deploy/hf_space/space/site.yaml \
+  --data-root ~/mmai-data --allow-downloads --no-local-server --host 127.0.0.1 serve
+```
+
+Then open <http://127.0.0.1:8034/>.
+- **Site config:** `deploy/hf_space/space/site.yaml` is the Space's own. It reads the published dataset and models
+  from the Hugging Face Hub.
+- **First start:** it downloads about 16 GB of the dataset, mostly the synthetic notes, and about 4 GB of models
+  into the Hugging Face cache (`HF_HUB_CACHE`). It then builds the run folder under `--data-root`, which takes a few
+  minutes. Later starts reuse both.
+- **`--no-local-server`:** LLM tasks then use OpenRouter with your own API key (Data and models). Without the flag,
+  the site config starts Nemotron 3.5 Super under vLLM, which needs a 96 GB Blackwell GPU. See
+  [Dashboard](docs/apps/dashboard.md) for the local model server and other model connections.
+- **`--host 127.0.0.1`:** keeps the app on this machine. Synthetic mode otherwise listens on every interface.
+
 ## How matching works
 
 Trials are matched at the level of **cohorts**. A cohort is one target population of a trial with its own
