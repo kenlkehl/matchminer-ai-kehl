@@ -246,3 +246,35 @@ def test_a_checkpoint_loads_its_own_lfm3_code_on_any_transformers():
     assert integrations.use_kernelized_func is before
     if hasattr(transformers.models, "lfm3"):  # a release that ships LFM3 gives it back afterwards
         from transformers import Lfm3Config  # noqa: F401
+
+
+def test_the_decision_model_self_check_stops_moved_answers():
+    """Recorded answers pass; one answer moved by 1 in log-odds stops the load (error) or is reported (warn)."""
+    import math
+
+    from matchminer_ai.matching import decision_model as dm
+
+    recorded = dm._canary()["answers"][0]["p_yes"]
+    identity = dm._canary()["answers"][0]["models"][0]
+    mid = min(((i, name) for i, e in enumerate(recorded) for name in e), key=lambda k: abs(recorded[k[0]][k[1]] - 0.5))
+
+    class Fake:
+        def __init__(self, shift=0.0):
+            self.shift = shift
+
+        def system_one_batch(self, calls, set_size=None):
+            assert len(calls) == len(recorded) and set_size is None
+            for i, expected in enumerate(recorded):
+                answers = {}
+                for name, p in expected.items():
+                    if (i, name) == mid and self.shift:  # the answer nearest 0.5
+                        p = 1 / (1 + math.exp(-(math.log(p / (1 - p)) + self.shift)))
+                    answers[name] = {"noul": p}
+                yield {"answers": answers}
+
+    assert dm.check_decision_model(Fake(), identity)["passed"]
+    with pytest.raises(dm.DecisionModelDrift, match="log-odds"):
+        dm.check_decision_model(Fake(1.0), identity)
+    assert not dm.check_decision_model(Fake(1.0), identity, mode="warn")["passed"]
+    assert dm.check_decision_model(Fake(1.0), {"hub": "someone/else", "revision": "x"}) is None
+    assert dm.check_decision_model(Fake(1.0), identity, mode="off") is None

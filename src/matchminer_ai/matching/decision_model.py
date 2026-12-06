@@ -40,6 +40,8 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import logging
+import math
 import re
 from contextlib import contextmanager
 from functools import lru_cache
@@ -49,6 +51,8 @@ from typing import Any, Callable, Mapping, Sequence
 from matchminer_ai.llm.prompts import load_prompt_text
 
 from .match_labels import LABELS, match_labels_prompt
+
+logger = logging.getLogger(__name__)
 
 BASE_MODEL = "LiquidAI/d1-2B"
 BASE_REVISION = "652f920e544ea37f81e4b0ce89b81d4ed0da90b1"
@@ -74,7 +78,7 @@ PROMPTS = {
 }
 DEFAULTS = {"model_name": BASE_MODEL, "revision": BASE_REVISION, "backend": "transformers", "device": "cuda",
             "dtype": "auto", "max_length": 10000, "set_size": None, "token_budget": 65536, "batch_size": 256,
-            "compile": False}
+            "compile": False, "self_check": "error"}
 
 
 @lru_cache(maxsize=None)
@@ -389,10 +393,88 @@ def load_decision_model(settings: Mapping[str, Any]):
                                               dtype=getattr(torch, dtype))
         model = model.to(settings["device"]).eval()
         model.engine.token_budget = int(settings["token_budget"])
+        model.mmai_self_check = check_decision_model(model, model_identity(settings), mode=settings["self_check"])
         if settings["compile"]:
             model.compile()
         _MODELS[key] = model
     return _MODELS[key]
+
+
+#: The answers ``check_decision_model`` compares a loaded checkpoint's with (``matchminer_ai/data``).
+CANARY_FILE = "decision_model_canary.json"
+SELF_CHECKS = ("error", "warn", "off")
+_CANARY_CLIP = 1e-4
+
+
+class DecisionModelDrift(RuntimeError):
+    """A loaded decision model answers its canary requests differently from the recorded answers."""
+
+
+def model_identity(settings: Mapping[str, Any]) -> dict[str, str] | None:
+    """The checkpoint as the canary file names it: ``{"hub", "revision"}`` for a Hub model, ``{"fingerprint"}`` (its
+    ``decision_contract.json``) for a local directory, or None for a directory without a contract."""
+    path = Path(str(settings["model_name"])).expanduser()
+    if path.is_dir():
+        fingerprint = _model_sha(settings)
+        return {"fingerprint": fingerprint} if fingerprint else None
+    return {"hub": str(settings["model_name"]), "revision": str(settings.get("revision"))}
+
+
+@lru_cache(maxsize=1)
+def _canary() -> dict[str, Any]:
+    from importlib import resources
+    return json.loads(resources.files("matchminer_ai.data").joinpath(CANARY_FILE).read_text(encoding="utf-8"))
+
+
+def _logit(p: float) -> float:
+    p = min(max(float(p), _CANARY_CLIP), 1.0 - _CANARY_CLIP)
+    return math.log(p) - math.log1p(-p)
+
+
+def check_decision_model(model, identity: Mapping[str, str] | None, *, mode: str = "error") -> dict[str, Any] | None:
+    """Score the canary's fixed synthetic requests and compare the answers with the ones recorded for this checkpoint.
+
+    The guard against a library or code change silently changing the model's answers: transformers 5.25's own LFM3
+    classes, for one, read d1's partial RoPE as full RoPE and moved MatchEval-1226's answers by up to 4.1 in log-odds
+    (``checkpoint_lfm3``). The distance is the largest change in log-odds (P(yes) clipped to [1e-4, 1 - 1e-4]); the
+    same model on other hardware or in another dtype (float16, float32, CPU) stayed within 0.07, and the tolerance is
+    the canary file's (0.5). ``mode``: ``error`` raises :class:`DecisionModelDrift`, ``warn`` logs it, ``off`` skips
+    the check. A checkpoint the file holds no answers for is not checked (None). The report holds counts and
+    distances only."""
+    if mode not in SELF_CHECKS:
+        raise ValueError(f"decision_model.self_check must be one of {', '.join(SELF_CHECKS)}, not {mode!r}")
+    if mode == "off" or not identity:
+        return None
+    canary = _canary()
+    recorded = next((entry["p_yes"] for entry in canary["answers"]
+                     if any(all(m.get(k) == v for k, v in identity.items()) and set(m) == set(identity)
+                            for m in entry["models"])), None)
+    if recorded is None:
+        logger.info("decision model self-check: no recorded answers for this checkpoint; not checked")
+        return None
+    calls = [(r["state"], {name: noul(text) for name, text in r["questions"].items()}) for r in canary["requests"]]
+    outs = list(model.system_one_batch(calls, set_size=canary.get("set_size")))
+    worst, where = 0.0, None
+    for i, (out, expected) in enumerate(zip(outs, recorded)):
+        for name, p in expected.items():
+            distance = abs(_logit(out["answers"][name]["noul"]) - _logit(p))
+            if distance > worst:
+                worst, where = distance, f"request {i + 1} ({canary['requests'][i]['kind']}) {name}"
+    tolerance = float(canary["tolerance"])
+    report = {"questions": sum(len(e) for e in recorded), "max_logit_distance": round(worst, 4),
+              "tolerance": tolerance, "worst": where, "passed": worst <= tolerance}
+    if report["passed"]:
+        logger.info("decision model self-check passed: %d answers within %.3f of the recorded ones (tolerance %.2f)",
+                    report["questions"], worst, tolerance)
+        return report
+    message = (f"The decision model answers its canary requests differently from the recorded answers: "
+               f"{worst:.2f} in log-odds at {where}, above the tolerance {tolerance}. A library or code change "
+               "has likely changed how the checkpoint runs (see matching.decision_model.checkpoint_lfm3); its "
+               "scores would not be the evaluated model's. decision_model.self_check: warn or off loads it anyway.")
+    if mode == "error":
+        raise DecisionModelDrift(message)
+    logger.warning(message)
+    return report
 
 
 def d1_module(model, name: str):

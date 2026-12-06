@@ -506,6 +506,10 @@ decision_model:
   token_budget: 65536
   batch_size: 256
   compile: false
+  # On load, score fixed synthetic requests and compare with the answers recorded for this checkpoint
+  # (data/decision_model_canary.json; matching.decision_model.check_decision_model): error stops a model
+  # whose answers moved (a library or code change), warn logs it, off skips the check.
+  self_check: error
 match_quality:
   # match_quality_pass: P(reasonable) (the decision model's potentially-eligible answer) at or above this.
   # match_quality_score (the expected 0-6 match score / 6) ranks pairs; it is not a pass criterion

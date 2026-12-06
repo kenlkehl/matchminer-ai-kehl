@@ -13,3 +13,12 @@ to assign drug classes from the concept hierarchy above each drug. Only matched
 drugs' records, and for each drug a short list (by default at most 25) of
 candidate classes found by local search, reach its LLM prompts; the complete
 ontology never enters model context.
+
+# Decision-model canary
+
+- `decision_model_canary.json` holds 6 fixed decision-model requests (states and question texts) with the answers
+  known-good setups gave them, for `matching.decision_model.check_decision_model`.
+- The requests are synthetic: test-split patients and ClinicalTrials.gov cohorts of `ksg-dfci/mmai-synthetic-1226`
+  (CC-BY-NC-ND-4.0), with no patient data.
+- A model with new weights needs its own recorded answers. Record them on a GPU in bfloat16, under a setup whose
+  answers are known to be right.

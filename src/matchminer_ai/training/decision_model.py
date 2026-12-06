@@ -355,7 +355,8 @@ def train(args):
     from datasets import Dataset
     from transformers import AutoModel, AutoTokenizer, Trainer, TrainingArguments
     from transformers.trainer_utils import get_last_checkpoint
-    from matchminer_ai.matching.decision_model import checkpoint_lfm3, questions_digest
+    from matchminer_ai.matching.decision_model import (check_decision_model, checkpoint_lfm3, model_identity,
+                                                       questions_digest)
 
     data = Path(args.data_dir)
     prepared = json.loads((data / 'prepared.json').read_text())
@@ -370,6 +371,10 @@ def train(args):
     with checkpoint_lfm3():  # the LFM3 code d1-2B ships, as earlier runs trained on (matching.decision_model)
         model = AutoModel.from_pretrained(args.base_model, revision=args.base_revision, trust_remote_code=True,
                                           dtype=torch.float32)
+    if args.self_check != 'off':  # the base answers as recorded, before training changes anything (on this run's GPU)
+        device = f"cuda:{int(os.environ.get('LOCAL_RANK', 0))}" if torch.cuda.is_available() else 'cpu'
+        check_decision_model(model.to(device), model_identity({'model_name': args.base_model,
+                                                               'revision': args.base_revision}), mode=args.self_check)
     if args.attention:
         model.config.d1_attention = args.attention
     attention = model.config.d1_attention
@@ -516,6 +521,9 @@ def parser():
     b.add_argument('--base-model', default=BASE_MODEL)
     b.add_argument('--base-revision', default=BASE_REVISION)
     b.add_argument('--attention', choices=['set', 'causal'], help="Default: the checkpoint's own (d1-2B: set)")
+    b.add_argument('--self-check', choices=['error', 'warn', 'off'], default='error',
+                   help="Compare the base model's answers to fixed synthetic requests with the recorded ones before "
+                        "training (matching.decision_model.check_decision_model)")
     b.add_argument('--max-length', type=int, default=10000)
     b.add_argument('--epochs', type=float, default=1)
     b.add_argument('--max-steps', type=int, help='Optimizer steps (smoke tests); default: the epochs')

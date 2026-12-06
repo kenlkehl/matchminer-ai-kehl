@@ -106,6 +106,21 @@ pass, in-process with Transformers. It serves the match questions, the boilerpla
 | `set_size` | `null` | Questions read together after one state; `null` uses the model's trained size |
 | `token_budget`, `batch_size` | `65536`, `256` | Padded tokens per forward pass; requests per call |
 | `compile` | `false` | Compile the model |
+| `self_check` | `error` | On load, compare the answers to fixed synthetic requests with the recorded ones (below); `warn` logs a difference, `off` skips the check |
+
+**Self-check.** A loaded model scores the 6 fixed synthetic requests (28 questions) in
+`matchminer_ai/data/decision_model_canary.json`, and the answers are compared with the ones recorded for that
+checkpoint (MatchEval-1226, its local copy by contract fingerprint, and the base d1-2B).
+- **Metric:** the largest change in log-odds, with P(yes) clipped to [1e-4, 1 - 1e-4]. Above 0.5, `error` stops
+  the load with `DecisionModelDrift`.
+- **Legitimate variation:** the same model on other hardware or in another precision stayed within 0.07 (float16
+  and float32, GPU and CPU).
+- **What it caught:** transformers 5.25's own LFM3 classes read the checkpoint's partial rotary embedding as full and
+  moved the answers by 4.1 (see `checkpoint_lfm3`).
+- **Other checkpoints:** a checkpoint without recorded answers, such as a new training run, is not checked. Add its
+  answers to the file to check it.
+- **Cost:** about 3 s on a GPU at load, about 2 minutes on a CPU.
+- **Training:** `training.decision_model train` checks the base model the same way before it trains (`--self-check`).
 
 The section is read from the configuration's raw mapping:
 
