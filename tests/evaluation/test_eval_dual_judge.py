@@ -40,6 +40,9 @@ def test_claude_body_has_effort_and_no_sampling_or_structured_output_feature():
     assert not {'temperature', 'top_p', 'top_k', 'thinking'} & set(body)
     assert body['system'][0]['text'] == request['system'] and body['system'][0]['cache_control']['type'] == 'ephemeral'
     assert body['messages'] == [{'role': 'user', 'content': 'USER'}]
+    judge.structured = True  # --structured: the same request, with the schema enforced
+    assert judge.body(request, request['user'])['output_config'] == {
+        'effort': 'high', 'format': {'type': 'json_schema', 'schema': request['schema']}}
 
 
 def test_azure_body_enforces_the_strict_schema_and_parses_refusal_and_truncation():

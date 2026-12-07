@@ -10,7 +10,9 @@
 
 Both judges receive the same bytes (``requests/<component>.jsonl``), whose system text ends with the answer's JSON
 schema, with no sampling parameters. Azure and Gemini also enforce the schema (``json_schema``); Claude on Vertex
-could not (the project's organization policy forbids structured outputs for partner models, 2026-11-18). An answer that
+could not (the project's organization policy forbids structured outputs for partner models, 2026-11-18), and Claude
+through Databricks enforces it only with ``--structured`` (``output_config.format``; 2026-12-07, for answers that
+broke the schema the same way on every retry; the request bytes are unchanged and the journal row records it). An answer that
 breaks the schema or the component's coverage rules is retried once with the errors appended; refusals,
 truncation and twice-invalid answers are final and go to the adjudication queue as single-judge units. A judge
 never falls back to another model. Answers go to ``responses/<judge>/<component>.jsonl``, one row per attempt.
@@ -64,13 +66,18 @@ class ClaudeJudge:
     """Claude's requests and answers (Messages API); a subclass makes ``self.client``, ``self.model`` and
     ``self.effort``."""
 
+    structured = False
+
     def body(self, request, user):
+        # By default no output_config.format, as the first runs' Vertex judge could not use it (an organization
+        # policy): the schema is in the system text and every answer is validated. ``--structured`` (Databricks)
+        # enforces it too.
+        output = dict(effort=self.effort)
+        if self.structured:
+            output['format'] = dict(type='json_schema', schema=request['schema'])
         return dict(model=self.model, max_tokens=request['max_output_tokens'],
                     system=[dict(type='text', text=request['system'], cache_control=dict(type='ephemeral'))],
-                    messages=[dict(role='user', content=user)],
-                    # no output_config.format, as the first runs' Vertex judge could not use it (an organization
-                    # policy): the schema is in the system text and every answer is validated
-                    output_config=dict(effort=self.effort))
+                    messages=[dict(role='user', content=user)], output_config=output)
 
     def call(self, request, user):
         with self.client.messages.stream(**self.body(request, user)) as stream:
@@ -106,6 +113,7 @@ class DatabricksJudge(ClaudeJudge):
         if not self.model:
             raise SystemExit('databricks needs --model (the gateway endpoint name) or databricks.endpoints.opus')
         self.effort = args.effort
+        self.structured = bool(getattr(args, 'structured', False))
         tokens = databricks_token_provider(str(site.get('databricks.profile') or ''))
 
         def credentials(*, force_refresh=False):
@@ -304,6 +312,7 @@ def judge_one(judge, request, module, journal, args, spend):
         started = time.time()
         row = dict(request_id=request['request_id'], item_id=request['item_id'], component=request['component'],
                    judge=judge.name, model=judge.model, effort=args.effort, attempt=attempt,
+                   **({'structured': True} if getattr(judge, 'structured', False) else {}),
                    started_at=time.strftime('%Y-%m-%dT%H:%M:%S%z', time.localtime(started)))
         try:
             status, text, meta = judge.call(request, user)
@@ -349,6 +358,8 @@ def main(argv=None):
     p.add_argument('--usd-out', type=float, help='price per million output tokens')
     p.add_argument('--effort', default='high')
     p.add_argument('--retry-failed', action='store_true', help='also resend refused, truncated and invalid requests')
+    p.add_argument('--structured', action='store_true',
+                   help="databricks: enforce the answer schema with Claude's structured outputs (output_config.format)")
     p.add_argument('--dry-run', action='store_true', help='price the remaining requests; send nothing')
     p.add_argument('--model', help="databricks: the gateway endpoint name (default: the site config's "
                                    'databricks.endpoints.opus); gemini: the Vertex model (default google/gemini-4-neon)')
