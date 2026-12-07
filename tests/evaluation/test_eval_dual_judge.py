@@ -176,6 +176,52 @@ def test_units_agreement_adjudication_and_gold(tmp_path):
     assert judges['azure']['accuracy_adjudicated'] == 1.0 and judges['vertex']['accuracy_adjudicated'] == 0.0
 
 
+def test_extraction_tags_and_screen_are_decided_in_absolute_terms(tmp_path):
+    """The screen and a line's tags are chosen as the answer itself (yes or no; inclusion or exclusion; key or
+    boilerplate) and stored in the judges' terms; no choice restates the line's tag, and an earlier decision that does
+    is flagged and stays pending in the metrics."""
+    from matchminer_ai.evaluation.dual_judge.adjudication import Store
+    lines = [dict(number=1, heading='Inclusion criteria:', text='1. Adults.', criterion_type='inclusion', boilerplate=False),
+             dict(number=2, heading='Exclusion criteria:', text='1. Bleeding.', criterion_type='exclusion', boilerplate=True)]
+    judging.write_jsonl(tmp_path / 'items' / 'extraction.jsonl', [dict(
+        item_id='NCT0', trial_id='NCT0', screen='yes', stratum='s', weight=1.0, listing='synthetic listing',
+        cohort_names=['A'], cohorts=[dict(number=0, name='A', items=lines)])])
+
+    def unit(key, a, b):
+        return dict(unit_id=f'extraction:NCT0:{key}', component='extraction', item_id='NCT0', key=key,
+                    kind=key.split('/')[-1], values={'databricks': a, 'gemini': b}, compared={'databricks': a, 'gemini': b},
+                    status='disputed', details={'databricks': {}, 'gemini': {}}, stratum='s', weight=1.0, queued=True,
+                    queue_reason='disputed')
+    judging.write_jsonl(tmp_path / 'compare' / 'units.jsonl', [
+        unit('screen', 'correct', 'incorrect'), unit('c0/l1/type_tag', 'correct', 'wrong'),
+        unit('c0/l2/boilerplate_tag', 'correct', 'should_be_boilerplate')])
+    judging.write_json(tmp_path / 'compare' / 'summary.json', dict(judges=['databricks', 'gemini']))
+    store = Store(tmp_path, user='u')
+    views = {u['key']: u for u in store.item('extraction', 'NCT0')['units']}
+    assert [views['screen']['choice_labels'][c] for c in views['screen']['choices']] == [
+        'yes (as screened)', 'no (the screen is wrong)']
+    assert [views['c0/l1/type_tag']['choice_labels'][c] for c in views['c0/l1/type_tag']['choices']] == [
+        'inclusion (as tagged)', 'exclusion (the tag is wrong)']
+    tag = views['c0/l2/boilerplate_tag']
+    assert tag['choices'] == ['should_be_key', 'correct']  # key, then boilerplate (the line's tag)
+    assert tag['choice_labels']['correct'] == 'boilerplate (as tagged)'
+    assert 'already' in tag['choice_labels']['should_be_boilerplate']  # a judge's answer restating the tag
+    unit_id = 'extraction:NCT0:c0/l2/boilerplate_tag'
+    with pytest.raises(ValueError):
+        store.decide(dict(unit_id=unit_id, choice='other', value='should_be_boilerplate'))
+    judging.Journal(tmp_path / 'adjudications.jsonl').append(dict(
+        unit_id=unit_id, choice='other', value='should_be_boilerplate', at='2000-01-01T00:00:00', seen={}))
+    views = {u['key']: u for u in store.item('extraction', 'NCT0')['units']}
+    assert views['c0/l2/boilerplate_tag']['decision']['invalid']
+    assert store.state()['components']['extraction']['decided'] == 0
+
+    def agreement():
+        return dj_metrics.metrics(tmp_path)['components']['extraction']['agreement']['boilerplate_tag']
+    assert (agreement()['adjudicated'], agreement()['pending']) == (0, 1)
+    store.decide(dict(unit_id=unit_id, choice='other', value='correct'))
+    assert (agreement()['adjudicated'], agreement()['judges']['databricks']['accuracy_adjudicated']) == (1, 1.0)
+
+
 def test_awaiting_units_are_not_queued_until_the_other_judge_runs(tmp_path):
     items = [_decision_item('b-1', 'boilerplate', {'boilerplate': 'yes'}, {'boilerplate': 0.9})]
     judging.write_jsonl(tmp_path / 'items' / 'decision.jsonl', items)

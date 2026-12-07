@@ -201,6 +201,12 @@ Benchmarking tab, which finds runs under the site config's `dashboard.<mode>.ben
 PHI on loopback only, with the access token. Decisions are appended to the run's `adjudications.jsonl` (owner only)
 under the server account's user name.
 
+The extraction's screen and line tags are decided in absolute terms: the choices are the answers themselves (yes or
+no; key or boilerplate; inclusion or exclusion), each marked "as tagged" or "the tag is wrong". Judges' answers are
+shown the same way. The decision is stored in the judges' terms (`correct`, `should_be_key`, `wrong`, ...), so no
+choice can ask for the tag a line already has. A decision recorded before 2026-12-07 that does (`should_be_boilerplate`
+on a line tagged boilerplate) is flagged on its unit and counts as pending until it is decided again.
+
 ## Caveats
 
 The teacher is the reference, not clinician review: these numbers measure agreement with the teacher on real

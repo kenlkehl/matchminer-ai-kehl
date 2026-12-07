@@ -18,7 +18,7 @@ from pathlib import Path
 import random
 import statistics
 
-from matchminer_ai.evaluation.dual_judge.judging import (COMPONENTS, PRICES, compared_judges, cohen_kappa, gold, latest_decisions, log, private,  # noqa: E402
+from matchminer_ai.evaluation.dual_judge.judging import (COMPONENTS, PRICES, compared_judges, cohen_kappa, component_module, decided, gold, latest_decisions, log, private,  # noqa: E402
                      read_jsonl, usage_cost, write_json)
 from matchminer_ai.evaluation.dual_judge.compare import current_requests, final_answers  # noqa: E402
 
@@ -268,7 +268,11 @@ def decision_by_ranker(units, ref, items):
 def metrics(run_dir):
     run_dir = Path(run_dir)
     units = read_jsonl(run_dir / 'compare' / 'units.jsonl')
-    decisions = latest_decisions(read_jsonl(run_dir / 'adjudications.jsonl'))
+    by_component = {c: read_jsonl(run_dir / 'items' / f'{c}.jsonl') for c in COMPONENTS}
+    # a decision that is not one of its unit's choices (one asking for the tag a line already has) stays pending
+    decisions = decided(units, latest_decisions(read_jsonl(run_dir / 'adjudications.jsonl')),
+                        {c: {i['item_id']: i for i in rows} for c, rows in by_component.items()},
+                        {c: component_module(c) for c in COMPONENTS})
     ref = reference(units, decisions)
     judges = compared_judges(run_dir)
     result = dict(units=len(units), with_reference=len(ref), adjudications=len(decisions), judges=list(judges),
@@ -277,7 +281,7 @@ def metrics(run_dir):
         mine = [u for u in units if u['component'] == component]
         if not mine:
             continue
-        items = read_jsonl(run_dir / 'items' / f'{component}.jsonl')
+        items = by_component[component]
         entry = dict(items=len(items), judges=judge_costs(run_dir, component, judges),
                      agreement=agreement(mine, decisions, judges))
         if component == 'extraction':

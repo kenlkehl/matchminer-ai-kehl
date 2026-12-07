@@ -7,6 +7,10 @@ one). Judges appear as Judge 1 and Judge 2 in an order shuffled per unit (each s
 judges of one unit tells nothing about the next) and are named only after that unit's decision; for
 decision questions the teacher's answer and the decision model's P(yes) are shown only after a decision too, unless
 the reviewer asks to see them first. The items are PHI for the summary and decision components.
+
+The extraction's screen and line tags are decided in absolute terms (yes or no; key or boilerplate; inclusion or
+exclusion; ``judging.unit_choices``), so no choice restates the answer the extraction already has. A decision made
+before that which does (``should_be_boilerplate`` on a line tagged boilerplate) is flagged and counts as pending.
 """
 import os
 from pathlib import Path
@@ -15,7 +19,8 @@ import threading
 import time
 
 from matchminer_ai.evaluation.dual_judge.judging import (COMPONENTS, JUDGE_NAMES, Journal, compared_judges,
-                                                          component_module, latest_decisions, read_jsonl)
+                                                          component_module, decided, latest_decisions, read_jsonl,
+                                                          unit_choices)
 
 
 class Store:
@@ -43,8 +48,10 @@ class Store:
             self.by_item.setdefault((u['component'], u['item_id']), []).append(u['unit_id'])
         self.units_mtime = mtime
 
-    def decisions(self):
-        return latest_decisions(read_jsonl(self.run_dir / 'adjudications.jsonl'))
+    def decisions(self, valid=True):
+        """The latest decision per unit; with ``valid``, only those that are one of their unit's choices."""
+        latest = latest_decisions(read_jsonl(self.run_dir / 'adjudications.jsonl'))
+        return decided(self.units.values(), latest, self.items, self.modules) if valid else latest
 
     def order(self, unit_id):
         """The unit's judges as Judge 1 and Judge 2: a shuffle seeded by the unit, the same on every reload."""
@@ -74,11 +81,11 @@ class Store:
         order = self.order(unit['unit_id'])
         module = self.modules[unit['component']]
         kind = module.KINDS[unit['kind']]
-        collapse = kind.get('collapse') or {}
-        choices = list(dict.fromkeys(collapse.get(v, v) for v in kind['values']))
+        choices, labels = unit_choices(module, item, unit)
         judges = [dict(slot=n, value=unit['values'][j], compared=unit['compared'][j], detail=unit['details'][j])
                   for n, j in enumerate(order, 1)]
         row = dict(unit_id=unit['unit_id'], key=unit['key'], kind=unit['kind'], label=kind['label'], choices=choices,
+                   choice_labels=labels,
                    target=module.unit_target(item, unit['key']), status=unit['status'], queued=unit['queued'],
                    queue_reason=unit['queue_reason'], judges=judges, decision=None,
                    question=module.question(item, unit['key']) if hasattr(module, 'question') else None)
@@ -87,7 +94,8 @@ class Store:
             row['reference'] = module.reveal(item, unit['key'])
         if decision is not None:
             row['decision'] = dict(value=decision['value'], note=decision.get('note', ''), at=decision['at'],
-                                   stale=decision.get('seen') != unit['compared'])
+                                   stale=decision.get('seen') != unit['compared'],
+                                   invalid=decision['value'] not in choices)
             row['reveal'] = dict(judges={n: JUDGE_NAMES.get(j, j) for n, j in enumerate(order, 1)})
         return row
 
@@ -95,7 +103,7 @@ class Store:
         with self.lock:
             self.reload()
             item = self.items[component][item_id]
-            decisions = self.decisions()
+            decisions = self.decisions(valid=False)  # an invalid one is shown, flagged
             units = [self.unit_view(self.units[i], item, decisions, show_reference)
                      for i in self.by_item.get((component, item_id), [])]
             return dict(component=component, item_id=item_id, view=self.modules[component].view(item), units=units)
@@ -108,10 +116,8 @@ class Store:
                 raise KeyError('unknown unit')
             choice, value = body.get('choice'), body.get('value')
             if choice != 'skip':
-                module = self.modules[unit['component']]
-                kind = module.KINDS[unit['kind']]
-                allowed = {(kind.get('collapse') or {}).get(v, v) for v in kind['values']}
-                if value not in allowed:
+                item = self.items[unit['component']].get(unit['item_id'])
+                if value not in unit_choices(self.modules[unit['component']], item, unit)[0]:
                     raise ValueError('value is not one of the unit\'s choices')
             order = self.order(unit['unit_id'])
             if choice in ('judge1', 'judge2'):

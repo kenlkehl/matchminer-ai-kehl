@@ -242,6 +242,44 @@ def unit_target(item, key):
                 overall='The extraction as a whole').get(parts[0], key)
 
 
+def absolute_choices(item, key):
+    """The choices of a unit whose values compare with the extraction's own answer (the screen and a line's two
+    tags), in absolute terms: [(value, label)] in a fixed order of answers (yes, no; key, boilerplate; inclusion,
+    exclusion), plus the labels of the values no choice gives. None for the other units.
+
+    The reviewer picks the answer itself; the value stored is the judges' word for how it compares with the
+    extraction's (correct, should_be_key, wrong, ...). So no choice restates the answer the extraction already has
+    (user, 2026-12-07: "should be boilerplate" was picked on lines already tagged boilerplate)."""
+    parts = key.split('/')
+    if key == 'screen':
+        answers, current = ('yes', 'no'), str(item.get('screen', '')).lower()
+        value = {True: 'correct', False: 'incorrect'}
+        marks = ('as screened', 'the screen is wrong')
+    elif len(parts) == 3 and parts[2] in ('boilerplate_tag', 'type_tag'):
+        cohort = next((c for c in item['cohorts'] if f'c{c["number"]}' == parts[0]), None)
+        line = next((i for i in cohort['items'] if f'l{i["number"]}' == parts[1]), None) if cohort else None
+        if line is None:
+            return None
+        if parts[2] == 'boilerplate_tag':
+            answers, current = ('key', 'boilerplate'), 'boilerplate' if line['boilerplate'] else 'key'
+            value = None
+        else:
+            answers, current = ('inclusion', 'exclusion'), str(line.get('criterion_type', '')).lower()
+            value = {True: 'correct', False: 'wrong'}
+        marks = ('as tagged', 'the tag is wrong')
+    else:
+        return None
+    if current not in answers:
+        return None
+    choices = []
+    for answer in answers:
+        same = answer == current
+        stored = 'correct' if same else (value[False] if value else f'should_be_{answer}')
+        choices.append((stored, f'{answer} ({marks[0] if same else marks[1]})'))
+    others = {f'should_be_{current}': f'should be {current} (but it is {current} already)'} if value is None else {}
+    return choices, others
+
+
 # --- building (where the data lives: the extraction outputs and the frozen prompts) -------------------------------------------------
 
 def build(fidelity_dir, frozen, n, seed):

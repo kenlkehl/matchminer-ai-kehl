@@ -344,7 +344,8 @@ function Workspace({
       else if (!u) return;
       else if (e.key === "1" || e.key === "2") {
         const j = u.judges[Number(e.key) - 1];
-        if (j && j.compared !== null)
+        // a judge's answer that is not one of the unit's choices (it asks for the tag the line already has) is not taken
+        if (j && j.compared !== null && u.choices.includes(j.compared))
           decideUnit(u, j.compared, e.key === "1" ? "judge1" : "judge2");
       } else if (e.key === "s") decideUnit(u, null, "skip");
       else if (e.key === "n") {

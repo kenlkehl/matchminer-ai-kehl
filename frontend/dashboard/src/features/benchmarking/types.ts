@@ -452,6 +452,8 @@ export interface UnitDecision {
   note: string;
   at: string;
   stale: boolean;
+  /** Not one of the unit's choices (it asks for the tag the line already has); decide again. */
+  invalid?: boolean;
 }
 
 export interface UnitView {
@@ -460,6 +462,8 @@ export interface UnitView {
   kind: string;
   label: string;
   choices: string[];
+  /** Labels of values decided in absolute terms (the extraction's screen and line tags), judges' values too. */
+  choice_labels?: Record<string, string>;
   target: string;
   status: UnitStatus;
   queued: boolean;

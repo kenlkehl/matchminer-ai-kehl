@@ -103,6 +103,12 @@ function verdicts(u: UnitView, short = false): [string, ReactNode | null][] {
   ];
 }
 
+/** A unit's value as the reviewer reads it: the unit's own label (the screen and line tags are decided in absolute
+ * terms, e.g. "boilerplate (as tagged)"), else the value in words. */
+function valueLabel(u: UnitView, value: string): string {
+  return u.choice_labels?.[value] ?? words(value);
+}
+
 const BADGE: Record<string, string> = {
   disputed: "bg-red-50 text-red-700",
   single: "bg-amber-50 text-amber-800",
@@ -498,7 +504,7 @@ export function UnitCard({
       ) : null}
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
         {u.judges.map((j) => (
-          <JudgeBox key={j.slot} judge={j} question={q} onQuote={onQuote} />
+          <JudgeBox key={j.slot} judge={j} question={q} labels={u} onQuote={onQuote} />
         ))}
       </div>
       {u.reference ? <ReferenceBox reference={u.reference} question={q} /> : null}
@@ -514,7 +520,7 @@ export function UnitCard({
               onDecide(c, "other");
             }}
           >
-            {String.fromCharCode(97 + n)}) {words(c)}
+            {String.fromCharCode(97 + n)}) {valueLabel(u, c)}
           </Button>
         ))}
         <Input
@@ -542,9 +548,15 @@ export function UnitCard({
       </div>
       {u.decision ? (
         <div className="rounded-md bg-gray-50 px-3 py-1.5 text-[13px]">
-          You decided: <span className="font-semibold">{words(u.decision.value)}</span> (
+          You decided: <span className="font-semibold">{valueLabel(u, u.decision.value)}</span> (
           {decidedAt(u.decision.at)}). Judge 1 = {u.reveal?.judges["1"] ?? "?"}; Judge 2 ={" "}
           {u.reveal?.judges["2"] ?? "?"}.
+          {u.decision.invalid ? (
+            <p className="text-amber-800">
+              This decision is not one of this unit's choices: it asks for the tag the line already has. It counts
+              as pending; decide again.
+            </p>
+          ) : null}
           {u.decision.stale ? (
             <p className="text-amber-800">
               The judges' answers changed after this decision; check it again.
@@ -559,10 +571,12 @@ export function UnitCard({
 function JudgeBox({
   judge,
   question,
+  labels,
   onQuote,
 }: {
   judge: JudgePanel;
   question: Question | null;
+  labels: UnitView;
   onQuote: OnQuote;
 }) {
   return (
@@ -574,7 +588,7 @@ function JudgeBox({
         ) : (
           <>
             <span className="font-semibold">
-              {judge.compared === null ? "—" : words(judge.compared)}
+              {judge.compared === null ? "—" : valueLabel(labels, judge.compared)}
             </span>
             {judge.value !== null && judge.value !== judge.compared ? (
               <span className="text-gray-500"> ({words(judge.value)})</span>

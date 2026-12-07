@@ -313,6 +313,36 @@ def gold(unit, decisions):
     return None, 'pending'
 
 
+def unit_choices(module, item, unit):
+    """(choices, labels) of a unit: the values a reviewer may decide, in order, and a label for every value that has
+    one (a judge's too). Most units decide their kind's values (collapsed where the kind collapses), labeled by the
+    app. A unit whose values compare with the item's own answer is decided in absolute terms
+    (``module.absolute_choices``: the extraction's screen and line tags)."""
+    absolute = getattr(module, 'absolute_choices', None)
+    found = absolute(item, unit['key']) if absolute and item is not None else None
+    if found:
+        choices, others = found
+        return [value for value, _ in choices], {**others, **dict(choices)}
+    kind = module.KINDS[unit['kind']]
+    collapse = kind.get('collapse') or {}
+    return list(dict.fromkeys(collapse.get(v, v) for v in kind['values'])), {}
+
+
+def decided(units, decisions, items, modules):
+    """The decisions that are one of their unit's choices (``unit_choices``). A decision made before a unit's choices
+    were absolute can ask for the tag its line already has; it counts as pending until it is decided again."""
+    by_id = {u['unit_id']: u for u in units}
+    out = {}
+    for unit_id, decision in decisions.items():
+        unit = by_id.get(unit_id)
+        if unit is None:
+            continue
+        item = items.get(unit['component'], {}).get(unit['item_id'])
+        if decision['value'] in unit_choices(modules[unit['component']], item, unit)[0]:
+            out[unit_id] = decision
+    return out
+
+
 def cohen_kappa(pairs):
     """Cohen's kappa of (a, b) pairs; None when undefined (no pairs, or chance agreement 1)."""
     pairs = list(pairs)
@@ -333,6 +363,7 @@ def component_module(name):
 
 
 __all__ = ['COMPONENTS', 'HERE', 'JUDGE_NAMES', 'KNOWN_JUDGES', 'compared_judges', 'run_judges', 'Journal', 'check_enums', 'cohen_kappa', 'component_module', 'compared',
-           'gold', 'latest_decisions', 'log', 'make_request', 'mask', 'parse_answer', 'PRICES', 'private', 'private_dir',
-           'prompt_text', 'quote_found', 'read_jsonl', 'sha256', 'strict_schema', 'unit_status', 'usage_cost', 'write_json',
+           'decided', 'gold', 'latest_decisions', 'log', 'make_request', 'mask', 'parse_answer', 'PRICES', 'private',
+           'private_dir', 'prompt_text', 'quote_found', 'read_jsonl', 'sha256', 'strict_schema', 'unit_choices',
+           'unit_status', 'usage_cost', 'write_json',
            'write_jsonl']
