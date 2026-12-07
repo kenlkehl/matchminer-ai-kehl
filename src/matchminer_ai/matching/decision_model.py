@@ -342,13 +342,18 @@ def checkpoint_lfm3():
     The checkpoint's code (``native_lfm3``, ``native_lfm3_vl``) takes transformers' own LFM3 classes once a release has
     them, else its vendored copy. Releases to 5.22 have none, so the decision model was trained and evaluated on the
     copy, and with the ``kernels`` package installed at 0.19 (outside 5.22's supported range) its hub-kernel
-    decorators changed nothing: plain PyTorch. transformers 5.25 ships LFM3 with a rewritten short convolution, so
-    the checkpoint's ``lfm3_conv`` patch stopped loading (``can_use_lfm3_conv`` is gone), its classes' answers drift
-    from the copy's (P(yes) up to 0.07 apart on synthetic requests), and 5.25 enforces those decorators.
+    decorators changed nothing: plain PyTorch. transformers ships LFM3 from 5.23 with a rewritten short convolution,
+    so the checkpoint's ``lfm3_conv`` patch stops loading (``can_use_lfm3_conv`` is gone), its classes' answers drift
+    from the copy's (they read the config's partial RoPE differently; transformers#50853), and 5.25 enforces those
+    decorators.
 
     Inside this block ``from transformers import Lfm3...`` fails, so the checkpoint imports its copy, and
     ``transformers.integrations`` gives the copy 5.22's plain decorators. On 5.22 and before this changes nothing.
-    Only a process's first load imports the checkpoint's code, so every load goes through here."""
+    Only a process's first load imports the checkpoint's code, so every load goes through here.
+
+    MatchEval-1226 from revision 6de6f5ec (2026-12-07) does this itself: its code always takes the copy and imports
+    it without hub kernels, so there this block changes nothing. It stays for the base d1-2B at ``BASE_REVISION``,
+    MatchEval-1226's earlier revisions and local copies of them."""
     import transformers
     import transformers.integrations as integrations
 

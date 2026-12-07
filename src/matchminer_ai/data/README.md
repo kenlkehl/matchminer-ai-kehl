@@ -22,3 +22,5 @@ ontology never enters model context.
   (CC-BY-NC-ND-4.0), with no patient data.
 - A model with new weights needs its own recorded answers. Record them on a GPU in bfloat16, under a setup whose
   answers are known to be right.
+- A new revision with the same weights is added to the models of its weights' answers, once its answers match
+  them (MatchEval-1226 6de6f5ec, 2026-12-07: new loader code only, distance 0.0).

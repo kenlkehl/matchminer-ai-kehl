@@ -492,7 +492,7 @@ decision_model:
   # The published decision model, MatchEval-1226 (LiquidAI/d1-2B fine-tuned; LFM Open License v1.0), pinned:
   # its own code runs (trust_remote_code). A local checkpoint directory needs no revision.
   model_name: "ksg-dfci/MatchEval-1226"
-  revision: "7040834b637353d55ffc3a3944e52359244c2252"
+  revision: "6de6f5ece6c2ef387f1076a80066d23335fd46f0"
   backend: transformers
   device: cuda
   # auto: bfloat16 where the device computes in it natively (CUDA from Ampere on, the CPU), else float16

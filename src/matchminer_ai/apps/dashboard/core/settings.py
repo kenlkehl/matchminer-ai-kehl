@@ -55,7 +55,7 @@ RUN_DECISION_MODEL = "trialspace/models/decision_model"
 RECEIPT_FORMAT = "mmai-stage-receipt-v1"
 #: The published decision model (the run's final model, MatchEval-1226 on the Hub), when the run has none.
 PUBLISHED_DECISION_MODEL = "ksg-dfci/MatchEval-1226"
-PUBLISHED_DECISION_REVISION = "7040834b637353d55ffc3a3944e52359244c2252"
+PUBLISHED_DECISION_REVISION = "6de6f5ece6c2ef387f1076a80066d23335fd46f0"
 # EmbeddingGemma 2 needs sentence-transformers 6. The query encoder runs in its own process, by default with this
 # Python (checked 2026-11-20: the app's environment with sentence-transformers 6.1 embeds a round-3 query exactly
 # as the former separate environment did); a site may name another environment and Hub caches
