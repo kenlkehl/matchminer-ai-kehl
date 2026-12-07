@@ -3,7 +3,14 @@
 Non-PHI: a ClinicalTrials.gov listing and what the evaluation's extraction made of it (``retro_fidelity/cohorts.py``,
 ``<E>/extraction``: training's frozen programs, or a code snapshot). The judges see the listing exactly as the
 extractor saw it (title, brief summary and eligibility criteria as one document), the extractor's five prompts
-(checked against the hashes the extraction recorded), and the final cohorts with their numbered, tagged lines.
+(checked against the hashes the extraction recorded), and the final cohorts with their numbered lines.
+
+**Line tags are judged blind** (user, 2026-12-07: "do the blind tags"): the lines are shown without the extraction's
+inclusion/exclusion and key/boilerplate tags, and each judge tags every line itself under the extractor's tagging
+rules (``inclusion_or_exclusion``, ``key_or_boilerplate``). The extraction's tags are scored against the reference
+(agreed or adjudicated) in the metrics, and the adjudication app shows them only after a unit is decided. Answers
+collected before then audited the shown tags; they give no tag units. The screen, cohort set, fidelity and missing
+criteria are still audits of what the extraction produced.
 """
 from matchminer_ai.evaluation.dual_judge.judging import prompt_text, quote_found
 
@@ -35,13 +42,14 @@ SCHEMA = {
             'properties': {
                 'cohort': {'type': 'integer'},
                 'lines': {'type': 'array', 'items': {
-                    'type': 'object', 'required': ['line', 'fidelity', 'boilerplate_tag', 'type_tag', 'severity', 'note'],
+                    'type': 'object',
+                    'required': ['line', 'fidelity', 'inclusion_or_exclusion', 'key_or_boilerplate', 'severity', 'note'],
                     'properties': {
                         'line': {'type': 'integer'},
                         'fidelity': {'enum': ['verbatim', 'minor_edit', 'meaning_change', 'not_in_source',
                                               'wrong_cohort']},
-                        'boilerplate_tag': {'enum': ['correct', 'should_be_key', 'should_be_boilerplate']},
-                        'type_tag': {'enum': ['correct', 'wrong']},
+                        'inclusion_or_exclusion': {'enum': ['inclusion', 'exclusion']},
+                        'key_or_boilerplate': {'enum': ['key', 'boilerplate']},
                         'severity': {'enum': SEVERITY},
                         'note': _text}}},
                 'missing_criteria': {'type': 'array', 'items': {
@@ -58,8 +66,9 @@ KINDS = {
     'cohort_set': dict(label='Cohort set (names and merges)', values=['correct', 'defensible', 'incorrect'],
                        collapse={'correct': 'acceptable', 'defensible': 'acceptable', 'incorrect': 'incorrect'}),
     'fidelity': dict(label='Criterion copied faithfully', values=['ok', 'minor', 'major']),
-    'boilerplate_tag': dict(label='Key/boilerplate tag', values=['correct', 'should_be_key', 'should_be_boilerplate']),
-    'type_tag': dict(label='Inclusion/exclusion tag', values=['correct', 'wrong']),
+    # the judges' own tags (blind): the reference the extraction's tags are scored against
+    'boilerplate_tag': dict(label='Key or boilerplate (blind)', values=['key', 'boilerplate']),
+    'type_tag': dict(label='Inclusion or exclusion (blind)', values=['inclusion', 'exclusion']),
     'missing': dict(label='Missing criteria', values=['none', 'minor', 'major'], collapse=NO_MAJOR),
     'overall': dict(label='Overall', values=['accurate', 'minor_issues', 'major_issues'],
                     collapse={'accurate': 'no_major', 'minor_issues': 'no_major', 'major_issues': 'major'}),
@@ -97,6 +106,7 @@ def system_prompt(instructions, document='ctgov'):
 
 
 def cohort_block(cohort):
+    """A final cohort with its numbered lines under their headings, without the extraction's tags."""
     merged = cohort.get('merged_from_names') or []
     head = f'Cohort {cohort["number"]}: "{cohort["name"]}"'
     if len(merged) > 1:
@@ -106,8 +116,7 @@ def cohort_block(cohort):
         if item.get('heading') and item['heading'] != heading:
             heading = item['heading']
             lines.append(heading)
-        kind = 'boilerplate' if item['boilerplate'] else 'key'
-        lines.append(f'[{item["number"]}] ({item["criterion_type"]}; {kind}) {item["text"]}')
+        lines.append(f'[{item["number"]}] {item["text"]}')
     return '\n'.join(lines)
 
 
@@ -137,8 +146,8 @@ def render(item, instructions):
         names = '\n'.join(f'- {name}' for name in item['cohort_names'])
         body = (f'Step 1, screen answer (cancer_treatment_trial): yes\n\nStep 2, cohort names:\n{names}\n\n'
                 'Steps 3-5, the final cohorts after merging, each with its numbered criteria lines. Every line shows '
-                '[number] (inclusion or exclusion; key or boilerplate) and the text, under the heading it was '
-                'written under.\n\n' + '\n\n'.join(cohort_block(cohort) for cohort in item['cohorts']))
+                '[number] and the text, under the heading it was written under. The tags step 5 gave each line are '
+                'not shown: tag every line yourself.\n\n' + '\n\n'.join(cohort_block(cohort) for cohort in item['cohorts']))
         if item.get('other_cohorts'):
             body = (subset_note(item) + '\n\n' + body + '\n\nThe other final cohorts (cohort set and merges only):\n\n'
                     + '\n\n'.join(other_cohort_block(cohort) for cohort in item['other_cohorts']))
@@ -199,8 +208,9 @@ def units(item, answer):
             ok = line['fidelity'] in ('verbatim', 'minor_edit')
             out[f'{key}/fidelity'] = ('fidelity', 'ok' if ok else ('major' if line['severity'] == 'major' else 'minor'),
                                       detail)
-            out[f'{key}/boilerplate_tag'] = ('boilerplate_tag', line['boilerplate_tag'], detail)
-            out[f'{key}/type_tag'] = ('type_tag', line['type_tag'], detail)
+            if 'key_or_boilerplate' in line:  # a blind answer (an earlier, audit answer gives no tag units)
+                out[f'{key}/boilerplate_tag'] = ('boilerplate_tag', line['key_or_boilerplate'], detail)
+                out[f'{key}/type_tag'] = ('type_tag', line['inclusion_or_exclusion'], detail)
     return out
 
 
@@ -212,9 +222,12 @@ def view(item):
         title += f' - lines of {len(item["cohorts"])} of {len(item["cohorts"]) + len(item["other_cohorts"])} cohorts reviewed'
     others = [dict(number=c['number'], name=f'{c["name"]} (lines not reviewed)',
                    merged_from_names=c.get('merged_from_names'), items=[]) for c in item.get('other_cohorts') or []]
+    # the lines without the extraction's tags, which are judged blind (pipeline_answer shows one after its decision)
+    shown = [dict(c, items=[dict(number=i['number'], heading=i.get('heading'), text=i['text']) for i in c['items']])
+             for c in item['cohorts']]
     return dict(kind='extraction', title=title, source=dict(kind='listing', text=item['listing']),
                 screen=item['screen'], cohort_names=item['cohort_names'],
-                cohorts=sorted(item['cohorts'] + others, key=lambda c: c['number']))
+                cohorts=sorted(shown + others, key=lambda c: c['number']))
 
 
 def unit_weight(item, key):
@@ -234,8 +247,8 @@ def unit_target(item, key):
         if cohort and len(parts) > 2:
             line = next((i for i in cohort['items'] if f'l{i["number"]}' == parts[1]), None)
             if line:
-                tag = 'boilerplate' if line['boilerplate'] else 'key'
-                return f'Cohort {cohort["number"]}, line [{line["number"]}] ({line["criterion_type"]}; {tag}): {line["text"]}'
+                heading = f' under "{line["heading"].rstrip(":")}"' if line.get('heading') else ''
+                return f'Cohort {cohort["number"]}, line [{line["number"]}]{heading}: {line["text"]}'
         if cohort:
             return f'Cohort {cohort["number"]}: {cohort["name"]}'
     return dict(screen=f'Screen answer: {item["screen"]}', cohort_set='The set of final cohorts',
@@ -243,41 +256,33 @@ def unit_target(item, key):
 
 
 def absolute_choices(item, key):
-    """The choices of a unit whose values compare with the extraction's own answer (the screen and a line's two
-    tags), in absolute terms: [(value, label)] in a fixed order of answers (yes, no; key, boilerplate; inclusion,
-    exclusion), plus the labels of the values no choice gives. None for the other units.
+    """The screen unit's choices in absolute terms: [(value, label)], yes then no, each marked as screened or not, and
+    no other labels; None for the other units. The screen is an audit (the judges see the extraction's answer), so its
+    values say how the answer compares with the extraction's (correct, incorrect); the line tags are judged blind and
+    decided as the tags themselves."""
+    if key != 'screen':
+        return None
+    current = str(item.get('screen', '')).lower()
+    if current not in ('yes', 'no'):
+        return None
+    return [('correct' if answer == current else 'incorrect',
+             f'{answer} ({"as screened" if answer == current else "the screen is wrong"})')
+            for answer in ('yes', 'no')], {}
 
-    The reviewer picks the answer itself; the value stored is the judges' word for how it compares with the
-    extraction's (correct, should_be_key, wrong, ...). So no choice restates the answer the extraction already has
-    (user, 2026-12-07: "should be boilerplate" was picked on lines already tagged boilerplate)."""
+
+def pipeline_answer(item, key):
+    """What the extraction itself answered for a unit judged blind (a line's tag), shown only after its decision;
+    None for the other units."""
     parts = key.split('/')
-    if key == 'screen':
-        answers, current = ('yes', 'no'), str(item.get('screen', '')).lower()
-        value = {True: 'correct', False: 'incorrect'}
-        marks = ('as screened', 'the screen is wrong')
-    elif len(parts) == 3 and parts[2] in ('boilerplate_tag', 'type_tag'):
-        cohort = next((c for c in item['cohorts'] if f'c{c["number"]}' == parts[0]), None)
-        line = next((i for i in cohort['items'] if f'l{i["number"]}' == parts[1]), None) if cohort else None
-        if line is None:
-            return None
-        if parts[2] == 'boilerplate_tag':
-            answers, current = ('key', 'boilerplate'), 'boilerplate' if line['boilerplate'] else 'key'
-            value = None
-        else:
-            answers, current = ('inclusion', 'exclusion'), str(line.get('criterion_type', '')).lower()
-            value = {True: 'correct', False: 'wrong'}
-        marks = ('as tagged', 'the tag is wrong')
-    else:
+    if len(parts) != 3 or parts[2] not in ('boilerplate_tag', 'type_tag'):
         return None
-    if current not in answers:
+    cohort = next((c for c in item['cohorts'] if f'c{c["number"]}' == parts[0]), None)
+    line = next((i for i in cohort['items'] if f'l{i["number"]}' == parts[1]), None) if cohort else None
+    if line is None:
         return None
-    choices = []
-    for answer in answers:
-        same = answer == current
-        stored = 'correct' if same else (value[False] if value else f'should_be_{answer}')
-        choices.append((stored, f'{answer} ({marks[0] if same else marks[1]})'))
-    others = {f'should_be_{current}': f'should be {current} (but it is {current} already)'} if value is None else {}
-    return choices, others
+    if parts[2] == 'boilerplate_tag':
+        return dict(label="The extraction's tag", value='boilerplate' if line['boilerplate'] else 'key')
+    return dict(label="The extraction's tag", value=str(line['criterion_type']).lower())
 
 
 # --- building (where the data lives: the extraction outputs and the frozen prompts) -------------------------------------------------

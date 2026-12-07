@@ -351,9 +351,11 @@ export function ItemHeader({ item }: { item: AdjudicationItem }) {
                     ) : null}
                     <p>
                       <span className="text-gray-500 tabular-nums">[{line.number}]</span>{" "}
-                      <span className="text-gray-500">
-                        ({line.criterion_type}; {line.boilerplate ? "boilerplate" : "key"})
-                      </span>{" "}
+                      {line.criterion_type !== undefined ? (
+                        <span className="text-gray-500">
+                          ({line.criterion_type}; {line.boilerplate ? "boilerplate" : "key"}){" "}
+                        </span>
+                      ) : null}
                       {line.text}
                     </p>
                   </div>
@@ -551,10 +553,17 @@ export function UnitCard({
           You decided: <span className="font-semibold">{valueLabel(u, u.decision.value)}</span> (
           {decidedAt(u.decision.at)}). Judge 1 = {u.reveal?.judges["1"] ?? "?"}; Judge 2 ={" "}
           {u.reveal?.judges["2"] ?? "?"}.
+          {u.reveal?.pipeline ? (
+            <>
+              {" "}
+              {u.reveal.pipeline.label}:{" "}
+              <span className="font-semibold">{words(u.reveal.pipeline.value)}</span>.
+            </>
+          ) : null}
           {u.decision.invalid ? (
             <p className="text-amber-800">
-              This decision is not one of this unit's choices: it asks for the tag the line already has. It counts
-              as pending; decide again.
+              This decision is not one of this unit's choices (it was made under earlier choices). It counts as
+              pending; decide again.
             </p>
           ) : null}
           {u.decision.stale ? (

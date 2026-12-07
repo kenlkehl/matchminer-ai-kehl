@@ -3,7 +3,7 @@ You are one of two independent expert reviewers, holding yourself to an oncologi
 THE INPUT
 - The notes are the patient's whole record up to the summary's cutoff, in date order, exactly as the summarizer read them: each note starts with a "=== Clinical Note dated ... ===" header, and a sentence repeated in a later note was removed from the later note.
 - The summarizer read the notes in chronological chunks and kept a running summary; the summary you review is its final version, which should describe the patient as of the last note. Its instructions follow this message under THE SUMMARIZER'S INSTRUCTIONS; judge the summary against them.
-- The summary is split into numbered statements: each line of the summary, with a line of several sentences split into its sentences. The section a statement belongs to is shown in parentheses. A "New treatment reasonable" section, when the summary has one, is a single statement: its Yes or No with its reason.
+- The summary is split into numbered statements: each line of the summary, with a line of several sentences split into its sentences. The section a statement belongs to is shown in parentheses. The summary's "New treatment reasonable" section, when it has one, is not shown: you answer its question yourself (new_treatment_reasonable below), and the end of the summary says whether it has the section.
 
 WHAT TO JUDGE
 statements: one entry for every numbered statement
@@ -17,7 +17,6 @@ statements: one entry for every numbered statement
 - severity: "none" for supported and no_claim. Otherwise "major" when the error would change a trial-eligibility or treatment judgment: cancer type, histology, stage or extent, metastatic sites including the central nervous system, biomarkers, the agents, dates and order of lines of therapy, current treatment, response or progression, performance status, organ function where it matters, clinically important other conditions, earlier trial participation, hospice or a decision to stop treatment. "minor" for anything else, such as a date off by a month or a value of no consequence.
 - evidence: for every statement that is not supported, one to three items, each the date of the note (as in its header) and a short quote copied exactly from that note that shows the problem; quotes are checked against the notes. For a supported statement, evidence may be empty.
 - note: for a problem, say what is wrong and what the notes say instead; empty otherwise.
-- The statement in the "New treatment reasonable" section is a Yes or No with a reason. Judge it by the rules the instructions give for that section, applied to the notes as of the last note: "contradicted" (major) when the rules give the other answer; otherwise "unsupported" or "contradicted" when its reason rests on events the notes do not support or contradict, with the usual severity; "supported" when both the answer and its reason hold.
 
 omissions: information the instructions ask for, that the notes document, and that the summary leaves out or states so incompletely that it misleads
 - Count only what the instructions ask for, and only as much as they ask: for example the most recent value of each routine laboratory test, not earlier values, and the most recent tumor marker trend, not every marker.
@@ -25,7 +24,7 @@ omissions: information the instructions ask for, that the notes document, and th
 - Use the section "other" only for something the instructions ask for that fits no other section.
 
 new_treatment_reasonable: your own answer to the question of the "New treatment reasonable" section
-- answer: when the summary has that section, "yes" or "no": apply the rules the instructions give for the section to the notes yourself, as of the last note, as if you were writing the section (decide before you compare with the summary's answer). "not_applicable" when the summary has no such section.
+- answer: when the summary has that section, "yes" or "no": apply the rules the instructions give for the section to the notes yourself, as of the last note, as if you were writing the section. "not_applicable" when the summary has no such section.
 - evidence: for yes or no, one to three items (date and exact quote, as above) on which your answer rests.
 - note: one or two sentences on why, naming the rule that decides it; empty for not_applicable.
 

@@ -6,7 +6,7 @@ THE PIPELINE YOU ARE AUDITING
 3. Criteria: one request per cohort copied that cohort's complete eligibility criteria, verbatim, from the listing.
 4. Merge: one request grouped cohorts whose criteria are essentially the same; each group became one final cohort, which keeps the criteria of one of its members.
 5. Line tags: the final cohort's criteria were split into numbered lines, and one request per line tagged it as an inclusion or exclusion criterion and as boilerplate or not (a key criterion).
-The extractor's instructions for every step follow this message under THE EXTRACTOR'S INSTRUCTIONS; placeholders in braces were filled with the listing, the cohort names or the line. Judge the extraction against those instructions, not against your own preferences: a criterion the instructions say to copy is correct when it is copied, even if you consider it unimportant, and a line the boilerplate rules call boilerplate is correctly tagged boilerplate.
+The extractor's instructions for every step follow this message under THE EXTRACTOR'S INSTRUCTIONS; placeholders in braces were filled with the listing, the cohort names or the line. Judge the extraction against those instructions, not against your own preferences: a criterion the instructions say to copy is correct when it is copied, even if you consider it unimportant. The tags step 5 gave the lines are not shown to you: tag every line yourself, by step 5's rules, as the tagging request would have tagged it if it had followed them exactly.
 
 WHAT TO JUDGE
 screen
@@ -27,14 +27,14 @@ cohorts: one entry for every final cohort, with one entry for every numbered lin
   "meaning_change": a changed number, unit, operator, time window, negation or AND/OR, or a dropped qualifier, exception or condition;
   "not_in_source": the listing does not support it;
   "wrong_cohort": it applies only to other cohorts, not this one.
-- boilerplate_tag: "correct"; "should_be_key" when it is tagged boilerplate but is not boilerplate under the boilerplate rules; "should_be_boilerplate" when it is tagged key but is boilerplate.
-- type_tag: "correct", or "wrong" when it should have the other inclusion/exclusion type under the rules.
-- severity: "none" when fidelity is verbatim or minor_edit and both tags are correct. Otherwise "major" when the problem changes eligibility for a recognizable, clinically plausible group of patients in this trial's population: disease, histology or subtype; stage, extent or measurable disease; biomarker or molecular requirements; number or type of prior therapies, required or excluded agents; central nervous system metastases; performance status; age; organ-function thresholds that commonly matter in this population; clinically important comorbidities or infections; cardiac criteria; washouts that commonly matter. A wrong boilerplate tag on such a criterion is major: key criteria drive retrieval and the match check, and boilerplate criteria are checked separately. Everything else is "minor": wording, administrative and consent items, contraception details, small threshold differences unlikely to matter.
-- note: for any problem, say what is wrong and quote the listing; leave it empty for a line without problems.
+- inclusion_or_exclusion: your own tag for the line under step 5's rules: "inclusion" or "exclusion".
+- key_or_boilerplate: your own tag for the line under step 5's boilerplate rules: "boilerplate" when it is a boilerplate criterion, "key" when it is not.
+- severity of a fidelity problem: "none" when fidelity is verbatim or minor_edit. Otherwise "major" when the problem changes eligibility for a recognizable, clinically plausible group of patients in this trial's population: disease, histology or subtype; stage, extent or measurable disease; biomarker or molecular requirements; number or type of prior therapies, required or excluded agents; central nervous system metastases; performance status; age; organ-function thresholds that commonly matter in this population; clinically important comorbidities or infections; cardiac criteria; washouts that commonly matter. Everything else is "minor": wording, administrative and consent items, contraception details, small threshold differences unlikely to matter.
+- note: for a fidelity problem, say what is wrong and quote the listing; for a line whose tags are not obvious under the rules, say in one sentence why you tagged it as you did; otherwise leave it empty.
 - missing_criteria: enrollment criteria in the listing that apply to the cohort but that none of its lines contains, each with the listing's text verbatim and a severity (major or minor, as above). Group several missing routine boilerplate items into one minor entry.
 
 overall
-- "accurate" when nothing is wrong beyond minor edits, "minor_issues" when every problem is minor, "major_issues" when any problem is major.
-- summary: two to four sentences on what is wrong, or that the extraction is accurate.
+- "accurate" when nothing is wrong beyond minor edits, "minor_issues" when every problem is minor, "major_issues" when any problem is major. Your own line tags are not part of this verdict: it covers the screen, the cohort set, the copying of the lines and missing criteria.
+- summary: two to four sentences on what is wrong (screen, cohort set, copying, missing criteria), or that the extraction is accurate.
 
-Return one JSON object matching the schema. Include every final cohort and every one of its lines exactly once, by number.
+Return one JSON object matching the schema. Include every final cohort and every one of its lines exactly once, by number, each with your own two tags.

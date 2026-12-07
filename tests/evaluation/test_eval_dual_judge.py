@@ -83,16 +83,18 @@ def test_summary_statements_split_sections_lines_and_sentences():
     assert rubric_summary.validate({'statements': [{'n': 1}, {'n': 1}]}, {'statements': 2})
 
 
-def test_summary_new_treatment_section_is_one_statement_and_the_judges_own_answer_is_a_unit():
+def test_summary_new_treatment_is_withheld_and_answered_blind_by_the_judges():
     summary = ('Age: 61\nTreatment history:\n# 7/2020-present: letrozole\n\nOther relevant history:\nECOG 1.\n\n'
                'New treatment reasonable:\nYes: progression on CT 3/2021. Nothing new started since.')
     parts = rubric_summary.statements(summary)
-    assert parts[-1] == {'n': 4, 'section': 'New treatment reasonable',
-                         'text': 'Yes: progression on CT 3/2021. Nothing new started since.'}
+    assert [p['section'] for p in parts] == ['Age', 'Treatment history', 'Other relevant history']
     item = dict(notes='=== Clinical Note dated 2021-03-01 ===\nCT shows progression.', statements=parts,
                 new_treatment=rubric_summary.summary_new_treatment(summary))
     assert item['new_treatment'] == 'yes'
-    answer = dict(statements=[dict(n=n, verdict='supported', severity='none', evidence=[], note='') for n in range(1, 5)],
+    _, user = rubric_summary.render(item, dict(primer='p', question='q'))
+    assert 'progression on CT 3/2021' not in user and 'not shown' in user
+    assert rubric_summary.pipeline_answer(item, 'new_treatment') == dict(label="The summary's answer", value='yes')
+    answer = dict(statements=[dict(n=n, verdict='supported', severity='none', evidence=[], note='') for n in range(1, 4)],
                   omissions=[], overall='acceptable', summary='',
                   new_treatment_reasonable=dict(answer='no', evidence=[dict(date='2021-03-01', quote='CT shows progression')],
                                                 note=''))
@@ -176,50 +178,58 @@ def test_units_agreement_adjudication_and_gold(tmp_path):
     assert judges['azure']['accuracy_adjudicated'] == 1.0 and judges['vertex']['accuracy_adjudicated'] == 0.0
 
 
-def test_extraction_tags_and_screen_are_decided_in_absolute_terms(tmp_path):
-    """The screen and a line's tags are chosen as the answer itself (yes or no; inclusion or exclusion; key or
-    boilerplate) and stored in the judges' terms; no choice restates the line's tag, and an earlier decision that does
-    is flagged and stays pending in the metrics."""
+def test_extraction_line_tags_are_judged_and_adjudicated_blind(tmp_path):
+    """The judges see the lines without the extraction's tags and tag them themselves; the adjudication view leaves the
+    tags out and names the extraction's after the decision; metrics score the extraction's tags against the reference;
+    the screen stays an audit, decided as yes or no."""
     from matchminer_ai.evaluation.dual_judge.adjudication import Store
     lines = [dict(number=1, heading='Inclusion criteria:', text='1. Adults.', criterion_type='inclusion', boilerplate=False),
-             dict(number=2, heading='Exclusion criteria:', text='1. Bleeding.', criterion_type='exclusion', boilerplate=True)]
-    judging.write_jsonl(tmp_path / 'items' / 'extraction.jsonl', [dict(
-        item_id='NCT0', trial_id='NCT0', screen='yes', stratum='s', weight=1.0, listing='synthetic listing',
-        cohort_names=['A'], cohorts=[dict(number=0, name='A', items=lines)])])
+             dict(number=2, heading='Exclusion criteria:', text='1. Bleeding.', criterion_type='exclusion', boilerplate=False)]
+    item = dict(item_id='NCT0', trial_id='NCT0', screen='yes', stratum='s', weight=1.0, listing='1. Adults. 1. Bleeding.',
+                cohort_names=['A'], cohorts=[dict(number=0, name='A', items=lines)])
+    block = rubric_extraction.cohort_block(item['cohorts'][0])
+    assert '[2] 1. Bleeding.' in block and 'key' not in block and 'exclusion;' not in block
+    judging.write_jsonl(tmp_path / 'items' / 'extraction.jsonl', [item])
 
-    def unit(key, a, b):
-        return dict(unit_id=f'extraction:NCT0:{key}', component='extraction', item_id='NCT0', key=key,
-                    kind=key.split('/')[-1], values={'databricks': a, 'gemini': b}, compared={'databricks': a, 'gemini': b},
-                    status='disputed', details={'databricks': {}, 'gemini': {}}, stratum='s', weight=1.0, queued=True,
-                    queue_reason='disputed')
-    judging.write_jsonl(tmp_path / 'compare' / 'units.jsonl', [
-        unit('screen', 'correct', 'incorrect'), unit('c0/l1/type_tag', 'correct', 'wrong'),
-        unit('c0/l2/boilerplate_tag', 'correct', 'should_be_boilerplate')])
-    judging.write_json(tmp_path / 'compare' / 'summary.json', dict(judges=['databricks', 'gemini']))
+    def answer(tag):
+        return dict(screen=dict(verdict='correct', reason='r'), cohort_set=dict(
+            missing_cohorts=[], spurious_cohorts=[], wrong_merges=[], missed_merges=[], verdict='correct', reason='r'),
+            cohorts=[dict(cohort=0, missing_criteria=[], lines=[
+                dict(line=1, fidelity='verbatim', inclusion_or_exclusion='inclusion', key_or_boilerplate='key',
+                     severity='none', note=''),
+                dict(line=2, fidelity='verbatim', inclusion_or_exclusion='exclusion', key_or_boilerplate=tag,
+                     severity='none', note='')])], overall='accurate', summary='s')
+    judging.write_jsonl(tmp_path / 'requests' / 'extraction.jsonl', [dict(request_id='r1', item_id='NCT0')])
+    for judge, tag in (('databricks', 'key'), ('gemini', 'boilerplate')):
+        judging.write_jsonl(tmp_path / 'responses' / judge / 'extraction.jsonl', [dict(
+            request_id='r1', item_id='NCT0', component='extraction', judge=judge, attempt=1, final=True, status='ok',
+            answer=answer(tag))])
+    units, _ = dj_compare.compare(tmp_path)
+    status = {u['key']: (u['status'], u['compared']['gemini']) for u in units if u['kind'].endswith('_tag')}
+    assert status['c0/l2/boilerplate_tag'] == ('disputed', 'boilerplate')
+    assert status['c0/l1/type_tag'] == ('agreed', 'inclusion')
     store = Store(tmp_path, user='u')
-    views = {u['key']: u for u in store.item('extraction', 'NCT0')['units']}
+    found = store.item('extraction', 'NCT0')
+    assert 'boilerplate' not in found['view']['cohorts'][0]['items'][1]
+    views = {u['key']: u for u in found['units']}
+    tag = views['c0/l2/boilerplate_tag']
+    assert tag['choices'] == ['key', 'boilerplate'] and 'key' not in tag['target'].split(':', 1)[0]
     assert [views['screen']['choice_labels'][c] for c in views['screen']['choices']] == [
         'yes (as screened)', 'no (the screen is wrong)']
-    assert [views['c0/l1/type_tag']['choice_labels'][c] for c in views['c0/l1/type_tag']['choices']] == [
-        'inclusion (as tagged)', 'exclusion (the tag is wrong)']
-    tag = views['c0/l2/boilerplate_tag']
-    assert tag['choices'] == ['should_be_key', 'correct']  # key, then boilerplate (the line's tag)
-    assert tag['choice_labels']['correct'] == 'boilerplate (as tagged)'
-    assert 'already' in tag['choice_labels']['should_be_boilerplate']  # a judge's answer restating the tag
-    unit_id = 'extraction:NCT0:c0/l2/boilerplate_tag'
     with pytest.raises(ValueError):
-        store.decide(dict(unit_id=unit_id, choice='other', value='should_be_boilerplate'))
-    judging.Journal(tmp_path / 'adjudications.jsonl').append(dict(
-        unit_id=unit_id, choice='other', value='should_be_boilerplate', at='2000-01-01T00:00:00', seen={}))
-    views = {u['key']: u for u in store.item('extraction', 'NCT0')['units']}
-    assert views['c0/l2/boilerplate_tag']['decision']['invalid']
-    assert store.state()['components']['extraction']['decided'] == 0
-
-    def agreement():
-        return dj_metrics.metrics(tmp_path)['components']['extraction']['agreement']['boilerplate_tag']
-    assert (agreement()['adjudicated'], agreement()['pending']) == (0, 1)
-    store.decide(dict(unit_id=unit_id, choice='other', value='correct'))
-    assert (agreement()['adjudicated'], agreement()['judges']['databricks']['accuracy_adjudicated']) == (1, 1.0)
+        store.decide(dict(unit_id='extraction:NCT0:c0/l2/boilerplate_tag', choice='other', value='correct'))
+    after = {u['key']: u for u in store.decide(dict(unit_id='extraction:NCT0:c0/l2/boilerplate_tag', choice='other',
+                                                    value='boilerplate'))['units']}
+    assert after['c0/l2/boilerplate_tag']['reveal']['pipeline'] == dict(label="The extraction's tag", value='key')
+    results = dj_metrics.metrics(tmp_path)['components']['extraction']['results']
+    assert results['lines tagged key that should be boilerplate']['rate'] == 0.5  # line 2 of the two lines
+    assert results['lines with a wrong inclusion/exclusion tag']['rate'] == 0.0
+    # an earlier audit answer (tags shown) gives no tag units
+    legacy = answer('key')
+    for line in legacy['cohorts'][0]['lines']:
+        del line['inclusion_or_exclusion'], line['key_or_boilerplate']
+        line.update(boilerplate_tag='correct', type_tag='correct')
+    assert not [k for k in rubric_extraction.units(item, legacy) if k.endswith('_tag')]
 
 
 def test_awaiting_units_are_not_queued_until_the_other_judge_runs(tmp_path):

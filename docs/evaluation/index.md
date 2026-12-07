@@ -154,17 +154,25 @@ and `AZURE_OPENAI_DEPLOYMENT`) with an Entra token from the Azure CLI (`--az`), 
 401 or 403; a run that holds its answers too compares the pair `--judges` names. `judge_worker --dry-run` prices the remaining
 requests without sending any, and `--max-usd` caps a judge's spending. The judge prompts are `prompts/judge.*.txt`.
 
-A summary with a New treatment reasonable section (the summary's third section) has it judged as one statement, by
-the rules the summarizer's instructions give for it, and each judge also answers the section's question itself
-(`new_treatment_reasonable`: yes, no, or not_applicable without the section). That answer is a `new_treatment` unit,
-compared, adjudicated and given a reference like the others; metrics report how often the summary's own answer differs
-from the reference, and in which direction. Answers collected before the field existed stay readable, without that
-unit.
+**Blind tags** (user, 2026-12-07). The pipeline's categorical tags are judged blind, so that a judge (and the
+adjudicator) cannot lean toward the answer shown:
+- **Extraction line tags:** the lines are shown without their inclusion/exclusion and key/boilerplate tags, and each
+  judge tags every line itself under the extractor's step-5 rules (`inclusion_or_exclusion`, `key_or_boilerplate`).
+  The two judges' tags are compared with each other; the reference (agreed or adjudicated) scores the extraction's
+  own tags in the metrics (wrong key/boilerplate tag, in each direction, and wrong inclusion/exclusion tag). The
+  screen, the cohort set, fidelity and missing criteria are still audits of what the extraction produced. Answers
+  collected earlier, which audited the shown tags, give no tag units.
+- **New treatment reasonable:** the summary's section is left out of the statements shown, and each judge answers its
+  question from the notes under the summarizer's rules (`new_treatment_reasonable`: yes, no, or not_applicable
+  without the section). That answer is a `new_treatment` unit; metrics report how often the summary's own answer
+  differs from the reference, and in which direction.
 
 A synthetic judge run builds its items from a synthetic fidelity run: `build_items --synthetic-notes
 <all_synthetic_notes.parquet> --synthetic-summaries <patient_summaries_with_spaces.parquet> --synthetic-prompts
 <the prompts of the code snapshot that wrote the summaries> --components summary decision`. The extraction component
-needs the extraction stage's per-trial checkpoints, which the n=5000 run did not keep.
+needs the extraction stage's per-trial checkpoints, which the n=5000 run did not keep; a ctgov extraction that kept
+them (such as the all-ctgov one) can be judged as a real-style build of the extraction component alone, from a folder
+laid out as a fidelity run's `extraction/`.
 
 **A run on a fidelity run's ranker lists and newer outputs** (2026-12-05):
 - **Decision pairs:** `python -m matchminer_ai.evaluation.dual_judge.pairs --fidelity-dir E --lists E/lists_d
@@ -201,11 +209,11 @@ Benchmarking tab, which finds runs under the site config's `dashboard.<mode>.ben
 PHI on loopback only, with the access token. Decisions are appended to the run's `adjudications.jsonl` (owner only)
 under the server account's user name.
 
-The extraction's screen and line tags are decided in absolute terms: the choices are the answers themselves (yes or
-no; key or boilerplate; inclusion or exclusion), each marked "as tagged" or "the tag is wrong". Judges' answers are
-shown the same way. The decision is stored in the judges' terms (`correct`, `should_be_key`, `wrong`, ...), so no
-choice can ask for the tag a line already has. A decision recorded before 2026-12-07 that does (`should_be_boilerplate`
-on a line tagged boilerplate) is flagged on its unit and counts as pending until it is decided again.
+Units judged blind are adjudicated blind: the item view and the unit leave out the pipeline's own tag or answer, the
+choices are the tags themselves (key or boilerplate; inclusion or exclusion; yes or no), and the pipeline's answer is
+shown with the judges' names after the decision. The screen is decided as yes or no, each marked "as screened" or
+"the screen is wrong", and stored in the judges' terms (correct or incorrect). A decision that is not one of its
+unit's choices is flagged on its unit and counts as pending until it is decided again.
 
 ## Caveats
 

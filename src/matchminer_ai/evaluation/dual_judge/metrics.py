@@ -187,18 +187,35 @@ def reference(units, decisions):
     return out
 
 
-def extraction_results(units, ref):
+def extraction_results(units, ref, items=()):
+    """Extraction rates. The line tags are judged blind: the extraction's own tag (from the items) is scored against
+    the reference tag."""
     def rows(kind, positive):
         return [(u['item_id'], u['weight'], int(ref[u['unit_id']] in positive))
                 for u in units if u['kind'] == kind and u['unit_id'] in ref]
+    from matchminer_ai.evaluation.dual_judge.rubric_extraction import pipeline_answer
+    by_id = {i['item_id']: i for i in items}
+
+    def tags(kind, wrong=None):
+        """(item, weight, flag) per line with a reference: the extraction's tag differs from it (``wrong``: only
+        the extraction's tag ``wrong[0]`` where the reference is ``wrong[1]``)."""
+        out = []
+        for u in units:
+            if u['kind'] != kind or u['unit_id'] not in ref or u['item_id'] not in by_id:
+                continue
+            mine = (pipeline_answer(by_id[u['item_id']], u['key']) or {}).get('value')
+            flag = mine != ref[u['unit_id']] if wrong is None else (mine, ref[u['unit_id']]) == wrong
+            out.append((u['item_id'], u['weight'], int(flag)))
+        return out
     return {
         'screen correct': rate(rows('screen', {'correct'})),
         'cohort set acceptable (correct or defensible)': rate(rows('cohort_set', {'acceptable'})),
         'lines with a fidelity error': rate(rows('fidelity', {'minor', 'major'})),
         'lines with a major fidelity error': rate(rows('fidelity', {'major'})),
-        'lines with a wrong key/boilerplate tag': rate(rows('boilerplate_tag', {'should_be_key', 'should_be_boilerplate'})),
-        'lines tagged boilerplate that should be key': rate(rows('boilerplate_tag', {'should_be_key'})),
-        'lines with a wrong inclusion/exclusion tag': rate(rows('type_tag', {'wrong'})),
+        'lines with a wrong key/boilerplate tag': rate(tags('boilerplate_tag')),
+        'lines tagged boilerplate that should be key': rate(tags('boilerplate_tag', ('boilerplate', 'key'))),
+        'lines tagged key that should be boilerplate': rate(tags('boilerplate_tag', ('key', 'boilerplate'))),
+        'lines with a wrong inclusion/exclusion tag': rate(tags('type_tag')),
         'cohorts missing a major criterion': rate(rows('missing', {'major'})),
         'trials with major issues overall': rate(rows('overall', {'major'})),
     }
@@ -285,10 +302,11 @@ def metrics(run_dir):
         entry = dict(items=len(items), judges=judge_costs(run_dir, component, judges),
                      agreement=agreement(mine, decisions, judges))
         if component == 'extraction':
-            entry['results'] = extraction_results(mine, ref)
+            entry['results'] = extraction_results(mine, ref, items)
             documents = {i['item_id']: i.get('document') for i in items}
             if len(set(documents.values()) - {None}) > 1:  # an OA run: protocol and listing extractions apart
-                entry['by_document'] = {d: extraction_results([u for u in mine if documents[u['item_id']] == d], ref)
+                entry['by_document'] = {d: extraction_results([u for u in mine if documents[u['item_id']] == d], ref,
+                                                              items)
                                         for d in sorted(set(documents.values()) - {None})}
         elif component == 'summary':
             entry['results'] = summary_results(mine, ref, items)

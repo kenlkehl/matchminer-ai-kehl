@@ -6,10 +6,11 @@ the event's notes exactly as the summarizer read them (sorted by date, repeated 
 ``matchminer_ai.patients.prepare``), and the final summary split into numbered statements. Per-chunk running
 summaries were not kept, so the whole record is judged against the final summary.
 
-A summary with a New treatment reasonable section (the third section, since 2026-11-30) has it judged too: as one
-statement, and by each judge's own answer to the section's question under the summarizer's rules
-(``new_treatment_reasonable``), which becomes a ``new_treatment`` unit whose reference the summary's answer is scored
-against. Answers collected before the field existed stay readable (they just have no such unit).
+A summary's New treatment reasonable section (the third section, since 2026-11-30) is judged blind (user,
+2026-12-07: "do the blind tags"): the section is left out of the statements shown, and each judge answers its question
+from the notes under the summarizer's rules (``new_treatment_reasonable``). That answer is a ``new_treatment`` unit,
+the reference the summary's own answer (``item['new_treatment']``) is scored against; the adjudication app shows the
+summary's answer only after the unit is decided.
 """
 import re
 
@@ -60,7 +61,7 @@ KINDS = {
     'omission': dict(label='Omissions in a section', values=['none', 'minor', 'major'], collapse=NO_MAJOR),
     'overall': dict(label='Overall', values=['acceptable', 'minor_issues', 'major_issues'],
                     collapse={'acceptable': 'no_major', 'minor_issues': 'no_major', 'major_issues': 'major'}),
-    'new_treatment': dict(label='New treatment reasonable (the reviewer\'s own answer)', values=['yes', 'no']),
+    'new_treatment': dict(label='New treatment reasonable (blind)', values=['yes', 'no']),
 }
 
 _SENTENCE = re.compile(r'(?<=[.;!?])\s+(?=[A-Z#(])')
@@ -68,7 +69,8 @@ _SENTENCE = re.compile(r'(?<=[.;!?])\s+(?=[A-Z#(])')
 
 def statements(summary):
     """The summary's numbered statements: each nonblank line, a line of several sentences split into them, with the
-    section (the latest heading seen; a heading line with text after its colon is itself a statement)."""
+    section (the latest heading seen; a heading line with text after its colon is itself a statement). The New
+    treatment reasonable section is left out: it is judged blind (``summary_new_treatment`` keeps its answer)."""
     out, section = [], 'Summary'
     for raw in summary.splitlines():
         line = raw.strip()
@@ -82,8 +84,7 @@ def statements(summary):
                 continue
             if head in ('treatment history', 'other relevant history', 'new treatment reasonable'):
                 line = rest
-        if section == NEW_TREATMENT_SECTION:  # its answer and reason are one claim
-            out.append(dict(n=len(out) + 1, section=section, text=line))
+        if section == NEW_TREATMENT_SECTION:  # judged blind: not shown
             continue
         for sentence in _SENTENCE.split(line):
             if sentence.strip():
@@ -106,7 +107,11 @@ def render(item, instructions):
         numbered.append(f'[{s["n"]}] {s["text"]}')
     user = (f'<clinical_notes>\n{item["notes"]}\n</clinical_notes>\n\n'
             '<summary>\nThe summary under review, as numbered statements under the sections they belong to:\n\n'
-            + '\n'.join(numbered) + '\n</summary>')
+            + '\n'.join(numbered) + '\n\n' + ('(The summary also has a New treatment reasonable section, not shown: '
+                                               'answer its question yourself in new_treatment_reasonable.)'
+                                               if item.get('new_treatment') is not None else
+                                               '(The summary has no New treatment reasonable section.)')
+            + '\n</summary>')
     return system_prompt(instructions), user
 
 
@@ -162,6 +167,13 @@ def units(item, answer):
         out['new_treatment'] = ('new_treatment', own['answer'],
                                 dict(own, evidence=_grounded(own.get('evidence') or [], notes)))
     return out
+
+
+def pipeline_answer(item, key):
+    """The summary's own New treatment reasonable answer, shown only after its blind unit is decided."""
+    if key == 'new_treatment' and item.get('new_treatment') in ('yes', 'no'):
+        return dict(label="The summary's answer", value=item['new_treatment'])
+    return None
 
 
 def view(item):

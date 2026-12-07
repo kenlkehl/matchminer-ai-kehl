@@ -8,9 +8,10 @@ judges of one unit tells nothing about the next) and are named only after that u
 decision questions the teacher's answer and the decision model's P(yes) are shown only after a decision too, unless
 the reviewer asks to see them first. The items are PHI for the summary and decision components.
 
-The extraction's screen and line tags are decided in absolute terms (yes or no; key or boilerplate; inclusion or
-exclusion; ``judging.unit_choices``), so no choice restates the answer the extraction already has. A decision made
-before that which does (``should_be_boilerplate`` on a line tagged boilerplate) is flagged and counts as pending.
+Units judged blind (the extraction's line tags, the summary's New treatment reasonable answer; user, 2026-12-07) are
+decided blind too: the item view and the unit leave out the pipeline's own answer, which is shown with the judges'
+names after the decision (``module.pipeline_answer``). The screen is decided in absolute terms (yes or no,
+``judging.unit_choices``). A decision that is not one of its unit's choices is flagged and counts as pending.
 """
 import os
 from pathlib import Path
@@ -96,7 +97,9 @@ class Store:
             row['decision'] = dict(value=decision['value'], note=decision.get('note', ''), at=decision['at'],
                                    stale=decision.get('seen') != unit['compared'],
                                    invalid=decision['value'] not in choices)
-            row['reveal'] = dict(judges={n: JUDGE_NAMES.get(j, j) for n, j in enumerate(order, 1)})
+            row['reveal'] = dict(judges={n: JUDGE_NAMES.get(j, j) for n, j in enumerate(order, 1)},
+                                 pipeline=module.pipeline_answer(item, unit['key'])
+                                 if hasattr(module, 'pipeline_answer') else None)
         return row
 
     def item(self, component, item_id, show_reference=False):

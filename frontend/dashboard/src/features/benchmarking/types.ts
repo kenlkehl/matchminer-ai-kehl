@@ -385,8 +385,9 @@ export interface ItemSource {
 export interface CohortLine {
   number: number;
   text: string;
-  criterion_type: string;
-  boilerplate: boolean;
+  /** Absent in a judge run's view: the line tags are judged and adjudicated blind. */
+  criterion_type?: string;
+  boilerplate?: boolean;
   heading?: string | null;
 }
 
@@ -472,7 +473,8 @@ export interface UnitView {
   decision: UnitDecision | null;
   question: Question | null;
   reference?: Reference;
-  reveal?: { judges: Record<string, string> };
+  /** After a decision: the judges' names and, for a unit judged blind, the pipeline's own answer. */
+  reveal?: { judges: Record<string, string>; pipeline?: { label: string; value: string } | null };
 }
 
 export interface AdjudicationItem {
