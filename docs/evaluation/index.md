@@ -152,7 +152,7 @@ config's `vertex.project`, with Application Default Credentials and the answer s
 (`--judge azure`, the second judge until 2026-11-23) uses `--endpoint` and `--deployment` (or `AZURE_OPENAI_ENDPOINT`
 and `AZURE_OPENAI_DEPLOYMENT`) with an Entra token from the Azure CLI (`--az`), refreshed every 30 minutes and on a
 401 or 403; a run that holds its answers too compares the pair `--judges` names. `judge_worker --dry-run` prices the remaining
-requests without sending any, and `--max-usd` caps a judge's spending. The judge prompts are `prompts/judge.*.txt`.
+requests without sending any, and `--max-usd` caps a judge's spending. Claude's answers are checked against the schema written in the request; `--structured` also has the gateway enforce it (for answers that break it the same way on every retry), with the request unchanged and the journal row marked. The judge prompts are `prompts/judge.*.txt`.
 
 **Blind tags** (user, 2026-12-07). The pipeline's categorical tags are judged blind, so that a judge (and the
 adjudicator) cannot lean toward the answer shown:
