@@ -19,13 +19,20 @@ Options for a run on newer outputs (user, 2026-12-05):
 - ``--decision-pairs``: a ``dual_judge.pairs`` stage; the decision component is then every task of its pairs
   (``rubric_decision.build_pairs``) instead of the per-task sample (``--match-pairs``, ``--boilerplate-pairs``,
   ``--criteria-lines``).
+
+The ``new_treatment`` component (user, 2026-12-08: the summaries' New treatment reasonable calls, judged blind) is
+built only when named, alone: ``--components new_treatment`` with the OA summarization's outputs (``--oa-summaries``,
+``--oa-patients``, ``--oa-notes``, ``--summarizer-prompts``; ``rubric_new_treatment.build_oa``), or with the
+``--synthetic-*`` sources and ``--fidelity-dir`` for a pilot. ``--new-treatment-yes`` and ``--new-treatment-no`` set
+the patients drawn per summary call, ``--recent-days`` the window before the snapshot's latest note. ``--judges``
+names the two judges the dry run prices (default Databricks Opus and Gemini).
 """
 import argparse
 from pathlib import Path
 import time
 
 HERE = Path(__file__).resolve().parent
-from matchminer_ai.evaluation.dual_judge.judging import (COMPONENTS, DEFAULT_PAIR, component_module, log, make_request, private, private_dir,  # noqa: E402
+from matchminer_ai.evaluation.dual_judge.judging import (COMPONENTS, DEFAULT_COMPONENTS, DEFAULT_PAIR, component_module, log, make_request, private, private_dir,  # noqa: E402
                      sha256, write_json, write_jsonl)
 from matchminer_ai.evaluation.dual_judge import judge_worker
 from matchminer_ai.training.paths import PACKAGE, no_phi
@@ -65,6 +72,15 @@ def build_component(name, args):
     elif name == 'summary':
         items, instructions, design = module.build(args.fidelity_dir, args.denominators, args.summary_events, args.seed,
                                                    summaries_folder=args.summaries)
+    elif name == 'new_treatment':
+        sizes = dict(yes=args.new_treatment_yes, no=args.new_treatment_no)
+        if args.synthetic_notes:
+            items, instructions, design = module.build_synthetic(
+                args.fidelity_dir, dict(notes=args.synthetic_notes, summaries=args.synthetic_summaries,
+                                        prompts=args.synthetic_prompts), sizes, args.seed)
+        else:
+            items, instructions, design = module.build_oa(args.oa_summaries, args.oa_patients, args.oa_notes,
+                                                          args.summarizer_prompts, sizes, args.seed, args.recent_days)
     elif args.decision_pairs:
         items, instructions, design = module.build_pairs(args.fidelity_dir, args.decision_pairs)
     else:
@@ -91,7 +107,7 @@ def main(argv=None):
                    help="a synthetic run: the n=5000 run's patient_summaries_with_spaces.parquet")
     p.add_argument('--synthetic-prompts', type=Path,
                    help="a synthetic run: the prompts folder of the code snapshot that wrote those summaries")
-    p.add_argument('--components', nargs='+', default=list(COMPONENTS), choices=COMPONENTS)
+    p.add_argument('--components', nargs='+', default=list(DEFAULT_COMPONENTS), choices=COMPONENTS)
     p.add_argument('--seed', type=int, default=42)
     p.add_argument('--extraction-trials', type=int, default=10)
     p.add_argument('--summary-events', type=int, default=8)
@@ -103,12 +119,30 @@ def main(argv=None):
     p.add_argument('--summaries', type=Path, help='a folder of newer summaries of the drawn events, judged instead')
     p.add_argument('--list-summary-events', type=Path, help='write the drawn summary events to this file and stop')
     p.add_argument('--decision-pairs', type=Path, help='a dual_judge.pairs stage: judge every task of its pairs')
+    p.add_argument('--oa-summaries', type=Path, help="new_treatment: the OA summarization's summaries folder")
+    p.add_argument('--oa-patients', type=Path, help="new_treatment: the OA summarization's patients.parquet")
+    p.add_argument('--oa-notes', type=Path, help="new_treatment: the OA summarization's local notes folder")
+    p.add_argument('--summarizer-prompts', type=Path,
+                   help='new_treatment: the prompts folder of the code snapshot that wrote the OA summaries')
+    p.add_argument('--new-treatment-yes', type=int, default=100, help='new_treatment: patients drawn with a Yes call')
+    p.add_argument('--new-treatment-no', type=int, default=100, help='new_treatment: patients drawn with a No call')
+    p.add_argument('--recent-days', type=int, default=90,
+                   help="new_treatment: a patient's latest note within this many days of the snapshot's latest note")
+    p.add_argument('--judges', nargs=2, default=list(DEFAULT_PAIR), help='the two judges the dry run prices')
     p.add_argument('--rebuild', nargs='+', default=[], choices=COMPONENTS,
                    help='rebuild these components: their items and requests move to superseded/<time>/, and answers to '
                         'requests that did not change still count (answers are matched by request id)')
     args = p.parse_args(argv)
     synthetic = bool(args.synthetic_notes)
-    if args.oa_trials:
+    oa_summaries = 'new_treatment' in args.components and not synthetic
+    if 'new_treatment' in args.components and args.components != ['new_treatment']:
+        p.error('new_treatment has its own sample: build it alone (--components new_treatment)')
+    if oa_summaries:
+        if not (args.oa_summaries and args.oa_patients and args.oa_notes and args.summarizer_prompts):
+            p.error('new_treatment needs --oa-summaries, --oa-patients, --oa-notes and --summarizer-prompts (or the '
+                    '--synthetic-* sources and --fidelity-dir for a pilot)')
+        args.denominators = Path('oa')  # no denominators: names the source in the build settings
+    elif args.oa_trials:
         if args.components != ['extraction'] or not args.extraction_prompts or args.fidelity_dir:
             p.error('--oa-trials judges the extraction component only (--components extraction), with '
                     '--extraction-prompts and no --fidelity-dir')
@@ -138,7 +172,7 @@ def main(argv=None):
     source = (f'synthetic:{args.synthetic_notes.name}+{args.synthetic_summaries.name}' if synthetic
               else args.denominators.name)
     settings = dict(seed=args.seed, fidelity_dir=args.fidelity_dir.name if args.fidelity_dir else
-                    f'oa:{args.oa_trials.name}', denominators=source,
+                    f'oa:{(args.oa_trials or args.oa_summaries).name}', denominators=source,
                     sizes=dict(extraction=args.extraction_trials, summary=args.summary_events,
                                decision=dict(match=args.match_pairs, boilerplate=args.boilerplate_pairs,
                                              criteria=args.criteria_lines)))
@@ -147,6 +181,12 @@ def main(argv=None):
             {f.name: f.read_text() for f in sorted(args.extraction_prompts.glob('trial.cohorts.*.user.txt'))}))
     if args.summaries:
         settings['sizes']['summary'] = dict(events=args.summary_events, summaries=args.summaries.name)
+    if 'new_treatment' in args.components:
+        prompts = args.synthetic_prompts if synthetic else args.summarizer_prompts
+        settings['sizes']['new_treatment'] = dict(
+            yes=args.new_treatment_yes, no=args.new_treatment_no, recent_days=None if synthetic else args.recent_days,
+            summaries=(args.synthetic_summaries if synthetic else args.oa_summaries).name,
+            prompts=sha256((prompts / 'patient.serial.user.primer.txt').read_text()))
     if args.decision_pairs:
         from matchminer_ai.training.trialspace import stage
         settings['sizes']['decision'] = dict(pairs=stage.receipt_id(args.decision_pairs))
@@ -183,7 +223,7 @@ def main(argv=None):
         kept = sum(r['request_id'] in old_ids for r in requests)
         log(f'{name}: {len(items)} items, {len(requests)} requests ({kept} unchanged from the previous build), '
             f'{chars / 1e6:.2f}M characters (largest {manifest["components"][name]["max_request_chars"] / 1e6:.2f}M)')
-    for judge in DEFAULT_PAIR:
+    for judge in args.judges:
         judge_worker.main(['--run-dir', str(args.run_dir), '--judge', judge, '--dry-run',
                            '--components', *[c for c in COMPONENTS if (args.run_dir / 'requests' / f'{c}.jsonl').exists()]])
     return 0

@@ -251,6 +251,41 @@ def summary_results(units, ref, items=()):
     return out
 
 
+def new_treatment_results(units, ref, items):
+    """The summary's New treatment reasonable call (``item['call']``) against the reference answer, as a screening
+    test for "a new treatment is reasonable": weighted to the population the patients were drawn from (the sample is
+    stratified by the call). Also agreement by note volume, and the rules the reference rests on (the judges' rules
+    where a judge gave the reference answer)."""
+    by_id = {i['item_id']: i for i in items}
+    graded = [(u, ref[u['unit_id']], by_id[u['item_id']]['call']) for u in units
+              if u['kind'] == 'new_treatment' and u['unit_id'] in ref and u['item_id'] in by_id
+              and by_id[u['item_id']].get('call') in ('yes', 'no')]
+
+    def rows(keep, flag):
+        return [(u['item_id'], u['weight'], int(flag(gold, call))) for u, gold, call in graded if keep(gold, call)]
+    out = {
+        'summary call differs from the reference': rate(rows(lambda g, c: True, lambda g, c: g != c)),
+        'reference Yes (weighted prevalence)': rate(rows(lambda g, c: True, lambda g, c: g == 'yes')),
+        'PPV: reference Yes among summary Yes calls': rate(rows(lambda g, c: c == 'yes', lambda g, c: g == 'yes')),
+        'NPV: reference No among summary No calls': rate(rows(lambda g, c: c == 'no', lambda g, c: g == 'no')),
+        'sensitivity: summary Yes among reference Yes': rate(rows(lambda g, c: g == 'yes', lambda g, c: c == 'yes')),
+        'specificity: summary No among reference No': rate(rows(lambda g, c: g == 'no', lambda g, c: c == 'no')),
+    }
+    volumes = sorted({str(u.get('stratum') or '').split('/')[-1] for u, _, _ in graded})
+    out['by note volume'] = {v: rate([(u['item_id'], u['weight'], int(truth != call)) for u, truth, call in graded
+                                      if str(u.get('stratum') or '').split('/')[-1] == v]) for v in volumes}
+    rules = defaultdict(lambda: dict(agree=0, summary_wrong=0))
+    for u, truth, call in graded:
+        given = sorted({(d or {}).get('rule') for j, d in (u.get('details') or {}).items()
+                        if u['values'].get(j) == truth and (d or {}).get('rule')})
+        name = given[0] if len(given) == 1 else 'judges differ' if given else 'adjudicated (no judge)'
+        rules[f'{truth}: {name}']['agree' if truth == call else 'summary_wrong'] += 1
+    out['by reference rule'] = dict(sorted(rules.items()))
+    out['borderline (either judge)'] = sum(any((d or {}).get('borderline') for d in (u.get('details') or {}).values())
+                                           for u, _, _ in graded)
+    return out
+
+
 def decision_results(units, ref, items):
     by_id = {i['item_id']: i for i in items}
     out = {}
@@ -310,6 +345,8 @@ def metrics(run_dir):
                                         for d in sorted(set(documents.values()) - {None})}
         elif component == 'summary':
             entry['results'] = summary_results(mine, ref, items)
+        elif component == 'new_treatment':
+            entry['results'] = new_treatment_results(mine, ref, items)
         else:
             entry['results'] = decision_results(mine, ref, items)
             by_ranker = decision_by_ranker(mine, ref, items)
@@ -386,6 +423,18 @@ def report(result):
                         lines.append(f'| {name} | {family} | {r["n"]} | {r["reference_yes"]} | '
                                      f'{ci(r["teacher_accuracy"])} | {ci(r["model_auroc"], "value")} | '
                                      f'{ci(r["model_brier"], "value")} |')
+        elif component == 'new_treatment':
+            lines += ['| Measure | Units | Items | Rate (95% CI) |', '|---|---|---|---|']
+            for name, r in results.items():
+                if isinstance(r, dict) and 'rate' in r:
+                    lines.append(f'| {name} | {r["n"]} | {r["items"]} | {ci(r)} |')
+            lines += ['', f'Units either judge marked borderline: {results["borderline (either judge)"]}.', '',
+                      '| Note volume: summary call differs | Units | Rate (95% CI) |', '|---|---|---|']
+            for volume, r in results['by note volume'].items():
+                lines.append(f'| {volume} | {r["n"]} | {ci(r)} |')
+            lines += ['', '| Reference: the rule it rests on | Summary agrees | Summary wrong |', '|---|---|---|']
+            for rule, counts in results['by reference rule'].items():
+                lines.append(f'| {rule} | {counts["agree"]} | {counts["summary_wrong"]} |')
         elif entry.get('by_document'):
             names = list(entry['by_document'])
             lines += ['| Measure | ' + ' | '.join(f'{d}: units | {d}: rate (95% CI)' for d in names) + ' |',

@@ -46,7 +46,7 @@ import type {
 
 const route = getRouteApi("/_app/benchmarking/judge/$runId/");
 
-const COMPONENTS = ["extraction", "summary", "decision"];
+const COMPONENTS = ["extraction", "summary", "decision", "new_treatment"];
 
 /** The rubric modules' unit kinds (rubric_*.py KINDS labels). */
 export const KIND_LABELS: Record<string, string> = {

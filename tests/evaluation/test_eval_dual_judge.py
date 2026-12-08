@@ -8,6 +8,7 @@ import pytest
 
 from matchminer_ai.evaluation.dual_judge import compare as dj_compare
 from matchminer_ai.evaluation.dual_judge import judge_worker, judging, rubric_decision, rubric_extraction, rubric_summary
+from matchminer_ai.evaluation.dual_judge import rubric_new_treatment
 from matchminer_ai.evaluation.dual_judge import metrics as dj_metrics
 
 
@@ -301,3 +302,53 @@ def test_protocol_rubric_wording_and_whole_cohort_line_subsets():
     assert rubric_extraction.line_subset(cohorts[:2], 'NCT1', 'protocol', seed=42, cap=300) == (cohorts[:2], [])
     item = dict(weight=2.0, line_weight_factor=1.5)
     assert rubric_extraction.unit_weight(item, 'c1/l3/fidelity') == 3.0 and rubric_extraction.unit_weight(item, 'screen') == 2.0
+
+
+def test_new_treatment_call_is_judged_blind_and_scored_as_a_screening_test(tmp_path):
+    from matchminer_ai.llm.prompts import load_prompt_text
+    rules = rubric_new_treatment.section_rules(load_prompt_text('patient.serial.user.primer.txt'))
+    assert '1. there is a new cancer diagnosis' in rules and 'basal cell' in rules
+    notes = '=== Clinical Note dated 2026-10-01 ===\nCT shows progression of liver metastases.'
+    items = [dict(item_id=f'T00{n}', stratum=f'{call}/under_20k', weight=w, call=call, call_text=f'{call.title()}: x{n}',
+                  notes=notes, note_rows=1, as_of='2026-10-01', first_shown=None)
+             for n, (call, w) in enumerate([('yes', 1.0), ('yes', 1.0), ('no', 9.0), ('no', 9.0)], 1)]
+    system, user = rubric_new_treatment.render(items[0], dict(rules=rules))
+    assert rules in system and 'x1' not in system + user and '2026-10-01' in user
+    yes = dict(answer='yes', rule='progression', evidence=[dict(date='2026-10-01', quote='CT shows progression')],
+               reason='r', borderline=False)
+    no = dict(yes, answer='no', rule='no_condition')
+    assert rubric_new_treatment.validate(yes, {}) == []
+    assert rubric_new_treatment.validate(dict(yes, rule='no_condition'), {})  # a No rule under a Yes answer
+    assert rubric_new_treatment.pipeline_answer(items[0], 'new_treatment')['text'] == 'Yes: x1'
+    judging.write_jsonl(tmp_path / 'items' / 'new_treatment.jsonl', items)
+    judging.write_jsonl(tmp_path / 'requests' / 'new_treatment.jsonl',
+                        [dict(request_id=str(n), item_id=i['item_id']) for n, i in enumerate(items)])
+    # calls yes, yes, no, no; judges: T001 yes, T002 no (summary wrong), T003 no, T004 disputed (decided yes)
+    for judge, answers in (('vertex', [yes, no, no, yes]), ('gemini', [yes, no, no, no])):
+        judging.write_jsonl(tmp_path / 'responses' / judge / 'new_treatment.jsonl',
+                            [dict(_answer(str(n), judge, i['item_id'], a), component='new_treatment')
+                             for n, (i, a) in enumerate(zip(items, answers))])
+    units, summary = dj_compare.compare(tmp_path)
+    assert summary['components']['new_treatment']['units']['disputed'] == 1
+    assert rubric_new_treatment.units(items[0], yes)['new_treatment'][2]['evidence'][0]['grounded']
+    judging.Journal(tmp_path / 'adjudications.jsonl').append(
+        dict(unit_id='new_treatment:T004:new_treatment', choice='judge1', value='yes', at='2026-12-08T10:00:00'))
+    results = dj_metrics.metrics(tmp_path)['components']['new_treatment']['results']
+    assert results['PPV: reference Yes among summary Yes calls']['rate'] == 0.5
+    assert results['NPV: reference No among summary No calls']['rate'] == 0.5
+    assert results['sensitivity: summary Yes among reference Yes']['rate'] == 0.1  # weights 1 (T001) and 9 (T004)
+    assert results['by reference rule']['no: no_condition'] == dict(agree=1, summary_wrong=1)  # T003, T002
+
+
+def test_new_treatment_sample_is_proportional_within_a_call_and_long_records_keep_recent_notes():
+    import pandas as pd
+    patients = {f'p{n}': ('yes' if n < 40 else 'no', 1_000 if n % 4 else 400_000) for n in range(200)}
+    chosen, design = rubric_new_treatment.draw(patients, dict(yes=8, no=8), seed=1)
+    assert design['sampled'] == {'yes/under_20k': 6, 'yes/20k_80k': 0, 'yes/80k_300k': 2, 'yes/300k_plus': 0,
+                                 'no/under_20k': 6, 'no/20k_80k': 0, 'no/80k_300k': 2, 'no/300k_plus': 0}
+    weights = {stratum: w for _, _, stratum, w in chosen}
+    assert weights['yes/under_20k'] == 30 / 6 and len(chosen) == 16
+    frame = pd.DataFrame(dict(patient_id='p', note_date=['2026-01-01', '2026-02-01', '2026-03-01'],
+                              note_text=['A' * 500 + '.', 'B' * 500 + '.', 'C' * 500 + '.']))
+    text, first = rubric_new_treatment.fit_notes(frame, cap=1300)
+    assert first == '2026-02-01' and 'A' * 500 not in text and 'C' * 500 in text

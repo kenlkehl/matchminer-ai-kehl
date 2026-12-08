@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Send a run directory's requests to one judge and journal the answers (resumable; safe to rerun).
 
+  vertex      Claude Opus 5.5 on Vertex AI (``anthropic[vertex]``; Application Default Credentials and the site
+              config's vertex.project, region global). The route of the first runs (until 2026-11-21) and again of
+              the New treatment reasonable eval (user, 2026-12-08: both judges through Vertex, at full price, while
+              the terms of the Anthropic BAA and its access paths are unclear)
   databricks  Claude Opus 5.5 through a Databricks AI Gateway (``anthropic`` and ``databricks-sdk``; --model, else the
               site config's databricks.endpoints.opus; the site config's databricks.host and databricks.profile)
   gemini      Gemini 4 Neon on Vertex (the OpenAI-compatible chat route; Application Default Credentials and the site
@@ -17,13 +21,14 @@ breaks the schema or the component's coverage rules is retried once with the err
 truncation and twice-invalid answers are final and go to the adjudication queue as single-judge units. A judge
 never falls back to another model. Answers go to ``responses/<judge>/<component>.jsonl``, one row per attempt.
 
-Needs only the standard library, plus ``anthropic`` and ``databricks-sdk`` for the databricks judge and ``google-auth`` for
-the gemini judge, so it runs on any machine that
+Needs only the standard library, plus ``anthropic`` and ``databricks-sdk`` for the databricks judge, ``anthropic[vertex]``
+for the vertex judge and ``google-auth`` for the gemini judge, so it runs on any machine that
 can read and write the run directory (mode 600/700: run it as the owner).
 
   python judge_worker.py --run-dir RUN --judge databricks --dry-run        # price the remaining requests
   python judge_worker.py --run-dir RUN --judge databricks --limit 1        # one live request per component
   python judge_worker.py --run-dir RUN --judge gemini
+  python judge_worker.py --run-dir RUN --judge vertex --components new_treatment
   python judge_worker.py --run-dir RUN --judge azure \\
       --endpoint https://<resource>.openai.azure.com/openai/v1 --deployment <gpt-6.1-sol deployment>
 """
@@ -43,16 +48,17 @@ from matchminer_ai.evaluation.dual_judge.judging import (COMPONENTS, PRICES, Jou
                      private, read_jsonl, usage_cost)
 
 FINAL = ('ok', 'refusal', 'max_tokens', 'invalid')
-# Claude goes through the Databricks gateway only (user, 2026-11-21: all Claude inference through Databricks, for
-# cost). Runs judged earlier on Vertex keep their answers under responses/vertex, which compare and metrics still read.
+# Claude went through the Databricks gateway only from 2026-11-21 (user: for cost); the New treatment reasonable eval
+# (user, 2026-12-08) sends it on Vertex again, beside Gemini. Earlier Vertex answers stay readable under responses/vertex.
 DEFAULTS = dict(
+    vertex=dict(model='claude-opus-5-5', concurrency=8, min_interval=0.0, **PRICES['vertex']),
     databricks=dict(model=None, concurrency=16, min_interval=0.0, **PRICES['databricks']),  # the gateway endpoint name
     azure=dict(model=None, concurrency=3, min_interval=2.0, **PRICES['azure']),  # Azure deployments are named by the user
     gemini=dict(model='google/gemini-4-neon', concurrency=8, min_interval=0.5, **PRICES['gemini']),
 )
 # --dry-run estimates, from the Opus smoke run (2026-11-18): output tokens per request with some margin for a judge
 # that reasons longer, and characters per input token (clinical notes and criteria tokenize densely: ~2.0)
-EXPECTED_OUTPUT = dict(extraction=5000, summary=10000, decision=1000)
+EXPECTED_OUTPUT = dict(extraction=5000, summary=10000, decision=1000, new_treatment=6000)
 CHARS_PER_TOKEN = 2.0
 
 
@@ -92,6 +98,23 @@ class ClaudeJudge:
         if status == 'refusal' and getattr(message, 'stop_details', None):
             meta['refusal_category'] = getattr(message.stop_details, 'category', None)
         return status, text, meta
+
+
+class VertexJudge(ClaudeJudge):
+    """Claude on Vertex AI (the anthropic SDK's Vertex client; Application Default Credentials). The project's
+    organization policy forbids structured outputs for partner models, so the schema is only in the system text."""
+    name = 'vertex'
+
+    def __init__(self, args):
+        from anthropic import AnthropicVertex
+        from matchminer_ai.llm.connections import vertex_project
+        project = args.project or vertex_project()
+        if not project:
+            raise SystemExit("vertex needs --project or the site config's vertex.project")
+        if getattr(args, 'structured', False):
+            raise SystemExit('--structured is refused on Vertex (an organization policy forbids structured outputs)')
+        self.model, self.effort = args.model, args.effort
+        self.client = AnthropicVertex(project_id=project, region=args.region, max_retries=8, timeout=3600)
 
 
 class DatabricksJudge(ClaudeJudge):
@@ -348,7 +371,7 @@ def judge_one(judge, request, module, journal, args, spend):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--run-dir', required=True, type=Path)
-    p.add_argument('--judge', required=True, choices=('databricks', 'gemini', 'azure'))
+    p.add_argument('--judge', required=True, choices=('vertex', 'databricks', 'gemini', 'azure'))
     p.add_argument('--components', nargs='+', default=list(COMPONENTS), choices=COMPONENTS)
     p.add_argument('--limit', type=int, help='at most this many new requests per component (a live test)')
     p.add_argument('--concurrency', type=int)
@@ -361,8 +384,11 @@ def main(argv=None):
     p.add_argument('--structured', action='store_true',
                    help="databricks: enforce the answer schema with Claude's structured outputs (output_config.format)")
     p.add_argument('--dry-run', action='store_true', help='price the remaining requests; send nothing')
-    p.add_argument('--model', help="databricks: the gateway endpoint name (default: the site config's "
-                                   'databricks.endpoints.opus); gemini: the Vertex model (default google/gemini-4-neon)')
+    p.add_argument('--model', help="vertex: the Claude model (default claude-opus-5-5); databricks: the gateway endpoint name "
+                                   "(default: the site config's databricks.endpoints.opus); gemini: the Vertex model "
+                                   '(default google/gemini-4-neon)')
+    p.add_argument('--project', help="vertex: the Vertex project (default: the site config's vertex.project)")
+    p.add_argument('--region', default='global', help='vertex: the Vertex region (default global)')
     p.add_argument('--endpoint', default=os.environ.get('AZURE_OPENAI_ENDPOINT'))
     p.add_argument('--deployment', default=os.environ.get('AZURE_OPENAI_DEPLOYMENT'))
     p.add_argument('--az', default='az', help='Azure CLI executable for Entra tokens')
@@ -400,7 +426,7 @@ def main(argv=None):
         return 0
     if not work:
         return 0
-    judge = dict(databricks=DatabricksJudge, gemini=GeminiJudge, azure=AzureJudge)[args.judge](args)
+    judge = dict(vertex=VertexJudge, databricks=DatabricksJudge, gemini=GeminiJudge, azure=AzureJudge)[args.judge](args)
     modules = {c: component_module(c) for c in args.components}
     journals = {c: Journal(args.run_dir / 'responses' / args.judge / f'{c}.jsonl') for c in args.components}
     budget, gate = dict(spent=spent), threading.Lock()

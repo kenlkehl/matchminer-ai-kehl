@@ -364,6 +364,13 @@ export function ItemHeader({ item }: { item: AdjudicationItem }) {
             </div>
           ))}
         </>
+      ) : v.kind === "new_treatment" ? (
+        <p className="text-gray-600">
+          The source pane shows the patient's notes as the summarizer read them
+          {v.first_shown ? `, from ${v.first_shown} (earlier notes are left out of this very long record)` : ""};
+          the most recent note is dated {v.as_of}. Decide the call yourself under the summarizer's rules; the
+          summary's own call and its reason appear only after you decide.
+        </p>
       ) : v.kind === "summary" ? (
         <div className="flex flex-col gap-0.5 text-[13px]">
           {v.statements.map((s, i) => (
@@ -558,6 +565,9 @@ export function UnitCard({
               {" "}
               {u.reveal.pipeline.label}:{" "}
               <span className="font-semibold">{words(u.reveal.pipeline.value)}</span>.
+              {u.reveal.pipeline.text ? (
+                <span className="whitespace-pre-wrap text-gray-700"> {u.reveal.pipeline.text}</span>
+              ) : null}
             </>
           ) : null}
           {u.decision.invalid ? (

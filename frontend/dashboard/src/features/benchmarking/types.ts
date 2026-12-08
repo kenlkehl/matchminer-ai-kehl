@@ -415,6 +415,13 @@ export type ItemView =
     }
   | { kind: "summary"; title: string; source: ItemSource; statements: Statement[] }
   | {
+      kind: "new_treatment";
+      title: string;
+      source: ItemSource;
+      as_of: string;
+      first_shown?: string | null;
+    }
+  | {
       kind: "decision";
       title: string;
       source: ItemSource;
@@ -474,7 +481,10 @@ export interface UnitView {
   question: Question | null;
   reference?: Reference;
   /** After a decision: the judges' names and, for a unit judged blind, the pipeline's own answer. */
-  reveal?: { judges: Record<string, string>; pipeline?: { label: string; value: string } | null };
+  reveal?: {
+    judges: Record<string, string>;
+    pipeline?: { label: string; value: string; text?: string } | null;
+  };
 }
 
 export interface AdjudicationItem {

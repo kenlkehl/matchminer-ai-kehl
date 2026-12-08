@@ -22,10 +22,14 @@ import re
 import threading
 import time
 
-COMPONENTS = ('extraction', 'summary', 'decision')
+COMPONENTS = ('extraction', 'summary', 'decision', 'new_treatment')
+# The components a run builds by default; new_treatment (the summary's New treatment reasonable call alone, user
+# 2026-12-08) has its own sample and is built only when named.
+DEFAULT_COMPONENTS = ('extraction', 'summary', 'decision')
 # The judges a run can hold answers from; a run compares the two whose answers it holds (run_judges). judge_worker
-# sends to databricks, gemini and azure: vertex is the Claude route of runs judged before 2026-11-21, kept to read
-# them. Gemini 4 Neon is the second judge since 2026-11-23 (user), in place of GPT-6.1 Sol.
+# sends to vertex, databricks, gemini and azure: vertex is the Claude route of runs judged before 2026-11-21 and of
+# the New treatment reasonable eval (user, 2026-12-08). Gemini 4 Neon is the second judge since 2026-11-23 (user), in
+# place of GPT-6.1 Sol.
 KNOWN_JUDGES = ('vertex', 'databricks', 'gemini', 'azure')
 JUDGE_NAMES = dict(vertex='Claude Opus 5.5 (Vertex)', databricks='Claude Opus 5.5 (Databricks)',
                    gemini='Gemini 4 Neon (Vertex)', azure='GPT-6.1 Sol (Azure)')
@@ -357,12 +361,12 @@ def cohen_kappa(pairs):
 
 
 def component_module(name):
-    """The component's rubric module (rubric_extraction, rubric_summary, rubric_decision)."""
+    """The component's rubric module (rubric_extraction, rubric_summary, rubric_decision, rubric_new_treatment)."""
     import importlib
     return importlib.import_module(f'matchminer_ai.evaluation.dual_judge.rubric_{name}')
 
 
-__all__ = ['COMPONENTS', 'HERE', 'JUDGE_NAMES', 'KNOWN_JUDGES', 'compared_judges', 'run_judges', 'Journal', 'check_enums', 'cohen_kappa', 'component_module', 'compared',
+__all__ = ['COMPONENTS', 'DEFAULT_COMPONENTS', 'HERE', 'JUDGE_NAMES', 'KNOWN_JUDGES', 'compared_judges', 'run_judges', 'Journal', 'check_enums', 'cohen_kappa', 'component_module', 'compared',
            'decided', 'gold', 'latest_decisions', 'log', 'make_request', 'mask', 'parse_answer', 'PRICES', 'private',
            'private_dir', 'prompt_text', 'quote_found', 'read_jsonl', 'sha256', 'strict_schema', 'unit_choices',
            'unit_status', 'usage_cost', 'write_json',
