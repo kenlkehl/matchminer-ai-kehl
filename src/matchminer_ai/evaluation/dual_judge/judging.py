@@ -27,9 +27,8 @@ COMPONENTS = ('extraction', 'summary', 'decision', 'new_treatment')
 # 2026-12-08) has its own sample and is built only when named.
 DEFAULT_COMPONENTS = ('extraction', 'summary', 'decision')
 # The judges a run can hold answers from; a run compares the two whose answers it holds (run_judges). judge_worker
-# sends to vertex, databricks, gemini and azure: vertex is the Claude route of runs judged before 2026-11-21 and of
-# the New treatment reasonable eval (user, 2026-12-08). Gemini 4 Neon is the second judge since 2026-11-23 (user), in
-# place of GPT-6.1 Sol.
+# sends to databricks, gemini and azure: vertex is the Claude route of runs judged before 2026-11-21, kept to read
+# them. Gemini 4 Neon is the second judge since 2026-11-23 (user), in place of GPT-6.1 Sol.
 KNOWN_JUDGES = ('vertex', 'databricks', 'gemini', 'azure')
 JUDGE_NAMES = dict(vertex='Claude Opus 5.5 (Vertex)', databricks='Claude Opus 5.5 (Databricks)',
                    gemini='Gemini 4 Neon (Vertex)', azure='GPT-6.1 Sol (Azure)')

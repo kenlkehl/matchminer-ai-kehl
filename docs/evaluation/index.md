@@ -144,7 +144,7 @@ disputed and single-judge units for adjudication; `--audit-fraction` also queues
 (off by default). The judge,
 comparison, adjudication and metrics modules need only the package and the standard library (plus `anthropic` and
 `databricks-sdk` for the Databricks judge, and `google-auth` for Gemini), so they can run on another machine that can read and write the run
-directory. Claude judges through the Databricks gateway (Claude Opus 5.5; except the New treatment reasonable calls, below): the site config's `databricks.host`
+directory. Claude judges only through the Databricks gateway (Claude Opus 5.5): the site config's `databricks.host`
 and `databricks.profile`, and `--model` or `databricks.endpoints.opus` for the endpoint name. Runs judged before
 2026-11-21 through Vertex keep those answers (`responses/vertex`), which compare and metrics still read. The second
 judge is Gemini 4 Neon (`--model`, default `google/gemini-4-neon`) on Vertex's OpenAI-compatible route in the site
@@ -206,10 +206,8 @@ of OA trials twice, as `<id>-protocol` and `<id>-ctgov` items.
 
 **New treatment reasonable calls** (user, 2026-12-08): the `new_treatment` component judges the summaries' New
 treatment reasonable call alone, blind, on its own sample.
-- **Judges:** Claude Opus 5.5 on Vertex (`judge_worker --judge vertex`, the site config's `vertex.project`, region
-  `global`) and Gemini 4 Neon. The user chose Vertex for both at full price while the terms of the Anthropic BAA and
-  its access paths are unclear. The project's organization policy forbids structured outputs for Claude there, so
-  its answers are checked against the schema written in the request and retried once.
+- **Judges:** Claude Opus 5.5 through the Databricks gateway, with the schema enforced (`judge_worker --judge
+  databricks --structured`), and Gemini 4 Neon.
 - **What a judge sees:** the patient's notes as the summarizer read them (sorted, repeated sentences removed, Epic
   plan headers labeled) and the summarizer primer's own rules for the section. A record over 1.2M characters keeps
   its most recent notes, and the request says from which date. The summary's call never appears.
@@ -217,7 +215,7 @@ treatment reasonable call alone, blind, on its own sample.
   deferral, or no condition for no), dated verbatim quotes, a reason, and whether the case is borderline.
 - **Sample:** `build_items --components new_treatment --oa-summaries <OA summaries/> --oa-patients
   <patients.parquet> --oa-notes <the run's local notes/> --summarizer-prompts <the prompts that wrote them>
-  --new-treatment-yes 100 --new-treatment-no 100 --recent-days 90 --judges vertex gemini`. The patients are OA
+  --new-treatment-yes 100 --new-treatment-no 100 --recent-days 90`. The patients are OA
   patients summarized as of their latest note, with a note in the 90 days before the snapshot's latest note. They are
   drawn per summary call, in proportion to note volume within each call, and weighted back to that population. With
   the `--synthetic-*` sources and `--fidelity-dir` it draws a synthetic pilot instead.
