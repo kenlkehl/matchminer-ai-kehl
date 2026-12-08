@@ -2382,6 +2382,25 @@ of OA trials twice, as <code>&lt;id&gt;-protocol</code> and <code>&lt;id&gt;-ctg
   cohorts judged; its other cohorts are shown with their criteria, so the cohort set and merges are still judged
   whole. Its line units are weighted by lines / lines shown.
 - <strong>Metrics:</strong> reported separately for the protocol and listing extractions.</p>
+<p><strong>New treatment reasonable calls</strong> (user, 2026-12-08): the <code>new_treatment</code> component judges the summaries' New
+treatment reasonable call alone, blind, on its own sample.
+- <strong>Judges:</strong> Claude Opus 5.5 through the Databricks gateway, with the schema enforced (<code>judge_worker --judge
+  databricks --structured</code>), and Gemini 4 Neon.
+- <strong>What a judge sees:</strong> the patient's notes as the summarizer read them (sorted, repeated sentences removed, Epic
+  plan headers labeled) and the summarizer primer's own rules for the section. A record over 1.2M characters keeps
+  its most recent notes, and the request says from which date. The summary's call never appears.
+- <strong>Answer:</strong> yes or no, the rule it rests on (conditions 1-5 for yes; hospice or a decision to stop, observation or
+  deferral, or no condition for no), dated verbatim quotes, a reason, and whether the case is borderline.
+- <strong>Sample:</strong> <code>build_items --components new_treatment --oa-summaries &lt;OA summaries/&gt; --oa-patients
+  &lt;patients.parquet&gt; --oa-notes &lt;the run's local notes/&gt; --summarizer-prompts &lt;the prompts that wrote them&gt;
+  --new-treatment-yes 100 --new-treatment-no 100 --recent-days 90</code>. The patients are OA
+  patients summarized as of their latest note, with a note in the 90 days before the snapshot's latest note. They are
+  drawn per summary call, in proportion to note volume within each call, and weighted back to that population. With
+  the <code>--synthetic-*</code> sources and <code>--fidelity-dir</code> it draws a synthetic pilot instead.
+- <strong>Adjudication:</strong> run <code>compare --audit-fraction 0.1</code>, so a tenth of the agreed calls are queued too. The summary's
+  call and its reason appear after a decision.
+- <strong>Metrics:</strong> how often the call differs from the reference, the weighted prevalence of a reference Yes, PPV, NPV,
+  sensitivity and specificity, the difference rate by note volume, and counts by the rule the reference rests on.</p>
 <p>Adjudication, browsing runs and rerunning compare and metrics are on the <a href="../apps/dashboard/">dashboard</a>'s
 Benchmarking tab, which finds runs under the site config's <code>dashboard.&lt;mode&gt;.benchmark_roots</code>. Real mode serves this
 PHI on loopback only, with the access token. Decisions are appended to the run's <code>adjudications.jsonl</code> (owner only)
