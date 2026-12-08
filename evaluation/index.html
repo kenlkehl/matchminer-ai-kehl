@@ -2335,17 +2335,25 @@ config's <code>vertex.project</code>, with Application Default Credentials and t
 (<code>--judge azure</code>, the second judge until 2026-11-23) uses <code>--endpoint</code> and <code>--deployment</code> (or <code>AZURE_OPENAI_ENDPOINT</code>
 and <code>AZURE_OPENAI_DEPLOYMENT</code>) with an Entra token from the Azure CLI (<code>--az</code>), refreshed every 30 minutes and on a
 401 or 403; a run that holds its answers too compares the pair <code>--judges</code> names. <code>judge_worker --dry-run</code> prices the remaining
-requests without sending any, and <code>--max-usd</code> caps a judge's spending. The judge prompts are <code>prompts/judge.*.txt</code>.</p>
-<p>A summary with a New treatment reasonable section (the summary's third section) has it judged as one statement, by
-the rules the summarizer's instructions give for it, and each judge also answers the section's question itself
-(<code>new_treatment_reasonable</code>: yes, no, or not_applicable without the section). That answer is a <code>new_treatment</code> unit,
-compared, adjudicated and given a reference like the others; metrics report how often the summary's own answer differs
-from the reference, and in which direction. Answers collected before the field existed stay readable, without that
-unit.</p>
+requests without sending any, and <code>--max-usd</code> caps a judge's spending. Claude's answers are checked against the schema written in the request; <code>--structured</code> also has the gateway enforce it (for answers that break it the same way on every retry), with the request unchanged and the journal row marked. The judge prompts are <code>prompts/judge.*.txt</code>.</p>
+<p><strong>Blind tags</strong> (user, 2026-12-07). The pipeline's categorical tags are judged blind, so that a judge (and the
+adjudicator) cannot lean toward the answer shown:
+- <strong>Extraction line tags:</strong> the lines are shown without their inclusion/exclusion and key/boilerplate tags, and each
+  judge tags every line itself under the extractor's step-5 rules (<code>inclusion_or_exclusion</code>, <code>key_or_boilerplate</code>).
+  The two judges' tags are compared with each other; the reference (agreed or adjudicated) scores the extraction's
+  own tags in the metrics (wrong key/boilerplate tag, in each direction, and wrong inclusion/exclusion tag). The
+  screen, the cohort set, fidelity and missing criteria are still audits of what the extraction produced. Answers
+  collected earlier, which audited the shown tags, give no tag units.
+- <strong>New treatment reasonable:</strong> the summary's section is left out of the statements shown, and each judge answers its
+  question from the notes under the summarizer's rules (<code>new_treatment_reasonable</code>: yes, no, or not_applicable
+  without the section). That answer is a <code>new_treatment</code> unit; metrics report how often the summary's own answer
+  differs from the reference, and in which direction.</p>
 <p>A synthetic judge run builds its items from a synthetic fidelity run: <code>build_items --synthetic-notes
 &lt;all_synthetic_notes.parquet&gt; --synthetic-summaries &lt;patient_summaries_with_spaces.parquet&gt; --synthetic-prompts
 &lt;the prompts of the code snapshot that wrote the summaries&gt; --components summary decision</code>. The extraction component
-needs the extraction stage's per-trial checkpoints, which the n=5000 run did not keep.</p>
+needs the extraction stage's per-trial checkpoints, which the n=5000 run did not keep; a ctgov extraction that kept
+them (such as the all-ctgov one) can be judged as a real-style build of the extraction component alone, from a folder
+laid out as a fidelity run's <code>extraction/</code>.</p>
 <p><strong>A run on a fidelity run's ranker lists and newer outputs</strong> (2026-12-05):
 - <strong>Decision pairs:</strong> <code>python -m matchminer_ai.evaluation.dual_judge.pairs --fidelity-dir E --lists E/lists_d
   --output RUN/pairs --pairs 100 --lines-per-pair 5</code> samples candidate pairs.
@@ -2378,6 +2386,11 @@ of OA trials twice, as <code>&lt;id&gt;-protocol</code> and <code>&lt;id&gt;-ctg
 Benchmarking tab, which finds runs under the site config's <code>dashboard.&lt;mode&gt;.benchmark_roots</code>. Real mode serves this
 PHI on loopback only, with the access token. Decisions are appended to the run's <code>adjudications.jsonl</code> (owner only)
 under the server account's user name.</p>
+<p>Units judged blind are adjudicated blind: the item view and the unit leave out the pipeline's own tag or answer, the
+choices are the tags themselves (key or boilerplate; inclusion or exclusion; yes or no), and the pipeline's answer is
+shown with the judges' names after the decision. The screen is decided as yes or no, each marked "as screened" or
+"the screen is wrong", and stored in the judges' terms (correct or incorrect). A decision that is not one of its
+unit's choices is flagged on its unit and counts as pending until it is decided again.</p>
 <h2 id="caveats">Caveats<a class="headerlink" href="#caveats" title="Permanent link">&para;</a></h2>
 <p>The teacher is the reference, not clinician review: these numbers measure agreement with the teacher on real
 summaries, not clinical accuracy. MatchMiner-AI is a research prioritization tool; its scores are screening signals
