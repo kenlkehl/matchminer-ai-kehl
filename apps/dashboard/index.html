@@ -2964,6 +2964,13 @@ reach a hosted endpoint, such as a Hugging Face Space with a GPU, runs the app w
   known model (by its served name, or by its GGUF file, such as MedGemma 2's) gets its recipe's served name,
   tokenizer and request profile. For another model, the served name is its own tokenizer when it is a Hub
   repository, else the box's optional tokenizer field names one, else Qwen3's tokenizer estimates prompt lengths.
+  A server that needs an API key (an Unsloth server, say) gets it from the box's API key field, or at startup from
+  <code>MMAI_DASH_LOCAL_SERVER_API_KEY</code> (removed from the app's environment once read) or <code>--local-server-api-key-file</code>;
+  never from the command line, where other accounts could read it. The key stays in the app's memory
+  (<code>llm.endpoint_keys</code>), goes in the <code>Authorization</code> header of every request to that server (the probe, the checks
+  and every LLM task, through each of the package's OpenAI-compatible clients) and to no other address, is never
+  logged or sent back (the attach route reads its body by hand, so even a malformed request does not echo it), and
+  is forgotten on <strong>Disconnect</strong>.
   It is then the local server in every respect (the default connection, <code>--local-server-only</code>'s accepted one,
   <strong>Use for every task</strong>), checked every 15 seconds: while it does not answer, the default connection goes back
   and returns once it does. <strong>Disconnect</strong> stops using it; the app never starts, stops or downloads for it.
@@ -3057,6 +3064,10 @@ server refuses every other model connection, wherever one is chosen or used:</p>
 <tr>
 <td><code>--local-server-autostart MODEL\|JSON\|PATH</code></td>
 <td>Start a server once the decision model has loaded, so vLLM's memory profile sees it: a known model's ID (such as <code>google/medgemma-2-E4B-it</code>: its recipe's engine, on the GPU with the most free memory), or a spec (JSON, or a JSON or YAML file). The engine, model and GPUs are enough: the rest comes from the model's recipe, with the variant for the GPUs' free memory</td>
+</tr>
+<tr>
+<td><code>--local-server-api-key-file PATH</code></td>
+<td>A file holding the <code>--local-server-url</code> server's API key (or set <code>MMAI_DASH_LOCAL_SERVER_API_KEY</code>)</td>
 </tr>
 <tr>
 <td><code>--local-server-url HOST:PORT\|URL</code></td>
