@@ -546,21 +546,24 @@ def test_decision_model_device_tries_gpu0(monkeypatch, tmp_path):
     from matchminer_ai.apps.dashboard import settings as dash_settings_module
     from matchminer_ai.apps.dashboard.settings import DashSettings, parse_settings
 
-    monkeypatch.setattr(dash_settings_module, "cuda_available", lambda: True)
+    monkeypatch.setattr(dash_settings_module, "available_device", lambda: "cuda")
     s = DashSettings(store_dir=tmp_path / "store")
     assert s.device == "cuda:0" and s.device_notice is None
     assert parse_settings(["--mode", "real", "--store-dir", str(tmp_path / "store"), "--device", "cpu"]).device == "cpu"
     monkeypatch.setenv("MMAI_DASH_DEVICE", "cuda:1")
     assert parse_settings(["--mode", "real", "--store-dir", str(tmp_path / "store")]).device == "cuda:1"
     monkeypatch.delenv("MMAI_DASH_DEVICE")
-    monkeypatch.setattr(dash_settings_module, "cuda_available", lambda: False)
+    monkeypatch.setattr(dash_settings_module, "available_device", lambda: "cpu")
     s = parse_settings(["--mode", "real", "--store-dir", str(tmp_path / "store")])
     assert s.device == "cpu" and "CUDA is not available" in s.device_notice
     assert s.embedding_device == "cpu"  # the TrialSpace encoder's device is unchanged
+    monkeypatch.setattr(dash_settings_module, "available_device", lambda: "mps")  # Apple silicon
+    s = DashSettings(store_dir=tmp_path / "store")
+    assert s.device == "mps" and "runs on mps" in s.device_notice
 
     def broken():
         raise RuntimeError("no driver")
 
-    monkeypatch.setattr(dash_settings_module, "cuda_available", broken)
+    monkeypatch.setattr(dash_settings_module, "available_device", broken)
     s = DashSettings(store_dir=tmp_path / "store")
     assert s.device == "cpu" and "Could not check for CUDA" in s.device_notice

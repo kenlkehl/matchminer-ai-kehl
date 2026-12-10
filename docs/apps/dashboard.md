@@ -338,8 +338,8 @@ published MatchEval-1226. The [Hugging Face Space](hf-space.md) runs this way.
 
 The decision model is the synthetic run's trained model (`--decision-model` overrides it, with fallbacks while the
 run is still training; Data and models shows which one loaded). It scores in every tab unless a view's toggle chooses
-the LLM (Benchmarking always uses it) and runs on `--device`, by default `cuda:0` when CUDA is available, else the
-CPU. Its dtype (`--dtype`, `MMAI_DASH_DTYPE`) is `auto` by default: bfloat16, the checkpoint's own, from Ampere on and on
+the LLM (Benchmarking always uses it) and runs on `--device`, by default `cuda:0` when CUDA is available, else
+Apple silicon (`mps`), an Intel GPU (`xpu`) or the CPU. Its dtype (`--dtype`, `MMAI_DASH_DTYPE`) is `auto` by default: bfloat16, the checkpoint's own, from Ampere on and on
 the CPU, and float16 on an older GPU such as a T4, which gave the same answers (see the
 [lite Space](hf-space.md#the-lite-space)).
 

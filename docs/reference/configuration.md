@@ -472,7 +472,7 @@ TrialSpace embedding (`embedding.embed_for_matching`). Retrieval embeds key text
 | --- | --- | --- | --- |
 | `model_path` | `null` | the default model | TrialSpace directory or Hugging Face model ID (with `revision` for a Hub model); `null` uses the site config's `paths.trialspace_model`, else `default_model` |
 | `default_model`, `default_revision` | `ksg-dfci/TrialSpace-1226`, its pinned commit | none | The published TrialSpace used when neither `model_path` nor the site config names one |
-| `device` | `cuda` | `cpu` | One device |
+| `device` | `auto` | `cpu` | One device: `auto` (CUDA, else Apple silicon `mps`, else an Intel GPU `xpu`, else the CPU; `matchminer_ai.devices`) or a torch device such as `cuda:1` |
 | `dtype` | `float32` | model's own | Weight precision: `float32` or `bfloat16` |
 | `autocast` | `bfloat16` | off | CUDA autocast precision |
 | `prompt_profile` | `trialspace` | model's saved prompts | `trialspace` (per-side prompts: `patient_summary` for patients, `this_space` for cohorts) or `sentence_similarity` |
@@ -510,8 +510,8 @@ with Transformers and the checkpoint's own code (`trust_remote_code`). See
 | `model_name` | `ksg-dfci/MatchEval-1226` | Hugging Face model ID, or a local checkpoint directory from `mmai-train` (`matchminer_ai.training.decision_model`) holding the weights, the d1 code and `decision_contract.json`, whose fingerprint is reported as `model_sha` |
 | `revision` | MatchEval-1226's pinned commit | Commit of a Hub model; required for every Hub model because its code runs, ignored for a local directory |
 | `backend` | `transformers` | The only backend |
-| `device` | `cuda` | Where the model runs |
-| `dtype` | `auto` | Weight type: `auto` (bfloat16 where the device computes in it natively, CUDA from Ampere on and the CPU, else float16: `resolve_dtype`), `bfloat16`, `float16` or `float32` |
+| `device` | `auto` | Where the model runs: `auto` (CUDA, else `mps`, else `xpu`, else the CPU) or a torch device; see [other devices](../getting-started/gpu-recommendations.md#apple-silicon-intel-and-amd-gpus-and-the-cpu) |
+| `dtype` | `auto` | Weight type: `auto` (bfloat16 where the device computes in it natively: CUDA from Ampere on, the CPU, Intel GPUs, Apple silicon from macOS 14 on; else float16: `resolve_dtype`), `bfloat16`, `float16` or `float32` |
 | `max_length` | `10000` | The fine-tuning request length in tokens; longer requests still run untruncated and are counted in the metadata's `over_max_length` |
 | `set_size` | `null` | Questions read together after one state; `null` uses the model's trained size (16). Larger is faster and departs from training |
 | `token_budget` | `65536` | Padded tokens per forward pass |

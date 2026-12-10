@@ -468,7 +468,9 @@ embedding:
   model_path: null
   default_model: ksg-dfci/TrialSpace-1226
   default_revision: 7b1cdebf2e9b65ed261113948fa187b0e9da886e
-  device: cuda
+  # auto: CUDA (NVIDIA, or AMD through ROCm), else Apple silicon (mps), else Intel GPUs (xpu), else the CPU
+  # (matchminer_ai.devices); or a torch device such as cuda:1, mps or cpu. Autocast runs on CUDA only.
+  device: auto
   # Encoded as training's mining encodes it (trialspace/mining.py encoder_settings): float32
   # weights with bfloat16 autocast on CUDA, the trialspace prompt profile (patients get
   # patient_summary, cohorts this_space), mean pooling over the prompt too, the text tower
@@ -494,9 +496,10 @@ decision_model:
   model_name: "ksg-dfci/MatchEval-1226"
   revision: "6de6f5ece6c2ef387f1076a80066d23335fd46f0"
   backend: transformers
-  device: cuda
-  # auto: bfloat16 where the device computes in it natively (CUDA from Ampere on, the CPU), else float16
-  # (matching.decision_model.resolve_dtype); or bfloat16, float16, float32.
+  # auto: CUDA, else Apple silicon (mps), else Intel GPUs (xpu), else the CPU; or a torch device such as cuda:1.
+  device: auto
+  # auto: bfloat16 where the device computes in it natively (CUDA from Ampere on, the CPU, Intel GPUs, Apple silicon
+  # from macOS 14 on), else float16 (matching.decision_model.resolve_dtype); or bfloat16, float16, float32.
   dtype: auto
   # The fine-tuning length; longer requests still run (no truncation) and are counted.
   max_length: 10000

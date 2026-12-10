@@ -39,6 +39,33 @@ TrialSpace and the decision model cannot load on that GPU at the same time. Eith
   process;
 - or run the LLM on a server.
 
+## Apple silicon, Intel and AMD GPUs, and the CPU
+
+TrialSpace and the decision model are plain PyTorch, so they run on any device PyTorch supports. The decision
+model's own code uses its fused convolution and attention kernels on NVIDIA GPUs only, and plain PyTorch elsewhere.
+- **`device: auto`:** the preset's setting for both (`embedding.device`, `decision_model.device`). It picks CUDA (NVIDIA,
+  or AMD through ROCm, which PyTorch also calls `cuda`), else Apple silicon (`mps`), else an Intel GPU (`xpu`), else
+  the CPU (`matchminer_ai.devices.resolve_device`). The dashboard's `--device` does the same, with `cuda:0` for CUDA.
+  Name a device (`mps`, `cpu`, `cuda:1`) to choose it yourself.
+- **Precision:** the decision model's `dtype: auto` is bfloat16 where the device computes in it natively (Apple silicon
+  from macOS 14 on, Intel GPUs, the CPU) and float16 otherwise. TrialSpace's bfloat16 autocast runs on CUDA only, so
+  its vectors are float32 elsewhere, and they carry a different encoder identity than CUDA vectors: embed both sides of
+  a comparison on the same kind of device, never mixing vectors made on CUDA with others.
+- **vLLM:** an in-process LLM engine needs Linux. On a Mac, run the LLM on a server or another connection.
+- **Check a new device first.** The decision model's load-time self-check compares its answers with the recorded ones
+  on any device. `python -m matchminer_ai.device_parity` compares both models on the device with the CPU, on fixed
+  synthetic inputs, and exits 1 if they differ beyond tolerance (decision model: 0.5 in log-odds; TrialSpace: cosine
+  0.999 and the same closest cohort):
+
+  ```shell
+  python -m matchminer_ai.device_parity --device mps --output parity.json
+  ```
+
+  It downloads the published models once (about 6 GB). If PyTorch stops on an operation `mps` lacks, set
+  `PYTORCH_ENABLE_MPS_FALLBACK=1` and run it again. On an NVIDIA H100 NVL (2026-12-10) CUDA matched the recorded decision
+  answers exactly and the CPU stayed within 0.05 in log-odds; TrialSpace's CUDA and CPU vectors had cosine 0.9998 or
+  more. Apple silicon and Intel GPUs are not yet tested.
+
 ## Estimating memory
 
 Model weights take the number of parameters times the bytes per parameter of their precision. Leave room on top for

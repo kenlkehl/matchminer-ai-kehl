@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from matchminer_ai.devices import AUTO, resolve_device
 from matchminer_ai.llm import connections, openrouter
 from matchminer_ai.site import data_root, load_site_config
 
@@ -203,10 +204,8 @@ def mode_side_error(phi, path):
 
 
 def default_device():
-    """CUDA when PyTorch can reach it, else the CPU (the app passes its own device)."""
-    import torch
-
-    return "cuda" if torch.cuda.is_available() else "cpu"
+    """CUDA when PyTorch can reach it, else Apple silicon, an Intel GPU or the CPU (the app passes its own device)."""
+    return resolve_device(AUTO)
 
 
 @dataclass

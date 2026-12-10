@@ -267,7 +267,10 @@ def _embed(corpus_folder, folder: Path, identity: dict, content: dict, model: st
     from matchminer_ai.labeling.corpus import load_corpus
     from matchminer_ai.training.trialspace import stage
 
+    from matchminer_ai.devices import resolve_device
+
     patients, cohorts = load_corpus(corpus_folder)
+    device = resolve_device(device)  # ``auto``: CUDA, else Apple silicon, an Intel GPU or the CPU
     encoder = round_encoder_settings(model, revision, device)
     if not device.startswith("cuda"):
         log(f"  TrialSpace embeds on {device}: expect hours, not minutes")
@@ -328,7 +331,7 @@ def main(argv=None) -> int:
     embed = sub.add_parser("embed", help="Embed a corpus folder into a round's mining folder (published TrialSpace).")
     embed.add_argument("--corpus", required=True, help="Corpus folder (training.trialspace.prepare's output).")
     embed.add_argument("--output", required=True, help="Mining folder, e.g. <trialspace>/trialspace_round3/mining.")
-    embed.add_argument("--device", default="cuda:0")
+    embed.add_argument("--device", default="cuda:0", help="a torch device, or auto (default %(default)s)")
     args = parser.parse_args(argv)
     receipt = embed_corpus(args.corpus, args.output, device=args.device)
     print(json.dumps({"receipt_id": receipt.get("receipt_id"), "output": args.output}))

@@ -33,6 +33,8 @@ from typing import Any, Iterator, Sequence
 
 import numpy as np
 
+from matchminer_ai.devices import resolve_device
+
 IMPLEMENTATION = "mmai-encoder-v1"
 
 
@@ -44,7 +46,9 @@ class EncoderSettings:
     checkpoint, the id of the stage that wrote it). ``prompts`` overrides or adds named prompts (for
     example the TrialSpace profile, ``trialspace_contract.model_prompts("trialspace")``). ``text_only``
     loads EmbeddingGemma 2 without its vision and audio towers. ``dtype`` sets the weights' precision and
-    ``autocast`` the CUDA autocast precision; None keeps the model's and disables autocast.
+    ``autocast`` the CUDA autocast precision; None keeps the model's and disables autocast. A device may be ``auto``:
+    CUDA, else Apple silicon (``mps``), else Intel GPUs (``xpu``), else the CPU. Autocast runs on CUDA only, so the
+    vectors are float32 elsewhere.
     """
 
     model: str
@@ -73,7 +77,8 @@ class EncoderSettings:
             raise ValueError("Encoders need a positive batch size and at least one device")
         if self.dtype not in (None, "float32", "bfloat16") or self.autocast not in (None, "bfloat16"):
             raise ValueError("dtype must be float32 or bfloat16 and autocast bfloat16, or None")
-        object.__setattr__(self, "devices", tuple(self.devices))
+        # ``auto`` becomes the device it picks here (matchminer_ai.devices), before anything reads the devices.
+        object.__setattr__(self, "devices", tuple(resolve_device(device) for device in self.devices))
 
 
 def encoder_identity(settings: EncoderSettings) -> dict[str, Any]:

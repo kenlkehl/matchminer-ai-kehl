@@ -230,6 +230,41 @@ def test_the_decision_models_automatic_dtype(monkeypatch):
         resolve_dtype("cuda", "half")
 
 
+def test_device_auto_picks_cuda_then_apple_silicon_then_intel_then_the_cpu(monkeypatch):
+    """The preset's ``device: auto`` (TrialSpace and the decision model): plain ``cuda`` where CUDA is (so resolved
+    settings match the earlier ``cuda``), else ``mps``, else ``xpu``, else ``cpu``; explicit devices are kept. On
+    Apple silicon without bfloat16 (before macOS 14) the decision model's ``auto`` dtype is float16."""
+    import torch
+
+    from matchminer_ai import load_default_preset
+    from matchminer_ai.devices import resolve_device
+    from matchminer_ai.embedding.encoder import EncoderSettings
+    from matchminer_ai.matching.decision_model import PRE_AMPERE_DTYPE, decision_settings, resolve_dtype
+
+    config = load_default_preset()
+    assert config.embedding["device"] == "auto" and decision_settings(config)["device"] == "auto"
+    present = {"cuda": False, "mps": False, "xpu": False}
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: present["cuda"])
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: present["mps"])
+    monkeypatch.setattr(torch.xpu, "is_available", lambda: present["xpu"])
+    assert resolve_device("auto") == "cpu"
+    for name in ("xpu", "mps", "cuda"):  # each outranks the ones before it
+        present[name] = True
+        assert resolve_device("auto") == resolve_device("AUTO") == resolve_device(None) == name
+    assert resolve_device(" cuda:1 ") == "cuda:1" and resolve_device("mps") == "mps"
+    assert EncoderSettings("m", devices=("auto", "cpu")).devices == ("cuda", "cpu")
+    present.update(cuda=False, mps=True)
+    assert EncoderSettings("m", devices=("auto",)).devices == ("mps",)
+
+    def no_bfloat16(*args, **kwargs):
+        raise TypeError("BFloat16 is not supported on MPS")
+
+    monkeypatch.setattr(torch, "zeros", lambda *args, **kwargs: None)
+    assert resolve_dtype("mps") == resolve_dtype("auto") == "bfloat16"
+    monkeypatch.setattr(torch, "zeros", no_bfloat16)
+    assert resolve_dtype("mps") == PRE_AMPERE_DTYPE and resolve_dtype("mps", "float32") == "float32"
+
+
 def test_a_checkpoint_loads_its_own_lfm3_code_on_any_transformers():
     """transformers 5.25 ships LFM3; while a d1 checkpoint loads it gets its own copy, as on 5.22 (plain decorators)."""
     import transformers

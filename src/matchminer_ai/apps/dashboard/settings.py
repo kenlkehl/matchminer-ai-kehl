@@ -108,7 +108,7 @@ class DashSettings(Settings):
     rebuild_poll_seconds: float = 30  # how often new extraction results are looked for; 0: never
     auto_score_n: int = 10  # pairs the result pages score with the decision model as they open
     default_k: int = 50
-    device: str = AUTO_DEVICE  # the decision model: cuda:0 when CUDA is available, else cpu (device_notice says so)
+    device: str = AUTO_DEVICE  # the decision model: cuda:0 when CUDA is available, else mps, xpu or cpu (device_notice)
     # Host headers accepted. Default: loopback names (real mode; a forwarded port's Host is localhost or
     # 127.0.0.1), any (synthetic mode).
     allowed_hosts: tuple[str, ...] | None = None
@@ -322,21 +322,22 @@ def local_server_settings(args, mode: str) -> dict:
 
 
 def default_device() -> tuple[str, str | None]:
-    """(device, notice): cuda:0 when CUDA is available, else cpu and why."""
+    """(device, notice): cuda:0 when CUDA is available, else Apple silicon (mps), an Intel GPU (xpu) or the CPU
+    (``matchminer_ai.devices.resolve_device``), and why."""
     try:
-        available = cuda_available()
+        device = available_device()
     except Exception as exc:  # a broken torch or driver: the model still runs on CPU
         return "cpu", (f"Could not check for CUDA ({type(exc).__name__}): the decision model runs on cpu, "
                        f"not {DEFAULT_DEVICE}")
-    if available:
+    if device == "cuda":
         return DEFAULT_DEVICE, None
-    return "cpu", f"CUDA is not available: the decision model runs on cpu, not {DEFAULT_DEVICE}"
+    return device, f"CUDA is not available: the decision model runs on {device}, not {DEFAULT_DEVICE}"
 
 
-def cuda_available() -> bool:
-    import torch
+def available_device() -> str:
+    from matchminer_ai.devices import AUTO, resolve_device
 
-    return bool(torch.cuda.is_available())
+    return resolve_device(AUTO)
 
 
 def _env(name: str):
@@ -394,8 +395,8 @@ def parse_settings(argv: list[str] | None = None) -> DashSettings:
     parser.add_argument("--decision-model", help="checkpoint directory or Hub id (default: the run's trained decision "
                         "model once complete, else its newest interim export, else fit 2, else base d1-2B)")
     parser.add_argument("--decision-revision")
-    parser.add_argument("--device", help="decision-model device, e.g. cpu or cuda:1 (default cuda:0 when CUDA is "
-                                         "available, else cpu)")
+    parser.add_argument("--device", help="decision-model device, e.g. cpu, mps or cuda:1 (default auto: cuda:0 when "
+                                         "CUDA is available, else Apple silicon's mps, an Intel GPU's xpu, else cpu)")
     parser.add_argument("--dtype", choices=("auto", "bfloat16", "float16", "float32"), help="the decision model's "
                         "dtype (default auto: bfloat16 where the GPU computes in it, from Ampere on, and on the CPU; "
                         "matching.decision_model.PRE_AMPERE_DTYPE on an older GPU such as a T4)")

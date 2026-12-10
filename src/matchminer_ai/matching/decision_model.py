@@ -48,6 +48,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
+from matchminer_ai.devices import computes_bfloat16, empty_cache, resolve_device
 from matchminer_ai.llm.prompts import load_prompt_text
 
 from .match_labels import LABELS, match_labels_prompt
@@ -76,7 +77,7 @@ PROMPTS = {
     "criterion_question": "decision.criterion.question.txt",
     "criterion_teacher": "criterion_check.labels.user.txt",
 }
-DEFAULTS = {"model_name": BASE_MODEL, "revision": BASE_REVISION, "backend": "transformers", "device": "cuda",
+DEFAULTS = {"model_name": BASE_MODEL, "revision": BASE_REVISION, "backend": "transformers", "device": "auto",
             "dtype": "auto", "max_length": 10000, "set_size": None, "token_budget": 65536, "batch_size": 256,
             "compile": False, "self_check": "error"}
 
@@ -284,33 +285,25 @@ def decision_settings(config: Any = None) -> dict[str, Any]:
 
 def clear_decision_model_cache() -> None:
     _MODELS.clear()
-    try:
-        import torch
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-    except ImportError:
-        pass
+    empty_cache()
 
 
-#: The dtype ``auto`` picks on a GPU without native bfloat16 (compute capability below 8.0, such as a T4): on the
-#: published model's synthetic requests it gave the same answers as bfloat16 (``docs/apps/hf-space.md``).
+#: The dtype ``auto`` picks on a device without native bfloat16 (a GPU of compute capability below 8.0, such as a T4,
+#: or Apple silicon before macOS 14): on the published model's synthetic requests it gave the same answers as
+#: bfloat16 on a T4 (``docs/apps/hf-space.md``).
 PRE_AMPERE_DTYPE = "float16"
 DTYPES = ("auto", "bfloat16", "float16", "float32")
 
 
 def resolve_dtype(device: str, dtype: str = "auto") -> str:
-    """``dtype``, or for ``auto``: bfloat16 (the checkpoint's own) where the device computes in it natively, CUDA
-    from Ampere on and the CPU, else ``PRE_AMPERE_DTYPE``."""
+    """``dtype``, or for ``auto``: bfloat16 (the checkpoint's own) where the device computes in it natively (CUDA from
+    Ampere on, the CPU, Intel GPUs, Apple silicon from macOS 14 on; :func:`matchminer_ai.devices.computes_bfloat16`),
+    else ``PRE_AMPERE_DTYPE``. ``device`` may be ``auto``."""
     if dtype not in DTYPES:
         raise ValueError(f"decision_model.dtype must be one of {', '.join(DTYPES)}, not {dtype!r}")
     if dtype != "auto":
         return dtype
-    import torch
-
-    target = torch.device(device)
-    if target.type == "cuda" and torch.cuda.is_available() and torch.cuda.get_device_capability(target)[0] < 8:
-        return PRE_AMPERE_DTYPE
-    return "bfloat16"
+    return "bfloat16" if computes_bfloat16(device) else PRE_AMPERE_DTYPE
 
 
 def _plain_decorator(*args, **kwargs):
@@ -386,8 +379,9 @@ def load_decision_model(settings: Mapping[str, Any]):
     """The decision model (cached): its Hugging Face class with the System One API, in ``resolve_dtype``'s dtype."""
     name, revision = str(settings["model_name"]), settings.get("revision")
     local = Path(name).expanduser().is_dir()
-    dtype = resolve_dtype(str(settings["device"]), str(settings["dtype"]))
-    key = (name, None if local else revision, settings["device"], dtype, settings["token_budget"],
+    device = resolve_device(settings["device"])  # ``auto``: CUDA, else Apple silicon, else Intel GPUs, else the CPU
+    dtype = resolve_dtype(device, str(settings["dtype"]))
+    key = (name, None if local else revision, device, dtype, settings["token_budget"],
            bool(settings["compile"]))
     if key not in _MODELS:
         import torch
@@ -396,7 +390,7 @@ def load_decision_model(settings: Mapping[str, Any]):
             model = AutoModel.from_pretrained(str(Path(name).expanduser()) if local else name,
                                               revision=None if local else revision, trust_remote_code=True,
                                               dtype=getattr(torch, dtype))
-        model = model.to(settings["device"]).eval()
+        model = model.to(device).eval()
         model.engine.token_budget = int(settings["token_budget"])
         model.mmai_self_check = check_decision_model(model, model_identity(settings), mode=settings["self_check"])
         if settings["compile"]:
@@ -436,6 +430,38 @@ def _logit(p: float) -> float:
     return math.log(p) - math.log1p(-p)
 
 
+def recorded_canary_answers(identity: Mapping[str, str] | None) -> list[dict[str, float]] | None:
+    """The canary's recorded P(yes) for this checkpoint (:func:`model_identity`), per request and question, or None."""
+    if not identity:
+        return None
+    return next((entry["p_yes"] for entry in _canary()["answers"]
+                 if any(all(m.get(k) == v for k, v in identity.items()) and set(m) == set(identity)
+                        for m in entry["models"])), None)
+
+
+def canary_answers(model) -> list[dict[str, float]]:
+    """``model``'s P(yes) on the canary's fixed synthetic requests, per request and question."""
+    canary = _canary()
+    calls = [(r["state"], {name: noul(text) for name, text in r["questions"].items()}) for r in canary["requests"]]
+    outs = model.system_one_batch(calls, set_size=canary.get("set_size"))
+    return [{name: out["answers"][name]["noul"] for name in request["questions"]}
+            for request, out in zip(canary["requests"], outs)]
+
+
+def canary_distance(answers: Sequence[Mapping[str, float]],
+                    expected: Sequence[Mapping[str, float]]) -> tuple[float, str | None]:
+    """The largest change in log-odds (P(yes) clipped to [1e-4, 1 - 1e-4]) between two sets of canary answers, and
+    where (``request 3 (criteria) c2``)."""
+    requests = _canary()["requests"]
+    worst, where = 0.0, None
+    for i, (out, wanted) in enumerate(zip(answers, expected)):
+        for name, p in wanted.items():
+            distance = abs(_logit(out[name]) - _logit(p))
+            if distance > worst:
+                worst, where = distance, f"request {i + 1} ({requests[i]['kind']}) {name}"
+    return worst, where
+
+
 def check_decision_model(model, identity: Mapping[str, str] | None, *, mode: str = "error") -> dict[str, Any] | None:
     """Score the canary's fixed synthetic requests and compare the answers with the ones recorded for this checkpoint.
 
@@ -450,22 +476,12 @@ def check_decision_model(model, identity: Mapping[str, str] | None, *, mode: str
         raise ValueError(f"decision_model.self_check must be one of {', '.join(SELF_CHECKS)}, not {mode!r}")
     if mode == "off" or not identity:
         return None
-    canary = _canary()
-    recorded = next((entry["p_yes"] for entry in canary["answers"]
-                     if any(all(m.get(k) == v for k, v in identity.items()) and set(m) == set(identity)
-                            for m in entry["models"])), None)
+    recorded = recorded_canary_answers(identity)
     if recorded is None:
         logger.info("decision model self-check: no recorded answers for this checkpoint; not checked")
         return None
-    calls = [(r["state"], {name: noul(text) for name, text in r["questions"].items()}) for r in canary["requests"]]
-    outs = list(model.system_one_batch(calls, set_size=canary.get("set_size")))
-    worst, where = 0.0, None
-    for i, (out, expected) in enumerate(zip(outs, recorded)):
-        for name, p in expected.items():
-            distance = abs(_logit(out["answers"][name]["noul"]) - _logit(p))
-            if distance > worst:
-                worst, where = distance, f"request {i + 1} ({canary['requests'][i]['kind']}) {name}"
-    tolerance = float(canary["tolerance"])
+    worst, where = canary_distance(canary_answers(model), recorded)
+    tolerance = float(_canary()["tolerance"])
     report = {"questions": sum(len(e) for e in recorded), "max_logit_distance": round(worst, 4),
               "tolerance": tolerance, "worst": where, "passed": worst <= tolerance}
     if report["passed"]:
@@ -624,7 +640,8 @@ def oriented(explanation: dict[str, Any], decision: bool) -> dict[str, Any]:
 
 __all__ = ["BASE_MODEL", "BASE_REVISION", "BOILERPLATE", "CRITERION", "CRITERION_LABEL_JSON_SCHEMA", "CRITERION_STATUSES",
            "CRITERION_TYPES",
-           "FAMILIES", "attribute_decision", "boilerplate_question", "boilerplate_state", "checkable_items",
+           "FAMILIES", "attribute_decision", "boilerplate_question", "canary_answers", "canary_distance", "boilerplate_state", "checkable_items",
            "clear_decision_model_cache", "criteria_state", "criterion_name", "criterion_question",
            "criterion_teacher_messages", "decision_settings", "load_decision_model", "resolve_dtype", "match_questions", "match_state",
-           "noul", "no_request_metadata", "oriented", "parse_criterion_label", "questions_digest", "run_decisions"]
+           "noul", "no_request_metadata", "oriented", "parse_criterion_label", "questions_digest", "recorded_canary_answers",
+           "run_decisions"]
