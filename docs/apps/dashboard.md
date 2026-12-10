@@ -564,9 +564,9 @@ server refuses every other model connection, wherever one is chosen or used:
   builds can point anywhere else.
 - **Defaults:** the ready server is every task's default (`--local-server-default` is implied). Before it is ready
   there is no default connection: LLM tasks fail with a message pointing to Data and models, and nothing falls back
-  to a hosted endpoint the site config names. The one exception is the [hosted key](#hosted-key) with
-  `--allow-openrouter` (the lite Space): its model is the default until the server is ready, and again if it stops. A
-  connection saved for a server since stopped or restarted is dropped.
+  to a hosted endpoint the site config names. The one exception is a [hosted key](#hosted-key) with
+  `--allow-openrouter`: its model is the default until the server is ready, and again if it stops. A connection
+  saved for a server since stopped or restarted is dropped.
 - **Site config:** no gateway, Vertex or Azure settings are needed (the `--llm-*` options and the site's hosted
   defaults are ignored).
 - **Frontend:** Data and models' connection forms offer only the local server. Benchmarking reads stored answers
@@ -578,9 +578,9 @@ server refuses every other model connection, wherever one is chosen or used:
   `local_server.enabled: false`) is for a machine that cannot host an LLM: Data and models says which of the three
   turned the server off (with the flag, how to run MedGemma 2 instead) in place of the server's controls, starting or
   using one is refused, and no autostart runs. With `--local-server-only` and
-  `--allow-openrouter` too (the [lite Space](hf-space.md#the-lite-space)), OpenRouter is the only connection and every
-  task's default (the presets' default model, reasoning off), served by each session's own key, or the
-  [hosted key](#hosted-key)'s model, served by the owner's key until a session pastes its own.
+  `--allow-openrouter` too, OpenRouter is the only connection and every task's default (the presets' default model,
+  reasoning off), served by each session's own key, or a [hosted key](#hosted-key)'s model, served by the owner's key
+  until a session pastes its own.
 - **Other network use is unchanged:** Hugging Face model downloads (with `--allow-downloads`) and ClinicalTrials.gov
   fetches.
 
@@ -617,7 +617,7 @@ config and no GPU, so it also serves when no local model server can run.
 
 - **Models:** any OpenRouter model ID may be typed; the form suggests some (`presets/openrouter.yaml`, IDs from
   OpenRouter's model list): Nemotron 3.5 Super (the model the synthetic training data was generated and labeled
-  with; the default) and its free tier, Claude Haiku, Sonnet and Opus 5.5, and open models with JSON-schema output
+  with; the default), Claude Haiku, Sonnet and Opus 5.5, and open models with JSON-schema output
   (Qwen3.8 Flash, DeepSeek V4.1 Flash, GLM 5.3, Kimi K3).
 - **The key:** pasted once per browser session and kept only in the app's memory for that session: never written
   to disk, logged, put in an error or an export, or sent back to the browser (the form shows only "key set" and its
@@ -643,9 +643,11 @@ config and no GPU, so it also serves when no local model server can run.
 
 ### Hosted key
 
-A synthetic-mode app can also offer its owner's own OpenRouter key to the sessions that pasted none (the
-[lite Space](hf-space.md#the-lite-space) does), for one model: **Hosted: Nemotron 3.5 Super (free, shared quota)**
-on Data and models (`apps.dashboard.hosted_openrouter`, `llm.openrouter.HostedQuota`).
+A synthetic-mode app can also offer its owner's own OpenRouter key to the sessions that pasted none, for one model:
+**Hosted: Nemotron 3.5 Super (free, shared quota)** on Data and models (`apps.dashboard.hosted_openrouter`,
+`llm.openrouter.HostedQuota`). No site config in the repository enables it: the
+[Space](hf-space.md#the-lite-space) offered it from 2026-11-27 to 2026-12-10 (user: removed, so OpenRouter is offered
+with a visitor's own key only).
 
 - **When:** the site config has `dashboard.synthetic.hosted_openrouter` (below) *and* the environment has the key in
   `MMAI_OPENROUTER_HOSTED_KEY` (a Space secret). Without the secret, nothing is offered, so one site config serves an

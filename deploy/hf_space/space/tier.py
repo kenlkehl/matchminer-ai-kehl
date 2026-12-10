@@ -10,8 +10,7 @@ exports this prints (one image serves every Space, whatever its hardware).
 - ``openrouter``, less or no GPU: no local model server.
 
 Where a local server runs, it is every task's default once ready (site.yaml's ``default``). With site.yaml's ``only``
-and ``allow_openrouter`` the one other connection is OpenRouter: with each visitor's own API key, or, where the Space
-has the secret ``MMAI_OPENROUTER_HOSTED_KEY`` (site.yaml's ``hosted_openrouter``), the Space's own key for one model.
+and ``allow_openrouter`` the one other connection is OpenRouter with each visitor's own API key.
 """
 from __future__ import annotations
 

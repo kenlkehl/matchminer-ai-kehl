@@ -36,8 +36,8 @@ REPOSITORY = "kenlkehl/matchminer-ai-kehl"
 CARDS = Path(__file__).resolve().parent / "cards"
 # Each Space's hardware flavor (with --create). The workflow publishes the public one only.
 SPACES = {
-    # The public Space: one T4 (16 GB), no local LLM; the LLM tasks use OpenRouter, with the Space's hosted key or a
-    # visitor's own (tier.py, site.yaml's hosted_openrouter).
+    # The public Space: one T4 (16 GB): MedGemma 2 E4B with llama.cpp (tier.py), or OpenRouter with a visitor's own
+    # key.
     "ksg-dfci/matchminer-ai-1226": "t4-small",
     # One RTX PRO 6000 (96 GB, Blackwell): vLLM serves Nemotron 3.5 Super there (site.yaml). Private and paused;
     # published by hand (--space) before it is restarted. Not in huggingface_hub's SpaceHardware enum yet, so passed

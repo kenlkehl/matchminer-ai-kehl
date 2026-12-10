@@ -43,9 +43,8 @@ Face, in synthetic mode.
 - **What needs no LLM:** searching trials for a patient or patients for a trial, the decision model's scores, and
   Benchmarking.
 - **What uses an LLM:** the Assistant and the other LLM tasks use MedGemma 2 on the Space's GPU once it has loaded, a
-  few minutes after the Space wakes. Until then they use a shared free quota of Nemotron 3.5 Super on OpenRouter. You
-  can also choose OpenRouter with your own API key under Data and models; the key is kept only in the app's memory,
-  for your browser session.
+  few minutes after the Space wakes. Until then, or instead, you can choose OpenRouter with your own API key under
+  Data and models; the key is kept only in the app's memory, for your browser session.
 - **Data:** the Space holds synthetic data only. Do not enter real patient information.
 
 ### On your own machine, with the synthetic data

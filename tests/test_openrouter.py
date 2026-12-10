@@ -197,7 +197,7 @@ def test_a_preset_tokenizer_budgets_summary_prompts_in_its_own_tokens(monkeypatc
             config, connections.Connection(connections.OPENROUTER_BACKEND, model, openrouter.ENDPOINT, ""))
         return config.patient
 
-    assert patient("nvidia/nemotron-3.5-super-vl:free")["exact_tokenizer"] is True
+    assert patient("nvidia/nemotron-3.5-super-vl")["exact_tokenizer"] is True
     assert patient("example/unlisted-model")["exact_tokenizer"] is False
 
     class Tokenizer:
@@ -212,7 +212,7 @@ def test_a_preset_tokenizer_budgets_summary_prompts_in_its_own_tokens(monkeypatc
                         lambda **kwargs: [{"role": "user", "content": "x" * 2000}])  # 2,000 bytes, 100 tokens
     monkeypatch.setattr(module, "_worker_config", {
         "prompt_files": {"primer": "unused", "question": "unused"}, "max_model_len": 1000, "prompt_margin_tokens": 0,
-        "model_name": "nvidia/nemotron-3.5-super-vl:free", "tokenizer_mode": "bytes", "exact_tokenizer": True,
+        "model_name": "nvidia/nemotron-3.5-super-vl", "tokenizer_mode": "bytes", "exact_tokenizer": True,
         "sampling_params": {"max_tokens": 900},
     })
     item = module.PromptWorkItem(0, None, "", "", "Fabricated note")

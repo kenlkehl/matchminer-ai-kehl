@@ -27,10 +27,9 @@ tags:
 The [MatchMiner-AI](https://github.com/kenlkehl/matchminer-ai-kehl) dashboard on the synthetic data of the
 [MatchMiner-AI 1226 release](https://huggingface.co/collections/ksg-dfci/matchminer-ai-1226-6b02079780cbeb2146ee081c),
 on a small GPU: retrieval, scoring and, once it has loaded, the LLM tasks run here, with Google's
-[MedGemma 2 E4B](https://huggingface.co/google/medgemma-2-E4B-it). Until then, or instead, the LLM tasks use
-[OpenRouter](https://openrouter.ai), with this Space's key for one free model (a shared daily quota) or with your own
-API key for any model. MatchMiner-AI ranks patient-cohort pairs for human review: it is a research tool, not an
-eligibility engine, and nothing it shows is medical advice.
+[MedGemma 2 E4B](https://huggingface.co/google/medgemma-2-E4B-it). Until then, or instead, the LLM tasks can use
+[OpenRouter](https://openrouter.ai) with your own API key, for any model. MatchMiner-AI ranks patient-cohort pairs
+for human review: it is a research tool, not an eligibility engine, and nothing it shows is medical advice.
 
 **All patients here are synthetic.** Do not enter real patient information.
 
@@ -45,13 +44,7 @@ eligibility engine, and nothing it shows is medical advice.
     llama.cpp, with a context of up to 128K tokens and thinking off (Data and models' Reasoning turns it on, slowly on a T4). It
     starts a few minutes after the Space wakes; Data and models shows its progress. Nothing it is sent leaves the
     Space.
-  - **Until it is ready, this Space's OpenRouter key** (Hosted: Nemotron 3.5 Super, free, shared quota): NVIDIA's Nemotron 3.5 Super on
-    OpenRouter's free tier (`nvidia/nemotron-3.5-super-vl:free`), the model that labeled the training data, and no
-    other model. The synthetic data the tasks send go to OpenRouter under this Space's account; free models'
-    providers may log prompts and outputs, so enter synthetic data only. Everyone shares a daily quota of free
-    requests, with at most 16 a minute (the others wait) and 150 per browser session a day; Data and models shows
-    what is left. When it runs out, paste your own key.
-  - **OpenRouter with your own API key, at your own risk**, for any model. Paste the key on Data and models; the key
+  - **Or OpenRouter with your own API key, at your own risk**, for any model, also while MedGemma loads. Paste the key on Data and models; the key
     and the synthetic data the tasks send then go to OpenRouter under your account, which is billed for them. The
     Space keeps the key only in memory for your browser session and never shows it again. Nemotron 3.5 Super
     (`nvidia/nemotron-3.5-super-vl`), Claude and open models are offered, and any OpenRouter model ID may be typed.

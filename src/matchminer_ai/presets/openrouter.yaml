@@ -16,10 +16,6 @@ models:
     label: Nemotron 3.5 Super (the model the training data was generated and labeled with)
     context: 262144
     tokenizer: nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4
-  nvidia/nemotron-3.5-super-vl:free:
-    label: Nemotron 3.5 Super, free tier (rate-limited; see its providers' data policies)
-    context: 131072
-    tokenizer: nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4
   anthropic/claude-haiku-5.5:
     label: Claude Haiku 5.5
     context: 1000000
