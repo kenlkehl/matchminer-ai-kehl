@@ -5,7 +5,7 @@ Run it once before using a device other than CUDA for the local models, such as 
 
     python -m matchminer_ai.device_parity --device mps --output parity.json
 
-It loads the preset's models (the published MatchEval-1226 and TrialSpace-1226, about 6 GB to download once), on the
+It loads the preset's models (the published MatchEval-1226 and TrialSpace-1226, about 4 GB to download once), on the
 device and then on the CPU, and compares their answers on fixed synthetic inputs:
 
 - **Decision model:** the canary's synthetic requests (the load-time self-check's), compared by the self-check's

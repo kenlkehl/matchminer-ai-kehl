@@ -1,6 +1,7 @@
 # Installation
 
-`matchminer-ai` needs Python 3.12 or later on Linux; see the [requirements](requirements.md). Install it from a
+`matchminer-ai` needs Python 3.12 or later on Linux, or on macOS 14 or later on Apple silicon; see the
+[requirements](requirements.md). Install it from a
 checkout with [`uv`](https://docs.astral.sh/uv/):
 
 ```shell

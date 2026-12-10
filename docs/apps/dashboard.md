@@ -280,7 +280,10 @@ build copies them into the package (`static/docs/`) for an installed one. Only t
 
 ## Run
 
-From a source checkout:
+From a source checkout. Building the frontend needs Node.js 20.19+ or 22.12+ and pnpm, which Node's npm installs
+(`npm install -g pnpm`; on macOS, `brew install node` installs Node.js and npm). The
+[README](https://github.com/kenlkehl/matchminer-ai-kehl#on-your-own-machine-with-the-synthetic-data) shows the steps
+for macOS and Linux.
 
 ```bash
 uv pip install -e ".[apps]"          # add databricks for Claude in the SQL agent

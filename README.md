@@ -48,10 +48,26 @@ Face, in synthetic mode.
 
 ### On your own machine, with the synthetic data
 
-You need Linux, Python 3.12 or later, and Node.js 20.19+ or 22.12+ with [pnpm](https://pnpm.io)
-(`npm install -g pnpm`). An NVIDIA GPU with about 8 GB free runs the decision model and TrialSpace. Without one they
-run on the CPU, slowly. Apple silicon (`mps`, macOS 14 or later) should work too but is untested: check it first with
-`python -m matchminer_ai.device_parity` (see [other devices](docs/getting-started/gpu-recommendations.md#apple-silicon-intel-and-amd-gpus-and-the-cpu)).
+You need Linux, or macOS 14 or later on Apple silicon. The decision model and TrialSpace choose their device
+themselves: an NVIDIA GPU with about 8 GB free, a Mac's GPU (`mps`), or else the CPU, slowly. See
+[other devices](docs/getting-started/gpu-recommendations.md#apple-silicon-intel-and-amd-gpus-and-the-cpu).
+
+The tools, once: [uv](https://docs.astral.sh/uv/) (it also installs Python 3.12), and Node.js 20.19+ or 22.12+, whose
+npm installs [pnpm](https://pnpm.io) for the web frontend.
+
+```shell
+# macOS, with Homebrew (https://brew.sh):
+brew install uv node
+# Linux: uv's installer, and Node.js 22 through nvm (install nvm as https://nodejs.org/en/download shows; distribution
+# packages are often older than Node 20.19):
+curl -LsSf https://astral.sh/uv/install.sh | sh
+nvm install 22
+# Both:
+npm install -g pnpm
+node --version && pnpm --version && uv --version    # Node must be 20.19+ or 22.12+
+```
+
+Then install the package and build the web frontend:
 
 ```shell
 git clone https://github.com/kenlkehl/matchminer-ai-kehl.git
@@ -59,6 +75,21 @@ cd matchminer-ai-kehl
 uv venv --python 3.12 && source .venv/bin/activate
 uv pip install -e ".[apps]"
 (cd frontend/dashboard && pnpm install && pnpm build)    # the web frontend, once
+```
+
+On a Mac, check its GPU once:
+
+```shell
+python -m matchminer_ai.device_parity --output parity.json
+```
+
+It downloads the two models (about 4 GB), runs them on the Mac's GPU and on its CPU with fixed synthetic inputs, and
+prints PASS or FAIL. It passed on an Apple silicon Mac on 2026-12-10. If PyTorch stops on an operation the Mac's GPU
+lacks, run it again with `PYTORCH_ENABLE_MPS_FALLBACK=1` set.
+
+Start the dashboard:
+
+```shell
 mkdir -p ~/mmai-data
 mmai-dashboard --mode synthetic --site-config deploy/hf_space/space/site.yaml \
   --data-root ~/mmai-data --allow-downloads --no-local-server --host 127.0.0.1 serve
@@ -71,7 +102,8 @@ Then open <http://127.0.0.1:8034/>.
   into the Hugging Face cache (`HF_HUB_CACHE`). It then builds the run folder under `--data-root`, which takes a few
   minutes. Later starts reuse both.
 - **`--no-local-server`:** LLM tasks then use OpenRouter with your own API key (Data and models). Without the flag,
-  the site config starts Nemotron 3.5 Super under vLLM, which needs a 96 GB Blackwell GPU. See
+  the site config starts Nemotron 3.5 Super under vLLM, which needs a 96 GB Blackwell GPU (and Linux: keep the flag
+  on a Mac). See
   [Dashboard](docs/apps/dashboard.md) for the local model server and other model connections.
 - **`--host 127.0.0.1`:** keeps the app on this machine. Synthetic mode otherwise listens on every interface.
 
@@ -123,7 +155,8 @@ decision-model pipeline in this repository.
 
 ## Installation
 
-Python 3.12 or later on Linux. A GPU is needed for the in-process models; see the
+Python 3.12 or later on Linux, or on macOS 14 or later on Apple silicon (in-process LLM engines need Linux). The
+in-process models run on a GPU, or slowly on the CPU; see the
 [requirements](docs/getting-started/requirements.md) and [GPU recommendations](docs/getting-started/gpu-recommendations.md).
 Install from a checkout with [`uv`](https://docs.astral.sh/uv/):
 

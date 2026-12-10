@@ -49,8 +49,8 @@ model's own code uses its fused convolution and attention kernels on NVIDIA GPUs
   Name a device (`mps`, `cpu`, `cuda:1`) to choose it yourself.
 - **Precision:** the decision model's `dtype: auto` is bfloat16 where the device computes in it natively (Apple silicon
   from macOS 14 on, Intel GPUs, the CPU) and float16 otherwise. TrialSpace's bfloat16 autocast runs on CUDA only, so
-  its vectors are float32 elsewhere, and they carry a different encoder identity than CUDA vectors: embed both sides of
-  a comparison on the same kind of device, never mixing vectors made on CUDA with others.
+  its vectors are float32 elsewhere (cosine 0.9998 or more with CUDA's in the check below). A stored population cache
+  records whether autocast ran, and is reused only where the app embeds the same way.
 - **Installing on a Mac:** macOS 14 or later on Apple silicon (onnxruntime publishes Mac wheels from macOS 14 on).
   vLLM is installed on Linux only, so an in-process LLM engine needs Linux; on a Mac, run the LLM on a server or
   another connection.
@@ -63,10 +63,10 @@ model's own code uses its fused convolution and attention kernels on NVIDIA GPUs
   python -m matchminer_ai.device_parity --device mps --output parity.json
   ```
 
-  It downloads the published models once (about 6 GB). If PyTorch stops on an operation `mps` lacks, set
+  It downloads the published models once (about 4 GB). If PyTorch stops on an operation `mps` lacks, set
   `PYTORCH_ENABLE_MPS_FALLBACK=1` and run it again. On an NVIDIA H100 NVL (2026-12-10) CUDA matched the recorded decision
   answers exactly and the CPU stayed within 0.05 in log-odds; TrialSpace's CUDA and CPU vectors had cosine 0.9998 or
-  more. Apple silicon and Intel GPUs are not yet tested.
+  more. It passed on an Apple silicon Mac on 2026-12-10. Intel GPUs are not yet tested.
 
 ## Estimating memory
 
