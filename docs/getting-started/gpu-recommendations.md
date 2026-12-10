@@ -51,7 +51,9 @@ model's own code uses its fused convolution and attention kernels on NVIDIA GPUs
   from macOS 14 on, Intel GPUs, the CPU) and float16 otherwise. TrialSpace's bfloat16 autocast runs on CUDA only, so
   its vectors are float32 elsewhere, and they carry a different encoder identity than CUDA vectors: embed both sides of
   a comparison on the same kind of device, never mixing vectors made on CUDA with others.
-- **vLLM:** an in-process LLM engine needs Linux. On a Mac, run the LLM on a server or another connection.
+- **Installing on a Mac:** macOS 14 or later on Apple silicon (onnxruntime publishes Mac wheels from macOS 14 on).
+  vLLM is installed on Linux only, so an in-process LLM engine needs Linux; on a Mac, run the LLM on a server or
+  another connection.
 - **Check a new device first.** The decision model's load-time self-check compares its answers with the recorded ones
   on any device. `python -m matchminer_ai.device_parity` compares both models on the device with the CPU, on fixed
   synthetic inputs, and exits 1 if they differ beyond tolerance (decision model: 0.5 in log-odds; TrialSpace: cosine
@@ -87,7 +89,8 @@ checkpoint is about 70 GB on disk.
 
 The package's GPU-dependent requirements (see `pyproject.toml`):
 
-- `torch>=2.11.0`
+- `torch>=2.11.0`, with `torchvision`, which both local models import (MatchEval's processor code and
+  EmbeddingGemma 2's processor)
 - `vllm>=0.20.2`
 - `transformers>=5.19.0`
 - `sentence-transformers>=6.1`, which saved the TrialSpace checkpoints

@@ -50,7 +50,7 @@ Face, in synthetic mode.
 
 You need Linux, Python 3.12 or later, and Node.js 20.19+ or 22.12+ with [pnpm](https://pnpm.io)
 (`npm install -g pnpm`). An NVIDIA GPU with about 8 GB free runs the decision model and TrialSpace. Without one they
-run on the CPU, slowly. Apple silicon (`mps`) should work too but is untested: check it first with
+run on the CPU, slowly. Apple silicon (`mps`, macOS 14 or later) should work too but is untested: check it first with
 `python -m matchminer_ai.device_parity` (see [other devices](docs/getting-started/gpu-recommendations.md#apple-silicon-intel-and-amd-gpus-and-the-cpu)).
 
 ```shell
