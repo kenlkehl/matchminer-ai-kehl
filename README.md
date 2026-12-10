@@ -96,7 +96,8 @@ It downloads the two models (about 4 GB), runs them on the Mac's GPU and on its 
 prints PASS or FAIL. It passed on an Apple silicon Mac on 2026-12-10. If PyTorch stops on an operation the Mac's GPU
 lacks, run it again with `PYTORCH_ENABLE_MPS_FALLBACK=1` set.
 
-Start the dashboard:
+Start the dashboard from the top folder of the checkout, `matchminer-ai-kehl`, where the install steps above leave you
+(the site config path below is relative to it):
 
 ```shell
 mkdir -p ~/mmai-data
