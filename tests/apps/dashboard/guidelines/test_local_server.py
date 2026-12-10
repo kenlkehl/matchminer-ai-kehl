@@ -184,3 +184,22 @@ def test_without_a_local_server_data_and_models_says_what_turned_it_off(make_cli
     tier = make_client(local_server_enabled=False, local_server_off="environment").get("/api/local-server").json()
     assert "too small" in tier["disabled_reason"] and "OpenRouter" in tier["disabled_reason"]
     assert "metal" in make_client().get("/api/local-server/gpus").json()
+
+
+def test_autostart_fits_a_mac_and_explains_a_spec_this_machine_cannot_run(make_client, monkeypatch):
+    """No NVIDIA GPU (a Mac): a llama.cpp spec's GPU indices are dropped on Apple silicon (Metal); the site config's
+    vLLM spec for GPU 0 fails with what to start instead, not just "GPU 0 is not visible"."""
+    from matchminer_ai.apps.dashboard.core.errors import InputError
+    from matchminer_ai.llm import local_server as ls
+
+    control = server_client(make_client).app.state.mmai.local_server
+    medgemma = {"engine": "llama_cpp", "model": "google/medgemma-2-E4B-it", "gpus": [0]}
+    super_ = {"engine": "vllm", "model": "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4", "gpus": [0]}
+    monkeypatch.setattr(ls, "metal", lambda: True)
+    assert control.for_this_machine(medgemma) == {"engine": "llama_cpp", "model": "google/medgemma-2-E4B-it"}
+    assert control.for_this_machine({"model": "google/medgemma-2-E4B-it"}) == {"model": "google/medgemma-2-E4B-it"}
+    with pytest.raises(InputError, match="no NVIDIA GPU.*--local-server-autostart google/medgemma-2-E4B-it"):
+        control.for_this_machine(super_)
+    monkeypatch.setattr(ls, "metal", lambda: False)
+    with pytest.raises(InputError, match="--no-local-server"):
+        control.for_this_machine(medgemma)

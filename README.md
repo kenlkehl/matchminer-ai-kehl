@@ -147,7 +147,10 @@ cmake --build ~/llama.cpp/build --target llama-server -j 8
 export MMAI_LLAMA_SERVER=~/llama.cpp/build/bin/llama-server
 ```
 
-Then start the dashboard with MedGemma in place of `--no-local-server`, from the top folder of the checkout:
+Then start the dashboard, from the top folder of the checkout, with `--local-server-autostart
+google/medgemma-2-E4B-it` in place of `--no-local-server`. Removing `--no-local-server` alone is not enough: the site
+config would then start Nemotron 3.5 Super, which needs a large NVIDIA GPU, and on a Mac the log says it was not
+started.
 
 ```shell
 mmai-dashboard --mode synthetic --site-config deploy/hf_space/space/site.yaml \

@@ -306,6 +306,24 @@ class LocalServerControl:
                              list(gpus) if gpus is not None else None)
         return {**recipe["spec"], **{k: v for k, v in values.items() if k != "model"}}
 
+    def for_this_machine(self, values: dict) -> dict:
+        """An autostart spec as this machine can start it. On Apple silicon a llama.cpp spec's GPU indices are dropped
+        (Metal takes no indices; the Mac's GPU is used anyway). A spec naming GPUs this app cannot see otherwise fails
+        with what to start instead (the site config's spec for a large NVIDIA GPU, say, on a Mac or a laptop)."""
+        wanted = list(values.get("gpus") or [])
+        visible = {g.index for g in self.gpu_list()}
+        missing = [i for i in wanted if i not in visible]
+        if not missing:
+            return values
+        if ls.metal() and (values.get("engine") or "llama_cpp") == "llama_cpp":
+            return {k: v for k, v in values.items() if k != "gpus"}
+        engine = ls.ENGINES.get(str(values.get("engine") or ""), values.get("engine") or "its engine")
+        here = "this machine has no NVIDIA GPU" if not visible else f"this app sees GPUs {sorted(visible)}"
+        raise InputError(f"{values.get('model') or 'The spec'} ({engine}) is to start on GPU {missing[0]}, but {here}. "
+                         "To run an LLM here, start the dashboard with --local-server-autostart "
+                         "google/medgemma-2-E4B-it (MedGemma 2 with llama.cpp, on an NVIDIA GPU or an Apple silicon "
+                         "Mac; see the README), or with --no-local-server.")
+
     def start(self, values: dict, *, fill: bool = False) -> dict:
         """Start a server (``fill``: complete ``values`` from the recipe first, as autostart does)."""
         if not self.enabled:

@@ -118,13 +118,17 @@ def autostart(state, value, loading):
     """Start the autostart spec once the decision model's load has ended, so vLLM's memory profile sees it."""
     from concurrent.futures import wait
 
+    from .core.errors import InputError
     from .local_server import load_spec
 
     try:
         spec = load_spec(value)
         if loading.future is not None:
             wait([loading.future])
+        spec = state.local_server.for_this_machine(spec)
         state.local_server.start(spec, fill=True)  # engine, model and GPUs are enough
+    except InputError as exc:  # its own text says what to do
+        print(f"Local model server: not started automatically: {exc}", flush=True)
     except Exception as exc:
         print(f"Local model server: autostart failed: {type(exc).__name__}: {exc}", flush=True)
 
