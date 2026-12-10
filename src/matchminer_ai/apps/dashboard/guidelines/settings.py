@@ -250,7 +250,7 @@ class Settings:
     # Synthetic mode's example notes: a CSV in place of the Hub sample, and the biliary case.
     synthetic_notes: str | None = None
     biliary_synthetic_notes: Path | None = None
-    max_upload: int = 20 * 1024 * 1024
+    max_upload: int = 100 * 1024 * 1024  # one patient file (PDF, CSV, text); user, 2026-12-10: 20 MB was too small
     reasoning: bool = False
     backup_enabled: bool = False
     failure_threshold: int = 3

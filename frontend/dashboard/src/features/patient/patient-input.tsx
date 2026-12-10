@@ -443,7 +443,7 @@ function NotesPane({ noun }: { noun: string }) {
   const id = useId();
   const config = useQuery(modelsOptions()).data;
   const sources = config?.synthetic_note_sources ?? [];
-  const maxMb = config?.max_upload_mb ?? 20;
+  const maxMb = config?.max_upload_mb ?? 100;
   const busy = isBusy(s);
   const hasNotes = !!s.notesText.trim();
   const tooLong = s.notesText.length > MAX_NOTE_CHARACTERS;

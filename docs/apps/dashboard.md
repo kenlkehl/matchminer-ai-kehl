@@ -47,7 +47,7 @@ TrialSpace model and says so on Data and models if they differ.
   `synthetic.population_split` (the run's test split, which the decision model never trained on); **Include training
   patients** samples every split, with the decision model's scores for training patients optimistic.
 - **Patient-centric search:** one patient for three views. The patient is a corpus patient, an entered summary, or clinical
-  notes (pasted, uploaded as PDF/CSV/TXT, or a synthetic example) that are summarized.
+  notes (pasted, uploaded as PDF/CSV/TXT up to 100 MB, or a synthetic example) that are summarized.
   - *Trials:* the ranked trial cohorts with the decision model's or the LLM's scores, and the GoodOption check. A
     trial's criteria check runs on the decision model or the LLM (the toggle), or on the patient's structured records
     (**Check with structured data**). **Only cohorts with open slots** (off by default) searches only the cohorts with
