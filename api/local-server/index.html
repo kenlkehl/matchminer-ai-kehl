@@ -2017,6 +2017,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#a-server-run-elsewhere" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A server run elsewhere
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-managed-process" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2307,6 +2318,17 @@
     <span class="md-ellipsis">
       
         Recipes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-server-run-elsewhere" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A server run elsewhere
       
     </span>
   </a>
@@ -2623,6 +2645,17 @@ left out of the model cards (image and video inputs, <code>--allowed-local-media
 (<code>NEMOTRON_3_5_BOLT</code>) gives NVIDIA's sampling, the <code>ultra_v3</code> reasoning parser and the <code>qwen3_coder</code> tool parser.</p>
 <p>On Apple silicon (<code>metal()</code>), llama.cpp puts every layer on the Mac's GPU through Metal although no NVIDIA GPU is
 chosen (<code>gpu_layers</code>); elsewhere a spec without GPUs runs on the CPU.</p>
+<h2 id="a-server-run-elsewhere">A server run elsewhere<a class="headerlink" href="#a-server-run-elsewhere" title="Permanent link">&para;</a></h2>
+<p><code>probe_server("host:port", tokenizer=None)</code> reads a running server: <code>/v1/models</code> (the served ID; vLLM's
+<code>max_model_len</code>) and llama.cpp's <code>/props</code> (build, model file, context per slot, slots, the template's thinking
+switch). It returns the endpoint, the engine (<code>llama_cpp</code>, <code>vllm</code> or <code>openai</code>), the name to send (a known model's
+served name, by its ID or its GGUF file; else the served ID, or for llama.cpp the file's stem), the tokenizer (the
+argument, else the recipe's, else the served name when it is a Hub repository, else <code>ESTIMATING_TOKENIZER</code> with
+<code>tokenizer_estimated</code>), the context and the recipe's reasoning default. It raises <code>ValueError</code> when nothing answers
+or no model is listed.</p>
+<p><code>AttachedServer(address).start()</code> uses such a server as the local model server without owning it: <code>state</code> is
+<code>connecting</code>, <code>ready</code> (while <code>/v1/models</code> answers) or <code>unreachable</code>, checked every <code>ATTACHED_POLL_SECONDS</code> (15), with
+<code>on_ready</code> and <code>on_end</code> called on each change, as <code>ManagedServer</code> calls them once; <code>stop()</code> only stops checking.</p>
 <h2 id="the-managed-process">The managed process<a class="headerlink" href="#the-managed-process" title="Permanent link">&para;</a></h2>
 <p><code>ManagedServer(spec, log_dir).start()</code> returns at once; a monitor thread does the work:</p>
 <ol>
@@ -2667,6 +2700,8 @@ server as an ordinary OpenAI-compatible connection.</p>
 <li><strong>Download:</strong> before launch, the files the engine needs are downloaded into the Hugging Face cache in a child
   process (so a stop ends it), after a free-space check. An app that does not download (<code>HF_HUB_OFFLINE</code>) uses
   only what the cache holds.</li>
+<li><strong>A server run elsewhere:</strong> <code>probe_server</code> reads a running server's model, context and engine, and
+  <code>AttachedServer</code> uses it as the local model server without starting or stopping it.</li>
 <li><strong>Process:</strong> <code>ManagedServer</code> starts the engine in its own session (process group), follows its log for the
   phase, calls it ready once <code>GET /v1/models</code> lists the served name, notices when it exits, and stops the whole
   group: SIGTERM, then SIGKILL after <code>STOP_GRACE_SECONDS</code>. On Linux the engine also gets SIGTERM if the app dies
@@ -2724,9 +2759,7 @@ written to it.</p>
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>src/matchminer_ai/llm/local_server.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 69</span>
-<span class="normal"> 70</span>
-<span class="normal"> 71</span>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 71</span>
 <span class="normal"> 72</span>
 <span class="normal"> 73</span>
 <span class="normal"> 74</span>
@@ -2861,7 +2894,9 @@ written to it.</p>
 <span class="normal">203</span>
 <span class="normal">204</span>
 <span class="normal">205</span>
-<span class="normal">206</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@dataclass</span>
+<span class="normal">206</span>
+<span class="normal">207</span>
+<span class="normal">208</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@dataclass</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">ServerSpec</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""One server: the engine, model, GPUs and engine parameters (None: the engine's own default)."""</span>
 
@@ -3061,9 +3096,7 @@ written to it.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/llm/local_server.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">116</span>
-<span class="normal">117</span>
-<span class="normal">118</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">118</span>
 <span class="normal">119</span>
 <span class="normal">120</span>
 <span class="normal">121</span>
@@ -3071,7 +3104,9 @@ written to it.</p>
 <span class="normal">123</span>
 <span class="normal">124</span>
 <span class="normal">125</span>
-<span class="normal">126</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@classmethod</span>
+<span class="normal">126</span>
+<span class="normal">127</span>
+<span class="normal">128</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@classmethod</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">values</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="s2">"ServerSpec"</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""A validated spec (``ValueError`` with the reason; unknown fields are refused)."""</span>
     <span class="n">defaults</span> <span class="o">=</span> <span class="p">{</span><span class="n">f</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="n">f</span><span class="o">.</span><span class="n">default</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">fields</span><span class="p">(</span><span class="bp">cls</span><span class="p">)}</span>
@@ -3125,9 +3160,7 @@ stopped, exited (the process ended on its own; <code>exit_code</code>) or failed
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>src/matchminer_ai/llm/local_server.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 793</span>
-<span class="normal"> 794</span>
-<span class="normal"> 795</span>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 795</span>
 <span class="normal"> 796</span>
 <span class="normal"> 797</span>
 <span class="normal"> 798</span>
@@ -3373,7 +3406,9 @@ stopped, exited (the process ended on its own; <code>exit_code</code>) or failed
 <span class="normal">1038</span>
 <span class="normal">1039</span>
 <span class="normal">1040</span>
-<span class="normal">1041</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">ManagedServer</span><span class="p">:</span>
+<span class="normal">1041</span>
+<span class="normal">1042</span>
+<span class="normal">1043</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">ManagedServer</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""One engine process and its lifecycle: download, launch, readiness, exit and stop.</span>
 
 <span class="sd">    ``start()`` returns at once; a monitor thread does the work. ``state``: downloading, starting, ready, stopping,</span>
@@ -3656,9 +3691,7 @@ stopped, exited (the process ended on its own; <code>exit_code</code>) or failed
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/llm/local_server.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">844</span>
-<span class="normal">845</span>
-<span class="normal">846</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">846</span>
 <span class="normal">847</span>
 <span class="normal">848</span>
 <span class="normal">849</span>
@@ -3670,7 +3703,9 @@ stopped, exited (the process ended on its own; <code>exit_code</code>) or failed
 <span class="normal">855</span>
 <span class="normal">856</span>
 <span class="normal">857</span>
-<span class="normal">858</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">stop</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">grace</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">STOP_GRACE_SECONDS</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="normal">858</span>
+<span class="normal">859</span>
+<span class="normal">860</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">stop</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">grace</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">STOP_GRACE_SECONDS</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Stop the download or the engine's whole process group (SIGTERM, then SIGKILL after ``grace`` s)."""</span>
     <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">lock</span><span class="p">:</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">active</span><span class="p">:</span>
@@ -3722,9 +3757,7 @@ llama-server binary (default: what <code>engines</code> finds). <code>gpus</code
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/llm/local_server.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">340</span>
-<span class="normal">341</span>
-<span class="normal">342</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">342</span>
 <span class="normal">343</span>
 <span class="normal">344</span>
 <span class="normal">345</span>
@@ -3789,7 +3822,9 @@ llama-server binary (default: what <code>engines</code> finds). <code>gpus</code
 <span class="normal">404</span>
 <span class="normal">405</span>
 <span class="normal">406</span>
-<span class="normal">407</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_command</span><span class="p">(</span><span class="n">spec</span><span class="p">:</span> <span class="n">ServerSpec</span><span class="p">,</span> <span class="n">port</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">files</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="normal">407</span>
+<span class="normal">408</span>
+<span class="normal">409</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_command</span><span class="p">(</span><span class="n">spec</span><span class="p">:</span> <span class="n">ServerSpec</span><span class="p">,</span> <span class="n">port</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">files</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
                   <span class="n">engine_command</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">gpus</span><span class="p">:</span> <span class="n">Sequence</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
                   <span class="n">parent_visible</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]:</span>
 <span class="w">    </span><span class="sd">"""``(argv, env)``: the engine's command line and the environment variables it adds.</span>
@@ -3881,9 +3916,7 @@ llama-server binary (default: what <code>engines</code> finds). <code>gpus</code
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/llm/local_server.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">244</span>
-<span class="normal">245</span>
-<span class="normal">246</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">246</span>
 <span class="normal">247</span>
 <span class="normal">248</span>
 <span class="normal">249</span>
@@ -3910,7 +3943,9 @@ llama-server binary (default: what <code>engines</code> finds). <code>gpus</code
 <span class="normal">270</span>
 <span class="normal">271</span>
 <span class="normal">272</span>
-<span class="normal">273</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">engines</span><span class="p">(</span><span class="n">llama_server</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">]:</span>
+<span class="normal">273</span>
+<span class="normal">274</span>
+<span class="normal">275</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">engines</span><span class="p">(</span><span class="n">llama_server</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Which engines are installed: ``{engine: {label, available, version, command, reason}}``."""</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">importlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">metadata</span>
 
@@ -3966,9 +4001,7 @@ and the command preview.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/llm/local_server.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">678</span>
-<span class="normal">679</span>
-<span class="normal">680</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">680</span>
 <span class="normal">681</span>
 <span class="normal">682</span>
 <span class="normal">683</span>
@@ -4020,7 +4053,9 @@ and the command preview.</p>
 <span class="normal">729</span>
 <span class="normal">730</span>
 <span class="normal">731</span>
-<span class="normal">732</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">recommend</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">engine</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">gpus</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">,</span> <span class="n">installed</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">],</span>
+<span class="normal">732</span>
+<span class="normal">733</span>
+<span class="normal">734</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">recommend</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">engine</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">gpus</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">,</span> <span class="n">installed</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">],</span>
               <span class="o">*</span><span class="p">,</span> <span class="n">with_files</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""The form's starting point for ``model`` on ``gpus``: the proposed engine and why, the spec (the recipe's</span>
 <span class="sd">    settings, else generic ones), the recipe variant used, the repository's GGUF choices and sizes, fit warnings</span>
@@ -4100,9 +4135,7 @@ share against each GPU's free memory, the recipe's hardware limits and the cache
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/llm/local_server.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">735</span>
-<span class="normal">736</span>
-<span class="normal">737</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">737</span>
 <span class="normal">738</span>
 <span class="normal">739</span>
 <span class="normal">740</span>
@@ -4137,7 +4170,9 @@ share against each GPU's free memory, the recipe's hardware limits and the cache
 <span class="normal">769</span>
 <span class="normal">770</span>
 <span class="normal">771</span>
-<span class="normal">772</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">fit_warnings</span><span class="p">(</span><span class="n">spec</span><span class="p">:</span> <span class="n">ServerSpec</span><span class="p">,</span> <span class="n">gpus</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">,</span> <span class="n">downloads</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Download</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="normal">772</span>
+<span class="normal">773</span>
+<span class="normal">774</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">fit_warnings</span><span class="p">(</span><span class="n">spec</span><span class="p">:</span> <span class="n">ServerSpec</span><span class="p">,</span> <span class="n">gpus</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">,</span> <span class="n">downloads</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Download</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Warnings (never refusals) about whether the spec fits: weights against the chosen GPUs' free memory, vLLM's</span>
 <span class="sd">    share against each GPU's free memory, the recipe's hardware limits and the cache's free disk."""</span>
     <span class="n">warnings</span> <span class="o">=</span> <span class="p">[]</span>
@@ -4199,9 +4234,7 @@ share against each GPU's free memory, the recipe's hardware limits and the cache
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/llm/local_server.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">547</span>
-<span class="normal">548</span>
-<span class="normal">549</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">549</span>
 <span class="normal">550</span>
 <span class="normal">551</span>
 <span class="normal">552</span>
@@ -4239,7 +4272,9 @@ share against each GPU's free memory, the recipe's hardware limits and the cache
 <span class="normal">584</span>
 <span class="normal">585</span>
 <span class="normal">586</span>
-<span class="normal">587</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plan_downloads</span><span class="p">(</span><span class="n">spec</span><span class="p">:</span> <span class="n">ServerSpec</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Download</span><span class="p">]:</span>
+<span class="normal">587</span>
+<span class="normal">588</span>
+<span class="normal">589</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plan_downloads</span><span class="p">(</span><span class="n">spec</span><span class="p">:</span> <span class="n">ServerSpec</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Download</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""The repositories and files the server needs (``LookupError``/``ValueError`` when one is missing)."""</span>
     <span class="n">files</span> <span class="o">=</span> <span class="n">repo_files</span><span class="p">(</span><span class="n">spec</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">spec</span><span class="o">.</span><span class="n">revision</span><span class="p">)</span>
     <span class="n">sizes</span> <span class="o">=</span> <span class="p">{</span><span class="n">f</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]:</span> <span class="nb">int</span><span class="p">(</span><span class="n">f</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"size"</span><span class="p">)</span> <span class="ow">or</span> <span class="mi">0</span><span class="p">)</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">files</span><span class="p">}</span>

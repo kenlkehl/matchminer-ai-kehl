@@ -2989,6 +2989,20 @@ reach a hosted endpoint, such as a Hugging Face Space with a GPU, runs the app w
 <li><strong>Stop:</strong> <strong>Stop</strong> ends the engine's whole process group (SIGTERM, then SIGKILL after 45 seconds), so no engine
   worker keeps a GPU. The app stops its server when it exits, on Ctrl-C or SIGTERM; on Linux the engine also gets
   SIGTERM if the app is killed or crashes.</li>
+<li><strong>A server you run yourself:</strong> a llama-server, vLLM or other OpenAI-compatible server the app does not own can
+  be the local model server instead (2026-12-10, user): <code>--local-server-url host:port</code> when the app starts, or the
+  "Or use a llama.cpp (llama-server) or vLLM server you run yourself" box on Data and models, which is offered only
+  where the app listens on loopback (a visitor of a public dashboard could otherwise point everyone's LLM tasks at a
+  server of their own). The app reads <code>/v1/models</code> and llama.cpp's <code>/props</code>: the served model, the context per
+  slot, the slots, the build and whether the template has a thinking switch (<code>llm.local_server.probe_server</code>). A
+  known model (by its served name, or by its GGUF file, such as MedGemma 2's) gets its recipe's served name,
+  tokenizer and request profile. For another model, the served name is its own tokenizer when it is a Hub
+  repository, else the box's optional tokenizer field names one, else Qwen3's tokenizer estimates prompt lengths.
+  It is then the local server in every respect (the default connection, <code>--local-server-only</code>'s accepted one,
+  <strong>Use for every task</strong>), checked every 15 seconds: while it does not answer, the default connection goes back
+  and returns once it does. <strong>Disconnect</strong> stops using it; the app never starts, stops or downloads for it.
+  Data and models warns when its context is under 65,536 tokens, since patient summaries send up to 50,000 tokens
+  of notes at a time.</li>
 </ul>
 <p><strong>The default model, MedGemma 2 E4B (4-bit, about 5 GB).</strong> Google's medical model on Gemma 4 E4B
 (<code>google/medgemma-2-E4B-it</code>), under Google's
@@ -3060,10 +3074,10 @@ server refuses every other model connection, wherever one is chosen or used:</p>
 <li><strong>Other network use is unchanged:</strong> Hugging Face model downloads (with <code>--allow-downloads</code>) and ClinicalTrials.gov
   fetches.</li>
 </ul>
-<p><strong>Flags</strong> (also <code>MMAI_DASH_LOCAL_SERVER_ONLY</code>, <code>MMAI_DASH_LOCAL_SERVER_AUTOSTART</code>, <code>MMAI_DASH_LOCAL_SERVER_DEFAULT</code>,
-<code>MMAI_DASH_LLAMA_SERVER</code>, <code>MMAI_DASH_ALLOW_OPENROUTER</code> and <code>MMAI_DASH_LOCAL_SERVER_ENABLED</code>, or the site config's
-<code>dashboard.&lt;mode&gt;.local_server</code> with <code>only</code>, <code>autostart</code>, <code>default</code>, <code>llama_server</code>, <code>allow_openrouter</code> and
-<code>enabled</code>):</p>
+<p><strong>Flags</strong> (also <code>MMAI_DASH_LOCAL_SERVER_ONLY</code>, <code>MMAI_DASH_LOCAL_SERVER_AUTOSTART</code>, <code>MMAI_DASH_LOCAL_SERVER_URL</code>,
+<code>MMAI_DASH_LOCAL_SERVER_DEFAULT</code>, <code>MMAI_DASH_LLAMA_SERVER</code>, <code>MMAI_DASH_ALLOW_OPENROUTER</code> and
+<code>MMAI_DASH_LOCAL_SERVER_ENABLED</code>, or the site config's <code>dashboard.&lt;mode&gt;.local_server</code> with <code>only</code>, <code>autostart</code>,
+<code>url</code>, <code>default</code>, <code>llama_server</code>, <code>allow_openrouter</code> and <code>enabled</code>):</p>
 <table>
 <thead>
 <tr>
@@ -3079,6 +3093,10 @@ server refuses every other model connection, wherever one is chosen or used:</p>
 <tr>
 <td><code>--local-server-autostart MODEL\|JSON\|PATH</code></td>
 <td>Start a server once the decision model has loaded, so vLLM's memory profile sees it: a known model's ID (such as <code>google/medgemma-2-E4B-it</code>: its recipe's engine, on the GPU with the most free memory), or a spec (JSON, or a JSON or YAML file). The engine, model and GPUs are enough: the rest comes from the model's recipe, with the variant for the GPUs' free memory</td>
+</tr>
+<tr>
+<td><code>--local-server-url HOST:PORT\|URL</code></td>
+<td>Use a llama-server, vLLM or other OpenAI-compatible server you run as the local model server, in place of an autostart: the app reads its model, context and tokenizer, makes it every task's default while it answers, and never starts or stops it</td>
 </tr>
 <tr>
 <td><code>--local-server-default</code></td>
