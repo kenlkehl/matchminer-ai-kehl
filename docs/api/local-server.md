@@ -97,8 +97,15 @@ chosen (`gpu_layers`); elsewhere a spec without GPUs runs on the CPU.
 switch). It returns the endpoint, the engine (`llama_cpp`, `vllm` or `openai`), the name to send (a known model's
 served name, by its ID or its GGUF file; else the served ID, or for llama.cpp the file's stem), the tokenizer (the
 argument, else the recipe's, else the served name when it is a Hub repository, else `ESTIMATING_TOKENIZER` with
-`tokenizer_estimated`), the context and the recipe's reasoning default. It raises `ValueError` when nothing answers
-or no model is listed.
+`tokenizer_estimated`), the context and the recipe's reasoning default. `api_key` (else the key `llm.endpoint_keys`
+holds for the endpoint) goes with each request; the result says only whether one was sent. It raises `ValueError`
+when nothing answers, the server refuses the key (or wants one), or no model is listed.
+
+`llm.endpoint_keys` holds API keys for servers the user runs, in memory and per API base (`register(endpoint,
+key)`, `key_for(url)`, `forget(endpoint)`). Every OpenAI-compatible request path asks it by URL: the per-server
+clients of `remote_inference`, the endpoint pool, the structured client, model discovery and the probe. A key goes
+only to URLs under its own base. `AttachedServer(address, api_key=...)` registers its key and forgets it on
+`stop()`.
 
 `AttachedServer(address).start()` uses such a server as the local model server without owning it: `state` is
 `connecting`, `ready` (while `/v1/models` answers) or `unreachable`, checked every `ATTACHED_POLL_SECONDS` (15), with

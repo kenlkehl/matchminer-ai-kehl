@@ -507,6 +507,13 @@ reach a hosted endpoint, such as a Hugging Face Space with a GPU, runs the app w
   known model (by its served name, or by its GGUF file, such as MedGemma 2's) gets its recipe's served name,
   tokenizer and request profile. For another model, the served name is its own tokenizer when it is a Hub
   repository, else the box's optional tokenizer field names one, else Qwen3's tokenizer estimates prompt lengths.
+  A server that needs an API key (an Unsloth server, say) gets it from the box's API key field, or at startup from
+  `MMAI_DASH_LOCAL_SERVER_API_KEY` (removed from the app's environment once read) or `--local-server-api-key-file`;
+  never from the command line, where other accounts could read it. The key stays in the app's memory
+  (`llm.endpoint_keys`), goes in the `Authorization` header of every request to that server (the probe, the checks
+  and every LLM task, through each of the package's OpenAI-compatible clients) and to no other address, is never
+  logged or sent back (the attach route reads its body by hand, so even a malformed request does not echo it), and
+  is forgotten on **Disconnect**.
   It is then the local server in every respect (the default connection, `--local-server-only`'s accepted one,
   **Use for every task**), checked every 15 seconds: while it does not answer, the default connection goes back
   and returns once it does. **Disconnect** stops using it; the app never starts, stops or downloads for it.
@@ -591,6 +598,7 @@ server refuses every other model connection, wherever one is chosen or used:
 | --- | --- |
 | `--local-server-only` | Every LLM task uses the app's local model server; every other connection is refused (implies `--local-server-default`) |
 | `--local-server-autostart MODEL\|JSON\|PATH` | Start a server once the decision model has loaded, so vLLM's memory profile sees it: a known model's ID (such as `google/medgemma-2-E4B-it`: its recipe's engine, on the GPU with the most free memory), or a spec (JSON, or a JSON or YAML file). The engine, model and GPUs are enough: the rest comes from the model's recipe, with the variant for the GPUs' free memory |
+| `--local-server-api-key-file PATH` | A file holding the `--local-server-url` server's API key (or set `MMAI_DASH_LOCAL_SERVER_API_KEY`) |
 | `--local-server-url HOST:PORT\|URL` | Use a llama-server, vLLM or other OpenAI-compatible server you run as the local model server, in place of an autostart: the app reads its model, context and tokenizer, makes it every task's default while it answers, and never starts or stops it |
 | `--local-server-default` | Once ready, the server is the default connection of every task in sessions that chose none |
 | `--llama-server PATH` | The `llama-server` binary (default: `$MMAI_LLAMA_SERVER`, else `llama-server` on `PATH`) |

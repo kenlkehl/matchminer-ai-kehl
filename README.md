@@ -189,8 +189,13 @@ mmai-dashboard --mode synthetic --site-config deploy/hf_space/space/site.yaml \
 - **From Data and models instead:** start the dashboard as in the quick start, and enter the server's `host:port`
   under "Or use a llama.cpp (llama-server) or vLLM server you run yourself". This is offered only while the
   dashboard listens on this machine alone (`--host 127.0.0.1`).
-- **Other models and vLLM:** any llama-server or vLLM server works. For a model the dashboard does not know, enter
-  its tokenizer's Hugging Face repository there; otherwise prompt lengths are estimated.
+- **Other models and vLLM:** any llama-server, vLLM or other OpenAI-compatible server works. For a model the
+  dashboard does not know, enter its tokenizer's Hugging Face repository there; otherwise prompt lengths are
+  estimated.
+- **A server that needs an API key** (such as Unsloth's): enter it in the box's API key field. With
+  `--local-server-url`, set `MMAI_DASH_LOCAL_SERVER_API_KEY` in the dashboard's environment, or pass
+  `--local-server-api-key-file` with a file that holds it. The dashboard keeps the key in memory and sends it only to
+  that server.
 - **While it is down:** the dashboard checks it every 15 seconds and uses it again once it answers.
 
 ### Updating

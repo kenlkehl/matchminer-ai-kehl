@@ -362,11 +362,13 @@ class LocalServerControl:
             server.stop()
         return self.describe()
 
-    def attach(self, address: str, *, tokenizer: str | None = None, from_page: bool = True) -> dict:
+    def attach(self, address: str, *, tokenizer: str | None = None, api_key: str | None = None,
+               from_page: bool = True) -> dict:
         """Use a server the user runs (``host:port`` or a URL) as this app's local model server: its model, context
         and tokenizer come from the server itself (``llm.local_server.probe_server``; ``tokenizer`` names one for a
-        model the app does not know). From Data and models it must answer now; at startup (``--local-server-url``) it
-        may come up later, and is checked until it does."""
+        model the app does not know; ``api_key``, the server's own key, kept in memory for that endpoint alone by
+        ``llm.endpoint_keys`` and forgotten on disconnect). From Data and models it must answer now; at startup
+        (``--local-server-url``) it may come up later, and is checked until it does."""
         if not self.enabled:
             raise InputError(self.no_server_text)
         if from_page and not self.attach_allowed:
@@ -375,15 +377,18 @@ class LocalServerControl:
         probe = None
         if from_page:
             try:
-                probe = ls.probe_server(address, tokenizer=tokenizer)
+                probe = ls.probe_server(address, tokenizer=tokenizer, api_key=api_key)
             except ValueError as exc:
                 raise InputError(str(exc)) from None
         with self.lock:
             if self.server is not None and self.server.active:
                 raise ConflictError("A local server is already in use; stop or disconnect it first.")
             # Assigned before its first check, so that check's on_ready sees it as this app's server.
-            self.server = ls.AttachedServer(address, tokenizer=tokenizer, probe=probe, on_ready=self._ready,
-                                            on_end=self._ended)
+            try:
+                self.server = ls.AttachedServer(address, tokenizer=tokenizer, api_key=api_key, probe=probe,
+                                                on_ready=self._ready, on_end=self._ended)
+            except ValueError as exc:  # a key that is not one line (a fixed text)
+                raise InputError(str(exc)) from None
             self.server.start()
         self.log(f"Local model server: using the server at {probe['endpoint'] if probe else address}"
                  + (f" ({probe['name']}, {ls.ENGINES.get(probe['engine'], probe['engine'])})" if probe else ""))

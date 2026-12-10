@@ -71,6 +71,9 @@ async def served_models(endpoint: str, *, timeout: float = 10.0, api_key: str | 
     """
     import httpx
 
+    from .endpoint_keys import key_for
+
+    api_key = key_for(endpoint) or api_key  # a server the user runs: its own key, to it alone
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     async with httpx.AsyncClient(timeout=timeout) as client:
         response = await client.get(endpoint.rstrip("/") + "/models", headers=headers)

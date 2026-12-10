@@ -222,9 +222,12 @@ def connect_to_remote_servers(
                 max_keepalive_connections=0,
             ),
         )
+        from .endpoint_keys import key_for
+
         client = AsyncOpenAI(
             base_url=url,
-            api_key=api_key or "not-needed",
+            # A server the user runs may have its own key (llm.endpoint_keys), sent to it alone.
+            api_key=key_for(url) or api_key or "not-needed",
             timeout=request_timeout + 60,
             max_retries=0,
             http_client=http_client,

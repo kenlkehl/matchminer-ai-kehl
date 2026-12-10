@@ -1061,9 +1061,10 @@ ATTACHED_POLL_SECONDS = 15
 ESTIMATING_TOKENIZER = "Qwen/Qwen3-0.6B"
 
 
-def _get_json(url: str, timeout: float) -> Any:
+def _get_json(url: str, timeout: float, key: str | None = None) -> Any:
     opener = urlrequest.build_opener(urlrequest.ProxyHandler({}))  # a server the user named: never through a proxy
-    with opener.open(urlrequest.Request(url, headers={"Accept": "application/json"}), timeout=timeout) as response:
+    headers = {"Accept": "application/json", **({"Authorization": "Bearer " + key} if key else {})}
+    with opener.open(urlrequest.Request(url, headers=headers), timeout=timeout) as response:
         return json.load(response)
 
 
@@ -1078,7 +1079,8 @@ def _recipe_for_file(path: str) -> tuple[str | None, dict | None]:
     return None, None
 
 
-def probe_server(address: str, timeout: float = 10.0, tokenizer: str | None = None) -> dict:
+def probe_server(address: str, timeout: float = 10.0, tokenizer: str | None = None,
+                 api_key: str | None = None) -> dict:
     """What a running OpenAI-compatible server says about itself, for using it as this app's local model server.
 
     ``address`` is ``host:port`` or a URL (``/v1`` is added). ``/v1/models`` gives the served model's ID (and, from
@@ -1086,13 +1088,21 @@ def probe_server(address: str, timeout: float = 10.0, tokenizer: str | None = No
     the chat template has a thinking switch. A known model (by its ID, or by its GGUF file for llama.cpp) brings its
     recipe's served name and tokenizer, so the app's request profile and prompt budgets match it; ``tokenizer`` (a
     Hub repository) overrides it. Without either, a served name that is a Hub repository is its own tokenizer, else
-    ``ESTIMATING_TOKENIZER`` estimates prompt lengths (``tokenizer_estimated``). Raises ``ValueError`` with the reason
-    when the server cannot be used."""
+    ``ESTIMATING_TOKENIZER`` estimates prompt lengths (``tokenizer_estimated``). ``api_key``, else the key
+    ``llm.endpoint_keys`` holds for the endpoint, goes with every request (never into the result). Raises
+    ``ValueError`` with the reason when the server cannot be used."""
     from .connections import normalize_endpoint
+    from .endpoint_keys import key_for
 
     endpoint = normalize_endpoint(address)
+    key = api_key or key_for(endpoint)
     try:
-        listed = _get_json(endpoint + "/models", timeout)
+        listed = _get_json(endpoint + "/models", timeout, key)
+    except urlerror.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise ValueError(f"The server at {endpoint} refused the request (HTTP {exc.code}): "
+                             + ("its API key was not accepted." if key else "enter its API key.")) from None
+        raise ValueError(f"The server at {endpoint} answered /v1/models with HTTP {exc.code}.") from None
     except (OSError, urlerror.URLError, ValueError) as exc:
         raise ValueError(f"No OpenAI-compatible server answers at {endpoint} ({type(exc).__name__}).") from None
     models = [m for m in (listed.get("data") if isinstance(listed, dict) else None) or []
@@ -1103,7 +1113,7 @@ def probe_server(address: str, timeout: float = 10.0, tokenizer: str | None = No
     served = first["id"].strip()
     props: dict = {}
     try:
-        found = _get_json(endpoint.rsplit("/v1", 1)[0] + "/props", timeout)
+        found = _get_json(endpoint.rsplit("/v1", 1)[0] + "/props", timeout, key)
         props = found if isinstance(found, dict) and "build_info" in found else {}
     except (OSError, urlerror.URLError, ValueError):
         pass
@@ -1130,7 +1140,7 @@ def probe_server(address: str, timeout: float = 10.0, tokenizer: str | None = No
             "context": int(context) if isinstance(context, (int, float)) and context > 0 else None,
             "slots": props.get("total_slots"), "version": props.get("build_info"), "model_file": model_file,
             "thinking_switch": "enable_thinking" in template if template else None,
-            "reasoning": bool((recipe or {}).get("reasoning", False))}
+            "reasoning": bool((recipe or {}).get("reasoning", False)), "api_key": bool(key)}
 
 
 @dataclass
@@ -1156,10 +1166,16 @@ class AttachedServer:
 
     external = True
 
-    def __init__(self, address: str, *, tokenizer: str | None = None, probe: dict | None = None, on_ready=None,
-                 on_end=None, poll_seconds: float = ATTACHED_POLL_SECONDS):
+    def __init__(self, address: str, *, tokenizer: str | None = None, api_key: str | None = None,
+                 probe: dict | None = None, on_ready=None, on_end=None, poll_seconds: float = ATTACHED_POLL_SECONDS):
+        from .connections import normalize_endpoint
+        from .endpoint_keys import register
+
         self.address, self.on_ready, self.on_end, self.poll_seconds = address, on_ready, on_end, poll_seconds
         self.tokenizer = tokenizer
+        self._key_endpoint = normalize_endpoint(address)
+        if api_key:  # every request to this server carries it (llm.endpoint_keys); forgotten on stop
+            register(self._key_endpoint, api_key)
         self.probe = probe
         self.endpoint = probe["endpoint"] if probe else address
         self.spec = self._spec(probe)
@@ -1186,9 +1202,12 @@ class AttachedServer:
     def stop(self, grace: float = 0) -> None:
         if self._stop.is_set():
             return
+        from .endpoint_keys import forget
+
         self._stop.set()
         self.ended_at = time.time()
         self._lost("stopped", None)
+        forget(self._key_endpoint)
 
     def wait(self, states: Sequence[str] = ("ready", "unreachable", "stopped"), timeout: float = 60) -> str:
         deadline = time.monotonic() + timeout

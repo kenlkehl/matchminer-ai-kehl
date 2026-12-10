@@ -81,6 +81,8 @@ export interface ServerProbe {
   model_file: string | null;
   thinking_switch: boolean | null;
   reasoning: boolean;
+  /** Whether the app sends the server an API key (the key itself is never sent back). */
+  api_key: boolean;
 }
 
 export interface ServerInfo {

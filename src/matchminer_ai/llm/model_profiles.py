@@ -191,7 +191,9 @@ def discover_served_model(
 ) -> str:
     """Return the model ID an OpenAI-compatible server reports at ``/models``."""
     base_url = normalize_openai_base_url(server_url)
-    token = api_key or os.environ.get("OPENAI_API_KEY") or "not-needed"
+    from .endpoint_keys import key_for
+
+    token = key_for(base_url) or api_key or os.environ.get("OPENAI_API_KEY") or "not-needed"
     response = httpx.get(
         f"{base_url.rstrip('/')}/models",
         headers={"Authorization": f"Bearer {token}"},
@@ -227,7 +229,9 @@ def discover_served_context_tokens(
     is normal for OpenAI-compatible servers other than vLLM.
     """
     base_url = normalize_openai_base_url(server_url)
-    token = api_key or os.environ.get("OPENAI_API_KEY") or "not-needed"
+    from .endpoint_keys import key_for
+
+    token = key_for(base_url) or api_key or os.environ.get("OPENAI_API_KEY") or "not-needed"
     response = httpx.get(
         f"{base_url.rstrip('/')}/models",
         headers={"Authorization": f"Bearer {token}"},

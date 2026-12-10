@@ -435,6 +435,10 @@ class StructuredClient:
                 "provider": self.config.provider,
                 "google_project_id": self.config.google_project_id,
             })
+        if not openrouter and self.config.provider != GOOGLE_AGENT_PLATFORM_PROVIDER:
+            from .endpoint_keys import key_for
+
+            key = key_for(base_url) or key  # a server the user runs: its own key, to it alone
         if key:
             headers["Authorization"] = "Bearer " + key
         base = base_url.rstrip("/")

@@ -189,8 +189,11 @@ path = "/models/medgemma-2-E4B-it-UD-Q4_K_XL.gguf"
 answers = {"/v1/models": {"data": [{"id": path}]},
            "/props": {"build_info": "b1-test", "model_path": path, "total_slots": 1,
                       "default_generation_settings": {"n_ctx": 65536}, "chat_template": "{% if enable_thinking %}"}}
+key = sys.argv[2] if len(sys.argv) > 2 else ""  # a server that wants an API key
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if key and self.headers.get("Authorization") != "Bearer " + key:
+            self.send_response(401); self.end_headers(); return
         body = answers.get(self.path)
         self.send_response(200 if body else 404); self.send_header("Content-Type", "application/json")
         self.end_headers(); self.wfile.write(json.dumps(body or {}).encode())
@@ -200,25 +203,39 @@ HTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
 '''
 
 
-@pytest.fixture
-def llama_server(tmp_path):
-    """A llama-server the user runs, as far as the app can tell: its /v1/models and /props for MedGemma's GGUF."""
+def run_fake_llama_server(tmp_path, key=""):
     import subprocess
-    import urllib.request
 
     from matchminer_ai.llm import local_server as ls
 
     script, port = tmp_path / "fake_llama_server.py", ls.free_port()
     script.write_text(FAKE_LLAMA_SERVER)
-    process = subprocess.Popen([sys.executable, str(script), str(port)])
+    process = subprocess.Popen([sys.executable, str(script), str(port), *([key] if key else [])])
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
         try:
-            urllib.request.urlopen(f"http://127.0.0.1:{port}/props", timeout=1)
+            ls.socket.create_connection(("127.0.0.1", port), timeout=1).close()
             break
         except OSError:
             time.sleep(0.05)
-    yield f"127.0.0.1:{port}"
+    return process, f"127.0.0.1:{port}"
+
+
+@pytest.fixture
+def llama_server(tmp_path):
+    """A llama-server the user runs, as far as the app can tell: its /v1/models and /props for MedGemma's GGUF."""
+    process, address = run_fake_llama_server(tmp_path)
+    yield address
+    process.terminate()
+    process.wait(10)
+
+
+@pytest.fixture
+def keyed_server(tmp_path):
+    """The same, but it answers only requests with its API key (as an Unsloth server does)."""
+    key = "sk-local-" + "7" * 24  # fabricated
+    process, address = run_fake_llama_server(tmp_path, key)
+    yield address, key
     process.terminate()
     process.wait(10)
 
@@ -280,3 +297,33 @@ def test_the_server_to_use_can_be_named_at_startup(make_client, llama_server):
     assert control.server.wait(timeout=30) == "ready" and control.make_default
     with pytest.raises(ValueError, match="cannot be turned off"):
         DashSettings(mode="synthetic", local_server_url=llama_server, local_server_enabled=False)
+
+
+def test_a_server_that_wants_an_api_key_gets_it_and_no_one_else_does(make_client, keyed_server):
+    """Data and models' API key field: the probe, the checks and every LLM request to that server carry the key
+    (llm.endpoint_keys), no response shows it, a validation error does not echo it, and disconnecting forgets it."""
+    from matchminer_ai.llm import endpoint_keys
+    from matchminer_ai.llm import local_server as ls
+    from matchminer_ai.llm.remote_inference import connect_to_remote_servers
+
+    address, key = keyed_server
+    with pytest.raises(ValueError, match="enter its API key"):
+        ls.probe_server(address)
+    client = server_client(make_client, host="127.0.0.1", local_server_only=True)
+    refused = client.post("/api/local-server/attach", json={"url": address})
+    assert refused.status_code == 400 and "API key" in refused.json()["error"]
+    bad = client.post("/api/local-server/attach", json={"url": address, "api_key": key, "extra": 1})
+    assert bad.status_code == 400 and key not in bad.text
+    attached = client.post("/api/local-server/attach", json={"url": address, "api_key": key})
+    assert attached.status_code == 200 and key not in attached.text
+    server = attached.json()["server"]
+    assert server["state"] == "ready" and server["probe"]["api_key"] is True
+    endpoint = f"http://{address}/v1"
+    assert endpoint_keys.key_for(endpoint) == key and endpoint_keys.key_for(endpoint + "/chat/completions") == key
+    assert endpoint_keys.key_for("http://127.0.0.1:9/v1") is None  # to that server alone
+    [(openai_client, _)] = connect_to_remote_servers([endpoint])
+    assert openai_client.api_key == key
+    for view in (client.get("/api/local-server"), client.get("/api/models")):
+        assert key not in view.text
+    client.post("/api/local-server/stop")
+    assert endpoint_keys.key_for(endpoint) is None

@@ -189,7 +189,10 @@ class EndpointPool:
                 state = self.states[url]
                 if state['client'] is None:
                     import httpx
-                    state['client'] = self.client_factory(base_url=url, api_key=self.api_key,
+                    from .endpoint_keys import key_for
+
+                    # A server the user runs may have its own key (llm.endpoint_keys), sent to it alone.
+                    state['client'] = self.client_factory(base_url=url, api_key=key_for(url) or self.api_key,
                         timeout=self.timeout, max_retries=0,
                         http_client=httpx.Client(trust_env=False, timeout=self.timeout,
                             limits=httpx.Limits(max_connections=1024, max_keepalive_connections=0)))

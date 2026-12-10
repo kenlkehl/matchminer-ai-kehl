@@ -14,9 +14,12 @@ Anyone using the app may start, stop and configure the server (user, 2026-11-24)
 """
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..core.errors import InputError
 from ..local_server import LocalServerControl
 from .common import owner
 from .guidelines import LLMTask
@@ -25,12 +28,6 @@ from .guidelines import LLMTask
 class SpecBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     spec: dict = Field(default_factory=dict)
-
-
-class AttachBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    url: str = Field(min_length=1, max_length=500)
-    tokenizer: str | None = Field(default=None, max_length=200)  # for a model the app does not know
 
 
 class UseBody(BaseModel):
@@ -78,8 +75,20 @@ def router(control: LocalServerControl) -> APIRouter:
         return control.stop()
 
     @api.post("/api/local-server/attach")
-    def attach(body: AttachBody):
-        return control.attach(body.url, tokenizer=(body.tokenizer or "").strip() or None)
+    async def attach(request: Request):
+        # Read by hand: a validation error would echo the body (the server's API key) back.
+        try:
+            payload = await request.json()
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict) or set(payload) - {"url", "tokenizer", "api_key"}:
+            raise InputError("Send the server's address (url), and optionally its tokenizer and API key.")
+        url, tokenizer, api_key = (payload.get(k) for k in ("url", "tokenizer", "api_key"))
+        if not isinstance(url, str) or not url.strip() or len(url) > 500 or not all(
+                v is None or (isinstance(v, str) and len(v) <= 4096) for v in (tokenizer, api_key)):
+            raise InputError("Enter the server's address as host:port or a URL.")
+        return await asyncio.to_thread(control.attach, url.strip(), tokenizer=(tokenizer or "").strip() or None,
+                                       api_key=(api_key or "").strip() or None)
 
     @api.post("/api/local-server/use")
     def use(body: UseBody, request: Request):

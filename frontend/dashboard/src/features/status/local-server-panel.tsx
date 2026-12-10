@@ -92,13 +92,16 @@ function AttachForm() {
   const client = useQueryClient();
   const [url, setUrl] = useState("127.0.0.1:8080");
   const [tokenizer, setTokenizer] = useState("");
+  const [apiKey, setApiKey] = useState("");
   const attach = useMutation({
     mutationFn: () =>
       api.post<LocalServerStatus>("/api/local-server/attach", {
         url: url.trim(),
         tokenizer: tokenizer.trim() || null,
+        api_key: apiKey.trim() || null,
       }),
     onSuccess: (next) => {
+      setApiKey("");
       client.setQueryData(["local-server"], next);
     },
     onSettled: () => {
@@ -130,6 +133,17 @@ function AttachForm() {
             setTokenizer(e.target.value);
           }}
         />
+        <Input
+          className="w-64"
+          type="password"
+          autoComplete="off"
+          value={apiKey}
+          placeholder="API key (if the server needs one)"
+          title="Kept in this app's memory for this server alone, sent only to it, and never shown again"
+          onChange={(e) => {
+            setApiKey(e.target.value);
+          }}
+        />
         <Button
           variant="outline"
           disabled={attach.isPending || !url.trim()}
@@ -158,6 +172,7 @@ function probeFacts(probe: ServerProbe): string[] {
       : `tokenizer ${probe.tokenizer}`,
   ];
   if (probe.slots) facts.splice(3, 0, `${String(probe.slots)} slots`);
+  if (probe.api_key) facts.push("API key: sent with every request");
   return facts;
 }
 

@@ -140,6 +140,9 @@ class DashSettings(Settings):
     # A server the user runs (host:port or URL), used as the local model server: the app reads its model, context and
     # tokenizer and never starts or stops it. In place of autostart.
     local_server_url: str | None = None
+    # A file holding that server's API key (the key itself: MMAI_DASH_LOCAL_SERVER_API_KEY, which the app removes from
+    # its environment at startup). Never on the command line, where other accounts could read it.
+    local_server_api_key_file: Path | None = None
     # The llama-server binary (default: $MMAI_LLAMA_SERVER, else llama-server on PATH).
     llama_server: str | None = None
     # Synthetic mode only: another trial set than the synthetic run's (site config dashboard.synthetic.trial_cohorts
@@ -316,7 +319,10 @@ def local_server_settings(args, mode: str) -> dict:
            "environment" if (_env("local_server_enabled") or "").lower() in ("0", "false", "no") else
            "site config" if site.get("enabled") is False else None)
     url = getattr(args, "local_server_url", None) or _env("local_server_url") or site.get("url")
+    key_file = getattr(args, "local_server_api_key_file", None) or _env("local_server_api_key_file") or \
+        site.get("api_key_file")
     return {"local_server_only": only, "local_server_autostart": autostart or None, "local_server_url": url or None,
+            "local_server_api_key_file": Path(key_file).expanduser() if key_file else None,
             "local_server_default": bool(only or args.local_server_default or _flag("local_server_default")
                                          or site.get("default")),
             "llama_server": args.llama_server or _env("llama_server") or site.get("llama_server") or None,
@@ -429,6 +435,8 @@ def parse_settings(argv: list[str] | None = None) -> DashSettings:
                         "other OpenAI-compatible server you run yourself as this app's local model server: the app "
                         "reads its model, context and tokenizer, and never starts or stops it (in place of "
                         "--local-server-autostart)")
+    parser.add_argument("--local-server-api-key-file", type=Path, metavar="PATH", help="a file holding the API key "
+                        "of the --local-server-url server (or set MMAI_DASH_LOCAL_SERVER_API_KEY)")
     parser.add_argument("--llama-server", help="the llama-server binary (default: $MMAI_LLAMA_SERVER, else "
                         "llama-server on PATH)")
     parser.add_argument("--frame-ancestors", help="synthetic mode: comma-separated https origins whose pages may show "

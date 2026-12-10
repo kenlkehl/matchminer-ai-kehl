@@ -14,7 +14,12 @@ from matchminer_ai.apps.common.security import is_loopback
 from .settings import parse_settings
 
 
+#: The API key of a server the user runs (--local-server-url): read once, then removed from the environment.
+LOCAL_SERVER_API_KEY_ENV = "MMAI_DASH_LOCAL_SERVER_API_KEY"
+
+
 def main(argv=None):
+    local_server_key = os.environ.pop(LOCAL_SERVER_API_KEY_ENV, None)  # before any child process starts
     settings = parse_settings(argv)
     if settings.command == "serve" and settings.real and not is_loopback(settings.host):
         sys.exit(f"Refusing to serve on {settings.host}: real mode shows patient records and confidential protocol "
@@ -84,7 +89,10 @@ def main(argv=None):
         print("LLM tasks use only this app's local model server (--local-server-only); start it on Data and models.",
               flush=True)
     if settings.local_server_url:
-        state.local_server.attach(settings.local_server_url, from_page=False)
+        key = (local_server_key or "").strip() or None
+        if key is None and settings.local_server_api_key_file:
+            key = settings.local_server_api_key_file.read_text(encoding="utf-8").strip() or None
+        state.local_server.attach(settings.local_server_url, api_key=key, from_page=False)
     elif settings.local_server_autostart:
         threading.Thread(target=autostart, args=(state, settings.local_server_autostart, loading),
                          name="local-server-autostart", daemon=True).start()
