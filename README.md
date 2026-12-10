@@ -113,10 +113,11 @@ Then open <http://127.0.0.1:8034/>.
 - **First start:** it downloads about 16 GB of the dataset, mostly the synthetic notes, and about 4 GB of models
   into the Hugging Face cache (`HF_HUB_CACHE`). It then builds the run folder under `--data-root`, which takes a few
   minutes. Later starts reuse both.
-- **`--no-local-server`:** LLM tasks then use OpenRouter with your own API key (Data and models). To run an LLM on
-  this machine instead, see [MedGemma 2 on your own machine](#optional-medgemma-2-on-your-own-machine). Without the
-  flag or that section's option, the site config starts Nemotron 3.5 Super under vLLM, which needs a 96 GB Blackwell
-  GPU. See [Dashboard](docs/apps/dashboard.md) for the local model server and other model connections.
+- **`--no-local-server`:** LLM tasks then use OpenRouter with your own API key (Data and models). Data and models
+  shows no local model server, and says it was turned off by this flag. To run an LLM on this machine instead, see
+  [MedGemma 2 on your own machine](#optional-medgemma-2-on-your-own-machine). Without the flag or that section's
+  option, the site config starts Nemotron 3.5 Super under vLLM, which needs a 96 GB Blackwell GPU. See
+  [Dashboard](docs/apps/dashboard.md) for the local model server and other model connections.
 - **`--host 127.0.0.1`:** keeps the app on this machine. Synthetic mode otherwise listens on every interface.
 
 ### Optional: MedGemma 2 on your own machine
@@ -155,10 +156,28 @@ mmai-dashboard --mode synthetic --site-config deploy/hf_space/space/site.yaml \
 ```
 
 - **Starting:** once the dashboard's own models have loaded, it downloads the model the first time and starts
-  llama.cpp on the GPU with the most free memory. Data and models shows its progress. Once it is ready, it is every
-  LLM task's default. OpenRouter with your own key stays available.
+  llama.cpp on the GPU with the most free memory. Data and models shows its progress and log, and can stop, restart
+  or start it by hand. Once it is ready, it is every LLM task's default. OpenRouter with your own key stays
+  available.
+- **On a Mac:** Data and models lists no NVIDIA GPU and says that llama.cpp runs on the Mac's GPU (Metal). The
+  context is 64K tokens there, against 128K on an NVIDIA GPU with 9 GB free.
+- **If llama.cpp is missing:** Data and models says `llama-server` was not found. Put it on your PATH, or set
+  `MMAI_LLAMA_SERVER`, then start the dashboard again.
 - **Thinking:** off by default, which is faster. Data and models' "Use for every task" can turn it on.
 - **Tested:** llama.cpp commit 33aeb17 (2026-11-24), on Linux; newer versions should work.
+
+### Updating
+
+After pulling new code, reinstall the package and rebuild the web frontend, from the top folder of the checkout.
+The frontend is not rebuilt on its own, so until you do, the app shows the old pages:
+
+```shell
+git pull
+source .venv/bin/activate
+uv pip install -e ".[apps]"
+pnpm --dir frontend/dashboard install
+pnpm --dir frontend/dashboard build
+```
 
 ## How matching works
 
