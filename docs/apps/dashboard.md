@@ -561,8 +561,9 @@ server refuses every other model connection, wherever one is chosen or used:
   accepted too, for example while the server loads or on a machine without a suitable GPU. The forms then offer the
   local server and OpenRouter; nothing else.
 - **No local server:** `--no-local-server` (`MMAI_DASH_LOCAL_SERVER_ENABLED=false`, site config
-  `local_server.enabled: false`) is for a machine that cannot host an LLM: Data and models says so instead of showing
-  the server's controls, starting or using one is refused, and no autostart runs. With `--local-server-only` and
+  `local_server.enabled: false`) is for a machine that cannot host an LLM: Data and models says which of the three
+  turned the server off (with the flag, how to run MedGemma 2 instead) in place of the server's controls, starting or
+  using one is refused, and no autostart runs. With `--local-server-only` and
   `--allow-openrouter` too (the [lite Space](hf-space.md#the-lite-space)), OpenRouter is the only connection and every
   task's default (the presets' default model, reasoning off), served by each session's own key, or the
   [hosted key](#hosted-key)'s model, served by the owner's key until a session pastes its own.

@@ -61,17 +61,28 @@ export function LocalServerPanel() {
           can start here. {engines.data.vllm.reason} {engines.data.llama_cpp.reason}
         </p>
       ) : null}
-      <GpuTable rows={gpus.data?.gpus ?? []} note={gpus.data?.note ?? null} />
-      <ServerForm status={status.data} engines={engines.data} gpus={gpus.data?.gpus ?? []} />
+      <GpuTable
+        rows={gpus.data?.gpus ?? []}
+        note={gpus.data?.note ?? null}
+        metal={gpus.data?.metal ?? false}
+      />
+      <ServerForm
+        status={status.data}
+        engines={engines.data}
+        gpus={gpus.data?.gpus ?? []}
+        metal={gpus.data?.metal ?? false}
+      />
     </div>
   );
 }
 
-function GpuTable({ rows, note }: { rows: GpuRow[]; note: string | null }) {
+function GpuTable({ rows, note, metal }: { rows: GpuRow[]; note: string | null; metal: boolean }) {
   if (!rows.length)
     return (
       <p className="text-gray-600">
-        No NVIDIA GPU was found on this machine; llama.cpp can still run a small model on the CPU.
+        {metal
+          ? "No NVIDIA GPU here: llama.cpp runs on this Mac's GPU (Metal), in the memory it shares with the dashboard's own models."
+          : "No NVIDIA GPU was found on this machine; llama.cpp can still run a small model on the CPU."}
       </p>
     );
   return (
@@ -163,10 +174,12 @@ function ServerForm({
   status,
   engines,
   gpus,
+  metal,
 }: {
   status: LocalServerStatus;
   engines: Record<Engine, EngineInfo>;
   gpus: GpuRow[];
+  metal: boolean;
 }) {
   const client = useQueryClient();
   const server = status.server;
@@ -362,7 +375,11 @@ function ServerForm({
             GPU {g.index} ({gb(g.memory_free)} free)
           </label>
         ))}
-        {!gpus.length ? <span className="text-gray-500">none (CPU only)</span> : null}
+        {!gpus.length ? (
+          <span className="text-gray-500">
+            {metal ? "none needed (the Mac's GPU, through Metal)" : "none (CPU only)"}
+          </span>
+        ) : null}
       </fieldset>
       <fieldset
         className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2"

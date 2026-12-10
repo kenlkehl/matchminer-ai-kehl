@@ -164,3 +164,23 @@ def test_a_space_with_the_hosted_key_uses_it_until_its_local_server_is_ready(mak
     client.post("/api/local-server/stop")
     assert defaults() == {("openrouter", openrouter.HOSTED_MODEL)}
     assert client.app.state.mmai.llm.connection.backend == "openrouter"
+
+
+def test_without_a_local_server_data_and_models_says_what_turned_it_off(make_client, monkeypatch):
+    """--no-local-server on someone's own machine is not a small GPU: the text says it was the flag and how to run
+    MedGemma instead; a Space's tier (the environment variable) keeps the GPU explanation."""
+    from matchminer_ai.apps.dashboard.settings import local_server_settings
+
+    flag = make_client(local_server_enabled=False, local_server_off="flag").get("/api/local-server").json()
+    args = SimpleNamespace(local_server_autostart=None, local_server_only=False, local_server_default=False,
+                           llama_server=None, allow_openrouter=False, no_local_server=True)
+    found = local_server_settings(args, "synthetic")
+    assert (found["local_server_enabled"], found["local_server_off"]) == (False, "flag")
+    assert "--no-local-server" in flag["disabled_reason"] and "MedGemma" in flag["disabled_reason"]
+    assert "too small" not in flag["disabled_reason"]
+    monkeypatch.setenv("MMAI_DASH_LOCAL_SERVER_ENABLED", "false")
+    args.no_local_server = False
+    assert local_server_settings(args, "synthetic")["local_server_off"] == "environment"
+    tier = make_client(local_server_enabled=False, local_server_off="environment").get("/api/local-server").json()
+    assert "too small" in tier["disabled_reason"] and "OpenRouter" in tier["disabled_reason"]
+    assert "metal" in make_client().get("/api/local-server/gpus").json()

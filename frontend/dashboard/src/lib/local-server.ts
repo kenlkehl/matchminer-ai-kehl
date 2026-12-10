@@ -43,6 +43,8 @@ export interface GpuRow {
 export interface GpuList {
   gpus: GpuRow[];
   checked_at: number;
+  /** An Apple silicon Mac: no NVIDIA GPU is listed, but llama.cpp runs on the Mac's GPU (Metal). */
+  metal: boolean;
   note: string | null;
 }
 

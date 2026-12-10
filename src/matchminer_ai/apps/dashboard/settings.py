@@ -134,6 +134,9 @@ class DashSettings(Settings):
     # no autostart runs. With local_server_only and allow_openrouter, OpenRouter with a session's own key is then the
     # only connection and every task's default (``openrouter_only``).
     local_server_enabled: bool = True
+    # What turned it off, for the message Data and models shows: "flag" (--no-local-server), "environment"
+    # (MMAI_DASH_LOCAL_SERVER_ENABLED, which a Space's tier sets on a small GPU) or "site config" (enabled: false).
+    local_server_off: str | None = None
     # The llama-server binary (default: $MMAI_LLAMA_SERVER, else llama-server on PATH).
     llama_server: str | None = None
     # Synthetic mode only: another trial set than the synthetic run's (site config dashboard.synthetic.trial_cohorts
@@ -314,15 +317,16 @@ def local_server_settings(args, mode: str) -> dict:
     if isinstance(autostart, dict):
         autostart = json.dumps(autostart)
     only = bool(args.local_server_only or _flag("local_server_only") or site.get("only"))
+    off = ("flag" if getattr(args, "no_local_server", False) else
+           "environment" if (_env("local_server_enabled") or "").lower() in ("0", "false", "no") else
+           "site config" if site.get("enabled") is False else None)
     return {"local_server_only": only, "local_server_autostart": autostart or None,
             "local_server_default": bool(only or args.local_server_default or _flag("local_server_default")
                                          or site.get("default")),
             "llama_server": args.llama_server or _env("llama_server") or site.get("llama_server") or None,
             "allow_openrouter": bool(getattr(args, "allow_openrouter", False) or _flag("allow_openrouter")
                                      or site.get("allow_openrouter")),
-            "local_server_enabled": not (getattr(args, "no_local_server", False)
-                                         or (_env("local_server_enabled") or "").lower() in ("0", "false", "no")
-                                         or site.get("enabled") is False)}
+            "local_server_enabled": off is None, "local_server_off": off}
 
 
 def default_device() -> tuple[str, str | None]:

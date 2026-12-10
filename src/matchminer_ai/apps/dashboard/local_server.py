@@ -45,11 +45,28 @@ ONLY = ("This dashboard uses only its own local model server (--local-server-onl
         "refused. Use the local server on Data and models.")
 ONLY_OR_OPENROUTER = ("This dashboard uses only its own local model server (--local-server-only) or OpenRouter with "
                       "your own key; other model connections are refused.")
-NO_SERVER = ("This dashboard runs no local model server: this machine's GPU is too small for an LLM, or it has none. "
-             "Use OpenRouter with your own API key (Models, on Data and models).")
-NO_SERVER_HOSTED = ("This dashboard runs no local model server: this machine's GPU is too small for an LLM, or it has "
-                    "none. Its LLM tasks use OpenRouter with this Space's key (one free model, shared quota), or with "
-                    "your own API key for any model (Models, on Data and models).")
+# Why no local model server runs (DashSettings.local_server_off), and what the LLM tasks use instead.
+OFF_BECAUSE = {
+    "flag": ("it was started with --no-local-server. To run one on this machine, such as MedGemma 2 with llama.cpp "
+             "(an NVIDIA GPU, or an Apple silicon Mac's), install llama.cpp and start the dashboard without that flag "
+             "(the README's \"MedGemma 2 on your own machine\")."),
+    "environment": ("MMAI_DASH_LOCAL_SERVER_ENABLED is false (a Hugging Face Space sets it when its GPU is too small for "
+                    "an LLM, or it has none)."),
+    "site config": "its site config's local_server.enabled is false.",
+}
+NO_SERVER_OWN_KEY = " Use OpenRouter with your own API key (Models, on Data and models)."
+NO_SERVER_HOSTED_KEY = (" Its LLM tasks use OpenRouter with this Space's key (one free model, shared quota), or with "
+                        "your own API key for any model (Models, on Data and models).")
+
+
+def no_server(off: str | None = None, hosted: bool = False) -> str:
+    """Data and models' text, and the refusal, when no local model server runs: why, then what to use instead."""
+    reason = OFF_BECAUSE.get(off or "") or "this machine cannot host an LLM."
+    return f"This dashboard runs no local model server: {reason}" + (NO_SERVER_HOSTED_KEY if hosted else
+                                                                     NO_SERVER_OWN_KEY)
+
+
+NO_SERVER = no_server()
 OPENROUTER_BACKEND = "openrouter"
 OPENROUTER_REAL = "OpenRouter is offered in synthetic mode only; real mode never sends patient data to it."
 NOT_READY = ("This dashboard uses only its own local model server (--local-server-only), which is not ready: start it "
@@ -111,6 +128,7 @@ class LocalServerControl:
         self.allow_openrouter = bool(getattr(settings, "allow_openrouter", False)) and not self.real
         # False where the machine cannot host an LLM: no server can be started or used.
         self.enabled = bool(getattr(settings, "local_server_enabled", True))
+        self.off = getattr(settings, "local_server_off", None)
         self.llama_server = getattr(settings, "llama_server", None)
         self.allow_downloads = bool(getattr(settings, "allow_downloads", False))
         self.device = str(getattr(settings, "device", "") or "")
@@ -161,7 +179,7 @@ class LocalServerControl:
                          "other": max(0, used - parts["dashboard"] - parts["local_server"]) if used is not None
                          else None, "decision_model": decision == g.index,
                          "server_gpu": bool(server and server.active and g.index in server.spec.gpus)})
-        return {"gpus": rows, "checked_at": time.time(),
+        return {"gpus": rows, "checked_at": time.time(), "metal": ls.metal(),
                 "note": None if any(r["processes"] for r in rows) or not rows else
                 "The driver lists no processes here (a container), so all used memory shows as other."}
 
@@ -208,13 +226,16 @@ class LocalServerControl:
     def describe(self, log_lines: int = 200) -> dict:
         server = self.server
         return {"only": self.only, "allow_openrouter": self.allow_openrouter, "enabled": self.enabled,
-                "disabled_reason": None if self.enabled else (
-                    NO_SERVER_HOSTED if getattr(self.guidelines, "hosted", None) is not None else NO_SERVER),
+                "disabled_reason": None if self.enabled else self.no_server_text,
                 "server": server.describe(log_lines) if server else None,
                 "default_on_ready": self.make_default, "allow_downloads": self.allow_downloads,
                 "hub_cache": str(ls.hub_cache()), "default_model": ls.recipes().get("default"),
                 "known_models": [{"model": key, "label": entry.get("label") or key}
                                  for key, entry in ls.recipes()["models"].items()]}
+
+    @property
+    def no_server_text(self) -> str:
+        return no_server(self.off, getattr(self.guidelines, "hosted", None) is not None)
 
     def connection(self) -> dict | None:
         """The ready server as a model connection (``GuidelineState.update`` values), else None."""
@@ -258,7 +279,7 @@ class LocalServerControl:
         server = self.server
         refused = ONLY_OR_OPENROUTER if self.allow_openrouter else ONLY
         if not self.enabled:
-            return NO_SERVER
+            return self.no_server_text
         if server is None or server.state != "ready":
             return NOT_READY + (" Or use OpenRouter with your own key." if self.allow_openrouter else "")
         try:
@@ -288,7 +309,7 @@ class LocalServerControl:
     def start(self, values: dict, *, fill: bool = False) -> dict:
         """Start a server (``fill``: complete ``values`` from the recipe first, as autostart does)."""
         if not self.enabled:
-            raise InputError(NO_SERVER)
+            raise InputError(self.no_server_text)
         if fill:
             values = self.complete(values)
         try:
@@ -328,7 +349,7 @@ class LocalServerControl:
     def use(self, owner: str, *, task: str | None, apply_to_all: bool, reasoning: bool):
         """Save the ready server as the session's connection for ``task`` (or every task)."""
         if not self.enabled:
-            raise InputError(NO_SERVER)
+            raise InputError(self.no_server_text)
         connection = self.connection()
         if connection is None:
             raise InputError("The local server is not ready.")
