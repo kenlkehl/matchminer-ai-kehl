@@ -2422,7 +2422,7 @@ TrialSpace model and says so on Data and models if they differ.</p>
   <code>synthetic.population_split</code> (the run's test split, which the decision model never trained on); <strong>Include training
   patients</strong> samples every split, with the decision model's scores for training patients optimistic.</li>
 <li><strong>Patient-centric search:</strong> one patient for three views. The patient is a corpus patient, an entered summary, or clinical
-  notes (pasted, uploaded as PDF/CSV/TXT, or a synthetic example) that are summarized.</li>
+  notes (pasted, uploaded as PDF/CSV/TXT up to 100 MB, or a synthetic example) that are summarized.</li>
 <li><em>Trials:</em> the ranked trial cohorts with the decision model's or the LLM's scores, and the GoodOption check. A
     trial's criteria check runs on the decision model or the LLM (the toggle), or on the patient's structured records
     (<strong>Check with structured data</strong>). <strong>Only cohorts with open slots</strong> (off by default) searches only the cohorts with
@@ -2779,8 +2779,8 @@ dataset's corpus, trial tables, patient metadata and notes, and embeds the corpu
 published MatchEval-1226. The <a href="../hf-space/">Hugging Face Space</a> runs this way.</p>
 <p>The decision model is the synthetic run's trained model (<code>--decision-model</code> overrides it, with fallbacks while the
 run is still training; Data and models shows which one loaded). It scores in every tab unless a view's toggle chooses
-the LLM (Benchmarking always uses it) and runs on <code>--device</code>, by default <code>cuda:0</code> when CUDA is available, else the
-CPU. Its dtype (<code>--dtype</code>, <code>MMAI_DASH_DTYPE</code>) is <code>auto</code> by default: bfloat16, the checkpoint's own, from Ampere on and on
+the LLM (Benchmarking always uses it) and runs on <code>--device</code>, by default <code>cuda:0</code> when CUDA is available, else
+Apple silicon (<code>mps</code>), an Intel GPU (<code>xpu</code>) or the CPU. Its dtype (<code>--dtype</code>, <code>MMAI_DASH_DTYPE</code>) is <code>auto</code> by default: bfloat16, the checkpoint's own, from Ampere on and on
 the CPU, and float16 on an older GPU such as a T4, which gave the same answers (see the
 <a href="../hf-space/#the-lite-space">lite Space</a>).</p>
 <p>The default model connection (<code>--llm-backend</code>, <code>--llm-model</code>) is Claude Haiku 5.5 through a Databricks AI Gateway

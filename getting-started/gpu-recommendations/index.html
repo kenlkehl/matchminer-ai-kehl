@@ -433,6 +433,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#apple-silicon-intel-and-amd-gpus-and-the-cpu" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Apple silicon, Intel and AMD GPUs, and the CPU
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#estimating-memory" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2106,6 +2117,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#apple-silicon-intel-and-amd-gpus-and-the-cpu" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Apple silicon, Intel and AMD GPUs, and the CPU
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#estimating-memory" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2220,6 +2242,28 @@ TrialSpace and the decision model cannot load on that GPU at the same time. Eith
   process;</li>
 <li>or run the LLM on a server.</li>
 </ul>
+<h2 id="apple-silicon-intel-and-amd-gpus-and-the-cpu">Apple silicon, Intel and AMD GPUs, and the CPU<a class="headerlink" href="#apple-silicon-intel-and-amd-gpus-and-the-cpu" title="Permanent link">&para;</a></h2>
+<p>TrialSpace and the decision model are plain PyTorch, so they run on any device PyTorch supports. The decision
+model's own code uses its fused convolution and attention kernels on NVIDIA GPUs only, and plain PyTorch elsewhere.
+- <strong><code>device: auto</code>:</strong> the preset's setting for both (<code>embedding.device</code>, <code>decision_model.device</code>). It picks CUDA (NVIDIA,
+  or AMD through ROCm, which PyTorch also calls <code>cuda</code>), else Apple silicon (<code>mps</code>), else an Intel GPU (<code>xpu</code>), else
+  the CPU (<code>matchminer_ai.devices.resolve_device</code>). The dashboard's <code>--device</code> does the same, with <code>cuda:0</code> for CUDA.
+  Name a device (<code>mps</code>, <code>cpu</code>, <code>cuda:1</code>) to choose it yourself.
+- <strong>Precision:</strong> the decision model's <code>dtype: auto</code> is bfloat16 where the device computes in it natively (Apple silicon
+  from macOS 14 on, Intel GPUs, the CPU) and float16 otherwise. TrialSpace's bfloat16 autocast runs on CUDA only, so
+  its vectors are float32 elsewhere, and they carry a different encoder identity than CUDA vectors: embed both sides of
+  a comparison on the same kind of device, never mixing vectors made on CUDA with others.
+- <strong>vLLM:</strong> an in-process LLM engine needs Linux. On a Mac, run the LLM on a server or another connection.
+- <strong>Check a new device first.</strong> The decision model's load-time self-check compares its answers with the recorded ones
+  on any device. <code>python -m matchminer_ai.device_parity</code> compares both models on the device with the CPU, on fixed
+  synthetic inputs, and exits 1 if they differ beyond tolerance (decision model: 0.5 in log-odds; TrialSpace: cosine
+  0.999 and the same closest cohort):</p>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>matchminer_ai.device_parity<span class="w"> </span>--device<span class="w"> </span>mps<span class="w"> </span>--output<span class="w"> </span>parity.json
+</code></pre></div>
+<p>It downloads the published models once (about 6 GB). If PyTorch stops on an operation <code>mps</code> lacks, set
+  <code>PYTORCH_ENABLE_MPS_FALLBACK=1</code> and run it again. On an NVIDIA H100 NVL (2026-12-10) CUDA matched the recorded decision
+  answers exactly and the CPU stayed within 0.05 in log-odds; TrialSpace's CUDA and CPU vectors had cosine 0.9998 or
+  more. Apple silicon and Intel GPUs are not yet tested.</p>
 <h2 id="estimating-memory">Estimating memory<a class="headerlink" href="#estimating-memory" title="Permanent link">&para;</a></h2>
 <p>Model weights take the number of parameters times the bytes per parameter of their precision. Leave room on top for
 the KV cache, activations and the framework. NVIDIA's

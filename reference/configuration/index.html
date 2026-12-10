@@ -3691,9 +3691,9 @@ merge and boilerplate steps when they run with <code>section="protocol_cohort_ex
 </tr>
 <tr>
 <td><code>device</code></td>
-<td><code>cuda</code></td>
+<td><code>auto</code></td>
 <td><code>cpu</code></td>
-<td>One device</td>
+<td>One device: <code>auto</code> (CUDA, else Apple silicon <code>mps</code>, else an Intel GPU <code>xpu</code>, else the CPU; <code>matchminer_ai.devices</code>) or a torch device such as <code>cuda:1</code></td>
 </tr>
 <tr>
 <td><code>dtype</code></td>
@@ -3798,13 +3798,13 @@ with Transformers and the checkpoint's own code (<code>trust_remote_code</code>)
 </tr>
 <tr>
 <td><code>device</code></td>
-<td><code>cuda</code></td>
-<td>Where the model runs</td>
+<td><code>auto</code></td>
+<td>Where the model runs: <code>auto</code> (CUDA, else <code>mps</code>, else <code>xpu</code>, else the CPU) or a torch device; see <a href="../../getting-started/gpu-recommendations/#apple-silicon-intel-and-amd-gpus-and-the-cpu">other devices</a></td>
 </tr>
 <tr>
 <td><code>dtype</code></td>
 <td><code>auto</code></td>
-<td>Weight type: <code>auto</code> (bfloat16 where the device computes in it natively, CUDA from Ampere on and the CPU, else float16: <code>resolve_dtype</code>), <code>bfloat16</code>, <code>float16</code> or <code>float32</code></td>
+<td>Weight type: <code>auto</code> (bfloat16 where the device computes in it natively: CUDA from Ampere on, the CPU, Intel GPUs, Apple silicon from macOS 14 on; else float16: <code>resolve_dtype</code>), <code>bfloat16</code>, <code>float16</code> or <code>float32</code></td>
 </tr>
 <tr>
 <td><code>max_length</code></td>
