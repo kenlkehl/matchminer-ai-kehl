@@ -5,7 +5,7 @@ repository, which rebuilds the Space (with Docker's layer cache, so llama.cpp an
 rebuilt unless their layers change).
 
 Every Space (``SPACES``) gets the same files and commit; a Space may have its own card (``README.md``) and image
-variant (``SPACE_VARIANTS``: the Dockerfile's ``MMAI_VARIANT``, full by default; lite has no local model server), and
+variant (``SPACE_VARIANTS``: the Dockerfile's ``MMAI_VARIANT``, full by default; lite has llama.cpp only), and
 has its own hardware, by which the image picks its tier (``space/tier.py``).
 
     python deploy/hf_space/publish.py                    # this checkout's HEAD, which must be on GitHub
@@ -46,8 +46,8 @@ SPACES = {
 }
 # A Space's own card in place of space/README.md.
 SPACE_CARDS = {"ksg-dfci/matchminer-ai-1226": CARDS / "matchminer-ai-1226.md"}
-# A Space's image variant (the Dockerfile's MMAI_VARIANT), when not the full one: lite builds no llama.cpp, vLLM or
-# FlashInfer, for a Space that hosts no LLM.
+# A Space's image variant (the Dockerfile's MMAI_VARIANT), when not the full one: lite builds llama.cpp against
+# torch's CUDA libraries, and no vLLM or FlashInfer, for a small GPU (MedGemma 2 E4B on a T4, space/tier.py).
 SPACE_VARIANTS = {"ksg-dfci/matchminer-ai-1226": "lite"}
 VARIANT_LINE = "ARG MMAI_VARIANT=full\n"
 SPACE = "ksg-dfci/matchminer-ai-1226"

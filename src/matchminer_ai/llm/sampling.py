@@ -36,9 +36,9 @@ def vendor_defaults(
     template = dict(template or {})
     if profile in (None, "none"):
         return {}, template
-    if profile not in {"auto", "gemma4", "qwen3.5", "qwen3.8", "nemotron-3.5-super-vl", "nemotron-3.5-bolt",
-                       "reflection-beam", "beam"}:
-        raise ValueError("sampling_profile must be auto, gemma4, qwen3.5, qwen3.8, nemotron-3.5-super-vl, "
+    if profile not in {"auto", "gemma4", "medgemma-2", "qwen3.5", "qwen3.8", "nemotron-3.5-super-vl",
+                       "nemotron-3.5-bolt", "reflection-beam", "beam"}:
+        raise ValueError("sampling_profile must be auto, gemma4, medgemma-2, qwen3.5, qwen3.8, nemotron-3.5-super-vl, "
                          "nemotron-3.5-bolt, reflection-beam, beam, or none")
     from .model_profiles import REFLECTION_BEAM
 
@@ -64,8 +64,16 @@ def vendor_defaults(
             family = "nemotron-3.5-super-vl"
         if "nemotron-3.5-bolt" in model:
             family = "nemotron-3.5-bolt"
+        if re.search(r"medgemma[-_ ]?2", model):
+            family = "medgemma-2"
     if family is None:
         return {}, template
+    if family == "medgemma-2":
+        # Gemma 4's sampling, with thinking off unless asked (llama-server thinks when a request does not say).
+        from .model_profiles import MEDGEMMA_2
+
+        template = {**MEDGEMMA_2.chat_template_kwargs, **template}
+        return {**MEDGEMMA_2.request_params, **MEDGEMMA_2.extra_body}, template
     template.setdefault("enable_thinking", True)
     if type(template["enable_thinking"]) is not bool:
         raise ValueError("enable_thinking must be boolean")

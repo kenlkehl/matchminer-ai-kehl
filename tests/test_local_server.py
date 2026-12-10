@@ -91,6 +91,49 @@ def test_spec_refuses_unknown_fields_and_address_flags():
         ls.ServerSpec.from_dict({"engine": "llama_cpp", "model": "a/b", "env": {"LLAMA_ARG_HOST": "0.0.0.0"}})
 
 
+def test_medgemma_is_the_default_with_its_context_by_free_memory_and_metal_on_a_mac(monkeypatch):
+    """MedGemma 2 E4B (llama.cpp, the 4-bit GGUF) is the default model: 128K context with about 9 GB free (a T4
+    beside the dashboard's models), 64K below; thinking stays off; on Apple silicon every layer goes to the GPU."""
+    from matchminer_ai.apps.dashboard.local_server import load_spec
+
+    model = ls.recipes()["default"]
+    assert model == "google/medgemma-2-E4B-it"
+    installed = {"vllm": {"available": True}, "llama_cpp": {"available": True, "command": ["llama-server"]}}
+    t4 = gpu(0, free=10.5, total=15, capability="7.5", name="Tesla T4")
+    roomy = ls.recommend(model, None, [t4], installed, with_files=False)
+    assert roomy["engine"] == "llama_cpp" and roomy["variant"] == "128K context" and not roomy["reasoning"]
+    spec = roomy["spec"]
+    assert spec["model"] == "unsloth/medgemma-2-E4B-it-GGUF" and spec["gguf"].endswith("UD-Q4_K_XL.gguf")
+    assert spec["ctx_size"] == 131072 and spec["cache_type_v"] == "q8_0" and spec["served_name"] == model
+    assert spec["tokenizer"] == "google/gemma-4-E4B-it"  # not gated, unlike google/medgemma-2-E4B-it
+    tight = ls.recommend(model, None, [gpu(0, free=8, total=15)], installed, with_files=False)
+    assert tight["spec"]["ctx_size"] == 65536
+    # A Mac: no NVIDIA GPU, but llama.cpp's Metal backend takes every layer (and no CPU warning).
+    monkeypatch.setattr(ls, "metal", lambda: True)
+    mac = ls.ServerSpec.from_dict({**spec, "gpus": []})
+    argv, env = ls.build_command(mac, 9000, engine_command=["llama-server"])
+    assert argv[argv.index("--n-gpu-layers") + 1] == "999" and env == {"CUDA_VISIBLE_DEVICES": ""}
+    assert not ls.fit_warnings(mac, [])
+    monkeypatch.setattr(ls, "metal", lambda: False)
+    argv, _ = ls.build_command(mac, 9000, engine_command=["llama-server"])
+    assert argv[argv.index("--n-gpu-layers") + 1] == "0"
+    # --local-server-autostart takes a model ID; the recipe completes it.
+    assert load_spec(model) == {"model": model}
+    assert load_spec('{"engine": "llama_cpp", "model": "a/b"}') == {"engine": "llama_cpp", "model": "a/b"}
+
+
+def test_medgemma_requests_have_gemma_4_sampling_and_thinking_off_unless_asked():
+    from matchminer_ai.llm.model_profiles import MEDGEMMA_2, resolve_model_profile
+    from matchminer_ai.llm.sampling import vendor_defaults
+
+    assert resolve_model_profile("google/medgemma-2-E4B-it") is MEDGEMMA_2
+    assert resolve_model_profile("unsloth/medgemma-2-E4B-it-GGUF") is MEDGEMMA_2
+    sampling, template = vendor_defaults("google/medgemma-2-E4B-it")
+    assert sampling == {"temperature": 1.0, "top_p": 0.95, "top_k": 64, "min_p": 0.0, "repetition_penalty": 1.0}
+    assert template == {"enable_thinking": False}  # llama-server would think otherwise
+    assert vendor_defaults("google/medgemma-2-E4B-it", template={"enable_thinking": True})[1]["enable_thinking"]
+
+
 def test_bolt_proposes_llama_cpp_on_ada_and_vllm_on_blackwell():
     installed = {"vllm": {"available": True}, "llama_cpp": {"available": True}}
     model = "nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB"

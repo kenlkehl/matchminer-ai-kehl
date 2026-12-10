@@ -44,26 +44,35 @@ def test_the_space_site_config_and_its_vllm_server(monkeypatch):
 
 
 def test_the_spaces_tier_by_gpu_memory():
-    """tier.py: Super with vLLM from 90 GB (site.yaml's autostart), Bolt with llama.cpp from 40 GB, else no local
-    server (a T4, or no GPU: OpenRouter only)."""
+    """tier.py: Super with vLLM from 90 GB (site.yaml's autostart; the full image only), Bolt with llama.cpp from
+    40 GB, MedGemma 2 E4B with llama.cpp from 14 GB (a T4), else no local server (OpenRouter only)."""
     import importlib.util
     import json
 
     spec = importlib.util.spec_from_file_location("space_tier", SITE.parent / "tier.py")
     tier = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tier)
+
+    def started(name_env):
+        name, env = name_env
+        return name, json.loads(env["MMAI_DASH_LOCAL_SERVER_AUTOSTART"])
+
     assert tier.tier(97_887) == ("super", {})  # an RTX PRO 6000
-    name, env = tier.tier(46_068)  # an L40S
-    assert name == "bolt" and json.loads(env["MMAI_DASH_LOCAL_SERVER_AUTOSTART"])["engine"] == "llama_cpp"
-    for memory in (15_360, 0):  # a T4; no GPU
+    name, bolt = started(tier.tier(46_068))  # an L40S
+    assert name == "bolt" and bolt["engine"] == "llama_cpp"
+    for memory, variant in ((15_360, "full"), (14_930, "lite"), (23_034, "lite")):  # T4s (torch: ~14,930), an L4
+        name, medgemma = started(tier.tier(memory, variant))
+        assert name == "medgemma" and medgemma == {"engine": "llama_cpp", "model": "google/medgemma-2-E4B-it",
+                                                   "gpus": [0]}
+    # The lite image has llama.cpp but no vLLM: Bolt on the largest GPUs.
+    assert tier.tier(97_887, "lite")[0] == "bolt"
+    for memory in (12_000, 0):
         assert tier.tier(memory) == ("openrouter", {"MMAI_DASH_LOCAL_SERVER_ENABLED": "false"})
-    # The lite image has no engines: no local server on any GPU.
-    assert tier.tier(97_887, "lite") == ("openrouter", {"MMAI_DASH_LOCAL_SERVER_ENABLED": "false"})
 
 
 def test_publish_gives_the_lite_space_its_card_and_the_lite_image(tmp_path):
-    """publish.py stages the same files for every Space; the lite Space's Dockerfile builds MMAI_VARIANT=lite (no
-    llama.cpp, vLLM or FlashInfer stages) and its README is its own card."""
+    """publish.py stages the same files for every Space; the lite Space's Dockerfile builds MMAI_VARIANT=lite (its
+    own llama.cpp stage, on torch's CUDA libraries; no vLLM or FlashInfer) and its README is its own card."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("space_publish", SITE.parents[1] / "publish.py")
@@ -78,8 +87,10 @@ def test_publish_gives_the_lite_space_its_card_and_the_lite_image(tmp_path):
         dockerfile = (folder / "Dockerfile").read_text()
         variant = publish.SPACE_VARIANTS.get(space, "full")
         assert dockerfile.count("ARG MMAI_VARIANT=") == 1 and f"ARG MMAI_VARIANT={variant}\n" in dockerfile
-        for stage in ("base-full", "base-lite", "engines-full", "engines-lite"):
+        for stage in ("base-full", "base-lite", "engines-full", "engines-lite", "llama", "llama-lite"):
             assert f" AS {stage}\n" in dockerfile
+        lite_stage = dockerfile[dockerfile.index("AS engines-lite"):dockerfile.index("AS engines-full")]
+        assert "--from=llama-lite" in lite_stage and "MMAI_LLAMA_SERVER" in lite_stage
         assert "FROM engines-${MMAI_VARIANT} AS runtime" in dockerfile
     lite = (tmp_path / "ksg-dfci--matchminer-ai-1226" / "README.md").read_text()
     assert "OpenRouter with your own API key" in lite

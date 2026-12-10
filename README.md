@@ -36,14 +36,16 @@ The [MatchMiner-AI Space](https://huggingface.co/spaces/ksg-dfci/matchminer-ai-1
 Face, in synthetic mode.
 - **Its data:** the published synthetic patients ([`ksg-dfci/mmai-synthetic-1226`](https://huggingface.co/datasets/ksg-dfci/mmai-synthetic-1226))
   and the ClinicalTrials.gov cancer treatment trials in the dataset's pool.
-- **Its models:** TrialSpace-1226 and MatchEval-1226, on the Space's GPU.
+- **Its models:** TrialSpace-1226 and MatchEval-1226, and [MedGemma 2 E4B](https://huggingface.co/google/medgemma-2-E4B-it)
+  (4-bit) for the LLM tasks, all on the Space's GPU.
 - **Starting it:** open the page. After five hours without visitors the Space sleeps, and the next visit wakes it,
   which takes a few minutes.
 - **What needs no LLM:** searching trials for a patient or patients for a trial, the decision model's scores, and
   Benchmarking.
-- **What uses an LLM:** the Assistant and the other LLM tasks go through OpenRouter. By default they use a shared
-  free quota of Nemotron 3.5 Super. You can enter your own OpenRouter API key under Data and models; it is kept only in
-  the app's memory, for your browser session.
+- **What uses an LLM:** the Assistant and the other LLM tasks use MedGemma 2 on the Space's GPU once it has loaded, a
+  few minutes after the Space wakes. Until then they use a shared free quota of Nemotron 3.5 Super on OpenRouter. You
+  can also choose OpenRouter with your own API key under Data and models; the key is kept only in the app's memory,
+  for your browser session.
 - **Data:** the Space holds synthetic data only. Do not enter real patient information.
 
 ### On your own machine, with the synthetic data
@@ -111,11 +113,52 @@ Then open <http://127.0.0.1:8034/>.
 - **First start:** it downloads about 16 GB of the dataset, mostly the synthetic notes, and about 4 GB of models
   into the Hugging Face cache (`HF_HUB_CACHE`). It then builds the run folder under `--data-root`, which takes a few
   minutes. Later starts reuse both.
-- **`--no-local-server`:** LLM tasks then use OpenRouter with your own API key (Data and models). Without the flag,
-  the site config starts Nemotron 3.5 Super under vLLM, which needs a 96 GB Blackwell GPU (and Linux: keep the flag
-  on a Mac). See
-  [Dashboard](docs/apps/dashboard.md) for the local model server and other model connections.
+- **`--no-local-server`:** LLM tasks then use OpenRouter with your own API key (Data and models). To run an LLM on
+  this machine instead, see [MedGemma 2 on your own machine](#optional-medgemma-2-on-your-own-machine). Without the
+  flag or that section's option, the site config starts Nemotron 3.5 Super under vLLM, which needs a 96 GB Blackwell
+  GPU. See [Dashboard](docs/apps/dashboard.md) for the local model server and other model connections.
 - **`--host 127.0.0.1`:** keeps the app on this machine. Synthetic mode otherwise listens on every interface.
+
+### Optional: MedGemma 2 on your own machine
+
+The dashboard can run [MedGemma 2 E4B](https://huggingface.co/google/medgemma-2-E4B-it), Google's medical Gemma 4
+model, for its LLM tasks instead of OpenRouter. It uses Unsloth's 4-bit file (5 GB) with
+[llama.cpp](https://github.com/ggml-org/llama.cpp), which the steps above do not install.
+- **Hardware:** about 7 GB of GPU memory beside the dashboard's own models: an NVIDIA GPU with 16 GB, or an Apple
+  silicon Mac with 16 GB or more (llama.cpp uses the Mac's GPU).
+- **License:** MedGemma is under Google's
+  [Health AI Developer Foundations terms of use](https://developers.google.com/health-ai-developer-foundations/terms).
+  Read them before you use it.
+
+Install llama.cpp once. On macOS, with Homebrew (it puts `llama-server` on your PATH):
+
+```shell
+brew install llama.cpp
+```
+
+On Linux with an NVIDIA GPU, build it with CUDA. This needs the CUDA toolkit (`nvcc`) and CMake (`uv tool install
+cmake`). Set `MMAI_LLAMA_SERVER` in the shell that starts the dashboard, or put the binary's folder on your PATH:
+
+```shell
+git clone https://github.com/ggml-org/llama.cpp ~/llama.cpp
+cmake -S ~/llama.cpp -B ~/llama.cpp/build -DGGML_CUDA=ON -DLLAMA_CURL=OFF
+cmake --build ~/llama.cpp/build --target llama-server -j 8
+export MMAI_LLAMA_SERVER=~/llama.cpp/build/bin/llama-server
+```
+
+Then start the dashboard with MedGemma in place of `--no-local-server`, from the top folder of the checkout:
+
+```shell
+mmai-dashboard --mode synthetic --site-config deploy/hf_space/space/site.yaml \
+  --data-root ~/mmai-data --allow-downloads --local-server-autostart google/medgemma-2-E4B-it \
+  --host 127.0.0.1 serve
+```
+
+- **Starting:** once the dashboard's own models have loaded, it downloads the model the first time and starts
+  llama.cpp on the GPU with the most free memory. Data and models shows its progress. Once it is ready, it is every
+  LLM task's default. OpenRouter with your own key stays available.
+- **Thinking:** off by default, which is faster. Data and models' "Use for every task" can turn it on.
+- **Tested:** llama.cpp commit 33aeb17 (2026-11-24), on Linux; newer versions should work.
 
 ## How matching works
 

@@ -118,7 +118,8 @@ class DashSettings(Settings):
     device_notice: str | None = None
     # The local model server (Data and models; ``local_server``), in every dashboard: anyone using the app may start,
     # stop and configure it (user, 2026-11-24).
-    # A server spec (JSON, or a JSON/YAML file) started at boot, after the decision model has loaded.
+    # A server started at boot, after the decision model has loaded: a model ID, or a spec (JSON, or a JSON/YAML
+    # file).
     local_server_autostart: str | None = None
     # Once ready, the server becomes the default connection of every task in sessions that chose none.
     local_server_default: bool = False
@@ -270,13 +271,16 @@ def guideline_settings(dash: "DashSettings", decision_model: dict | None = None,
     the app's device with the app's decision model (``decision_model``: its preset section).
 
     With ``--local-server-only`` there is no default connection until the local model server is ready (an empty
-    endpoint, which LLM tasks refuse), whatever the ``--llm-*`` options and the site config name. With OpenRouter as
-    the only connection (``openrouter_only``) the default is the hosted connection's model (``hosted_model``, served
-    by the hosted key to sessions without their own) or else OpenRouter's default model, with reasoning off, which
-    each session's own key then serves (until a session pastes one, LLM tasks say to)."""
+    endpoint, which LLM tasks refuse), whatever the ``--llm-*`` options and the site config name; where the app also
+    has a hosted OpenRouter key and accepts OpenRouter (a Space whose local server is loading), the hosted connection
+    is the default until then, and the server's once ready (``LocalServerControl``). With OpenRouter as the only
+    connection (``openrouter_only``) the default is the hosted connection's model (``hosted_model``, served by the
+    hosted key to sessions without their own) or else OpenRouter's default model, with reasoning off, which each
+    session's own key then serves (until a session pastes one, LLM tasks say to)."""
     from .guidelines.settings import LOCAL, OPENROUTER, Settings as GuidelineSettings, default_task_connections
 
-    if dash.openrouter_only:
+    hosted_first = bool(hosted_model) and dash.local_server_only and dash.allow_openrouter and not dash.real
+    if dash.openrouter_only or hosted_first:
         from matchminer_ai.llm import openrouter
 
         model = hosted_model or openrouter.presets()["default"]
@@ -410,9 +414,9 @@ def parse_settings(argv: list[str] | None = None) -> DashSettings:
     parser.add_argument("--local-server-only", action="store_true", help="every LLM task uses this app's local model "
                         "server (Data and models), and no other connection is accepted: no gateway, Vertex or other "
                         "OpenAI-compatible endpoint (implies --local-server-default)")
-    parser.add_argument("--local-server-autostart", metavar="JSON|PATH", help="start this local model server spec "
-                        "(JSON, or a JSON or YAML file) once the decision model has loaded; engine, model and GPUs "
-                        "are enough")
+    parser.add_argument("--local-server-autostart", metavar="MODEL|JSON|PATH", help="start this local model server "
+                        "once the decision model has loaded: a known model's ID (such as google/medgemma-2-E4B-it), "
+                        "or a spec (JSON, or a JSON or YAML file; engine, model and GPUs are enough)")
     parser.add_argument("--local-server-default", action="store_true", help="once the local model server is ready, "
                         "make it the default connection of every task in sessions that chose none")
     parser.add_argument("--allow-openrouter", action="store_true", help="synthetic mode, with --local-server-only: "

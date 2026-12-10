@@ -81,10 +81,14 @@ repository of GGUF files only is proposed for llama.cpp.
 (`suggested_utilization`: (free - 1 GB) / total of the tightest GPU) and the download with the cache's free disk, and
 reports a recipe's hardware limits. They are warnings, never refusals.
 
-The default model is Nemotron 3.5 Bolt; see [the dashboard page](../apps/dashboard.md#local-model-server) for its
-settings and what was left out of the model cards (image and video inputs, `--allowed-local-media-path`). Its request
-profile (`llm.model_profiles.NEMOTRON_3_5_BOLT`) gives NVIDIA's sampling, the `ultra_v3` reasoning parser and the
-`qwen3_coder` tool parser.
+The default model is MedGemma 2 E4B (Unsloth's 4-bit GGUF with llama.cpp); see
+[the dashboard page](../apps/dashboard.md#local-model-server) for its settings and Nemotron 3.5 Bolt's, and what was
+left out of the model cards (image and video inputs, `--allowed-local-media-path`). MedGemma's request profile
+(`llm.model_profiles.MEDGEMMA_2`) gives Gemma 4's sampling with thinking off unless asked; Bolt's
+(`NEMOTRON_3_5_BOLT`) gives NVIDIA's sampling, the `ultra_v3` reasoning parser and the `qwen3_coder` tool parser.
+
+On Apple silicon (`metal()`), llama.cpp puts every layer on the Mac's GPU through Metal although no NVIDIA GPU is
+chosen (`gpu_layers`); elsewhere a spec without GPUs runs on the CPU.
 
 ## The managed process
 

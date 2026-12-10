@@ -86,6 +86,9 @@ def main(argv=None):
     elif settings.openrouter_only:
         print("LLM tasks use only OpenRouter with each visitor's own API key (no local model server here); set it on "
               "Data and models.", flush=True)
+    elif settings.local_server_only and state.hosted_openrouter is not None and settings.allow_openrouter:
+        print(f"LLM tasks use this app's local model server once it is ready; until then this app's hosted key for "
+              f"{state.hosted_openrouter.model}, or a visitor's own OpenRouter key set on Data and models.", flush=True)
     elif settings.local_server_only:
         print("LLM tasks use only this app's local model server (--local-server-only); start it on Data and models.",
               flush=True)

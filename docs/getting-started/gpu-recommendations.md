@@ -52,8 +52,11 @@ model's own code uses its fused convolution and attention kernels on NVIDIA GPUs
   its vectors are float32 elsewhere (cosine 0.9998 or more with CUDA's in the check below). A stored population cache
   records whether autocast ran, and is reused only where the app embeds the same way.
 - **Installing on a Mac:** macOS 14 or later on Apple silicon (onnxruntime publishes Mac wheels from macOS 14 on).
-  vLLM is installed on Linux only, so an in-process LLM engine needs Linux; on a Mac, run the LLM on a server or
-  another connection.
+  vLLM is installed on Linux only, so an in-process LLM engine needs Linux. On a Mac the dashboard's local model
+  server runs llama.cpp on the Mac's GPU (Metal), such as its default MedGemma 2 E4B (about 7 GB beside the dashboard's
+  models; the README's
+  [MedGemma section](https://github.com/kenlkehl/matchminer-ai-kehl#optional-medgemma-2-on-your-own-machine) installs
+  it), or run the LLM on a server or another connection.
 - **Check a new device first.** The decision model's load-time self-check compares its answers with the recorded ones
   on any device. `python -m matchminer_ai.device_parity` compares both models on the device with the CPU, on fixed
   synthetic inputs, and exits 1 if they differ beyond tolerance (decision model: 0.5 in log-odds; TrialSpace: cosine

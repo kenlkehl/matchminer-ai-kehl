@@ -85,6 +85,22 @@ GEMMA_4_THINKING = ModelProfile(
     ),
 )
 
+# MedGemma 2 (Gemma 4 E4B and 26B-A4B underneath; google/medgemma-2-E4B-it and its GGUFs, the dashboard's local
+# model server's default). Gemma 4's chat template and sampling, which the card recommends and its evaluations used.
+# Thinking is off unless a connection turns it on: llama-server thinks when a request does not say, and on the small
+# GPUs this model is for, thinking multiplies each request's time.
+MEDGEMMA_2 = ModelProfile(
+    name="medgemma-2",
+    patterns=("medgemma-2",),
+    reasoning_parser="gemma4",
+    request_params={"temperature": 1.0, "top_p": 0.95},
+    extra_body={"top_k": 64, "min_p": 0.0, "repetition_penalty": 1.0},
+    chat_template_kwargs={"enable_thinking": False},
+    source="https://huggingface.co/google/medgemma-2-E4B-it, Recommended Settings (verified 2026-12-10; text)",
+    # As for the local server's Nemotron models (user instruction 2026-11-24): the card's sampling in every task.
+    replaces_task_sampling=True,
+)
+
 NEMOTRON_3_5_SUPER_VL = ModelProfile(
     name="nemotron-3.5-super-vl",
     patterns=("nemotron-3.5-super-vl",),
@@ -154,6 +170,7 @@ MODEL_PROFILES: tuple[ModelProfile, ...] = (
     NEMOTRON_3_5_SUPER_VL,
     NEMOTRON_3_5_BOLT,
     QWEN3_8_FLASH_NEXT_THINKING,
+    MEDGEMMA_2,
     GEMMA_4_THINKING,
 )
 
@@ -322,6 +339,7 @@ def configure_served_model(
 
 __all__ = [
     "GEMMA_4_THINKING",
+    "MEDGEMMA_2",
     "MODEL_PROFILES",
     "NEMOTRON_3_5_BOLT",
     "NEMOTRON_3_5_SUPER_VL",

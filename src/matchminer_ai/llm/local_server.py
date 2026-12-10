@@ -211,6 +211,19 @@ class ServerSpec:
 _llama_versions: dict[str, tuple[str | None, str | None]] = {}
 
 
+def metal() -> bool:
+    """Whether llama.cpp offloads to an Apple silicon GPU (Metal) here: a Mac on arm64, where no NVIDIA GPU is
+    chosen but every layer still goes to the GPU."""
+    import platform
+
+    return sys.platform == "darwin" and platform.machine() == "arm64"
+
+
+def gpu_layers(spec: ServerSpec) -> int:
+    """llama.cpp's ``--n-gpu-layers``: the spec's with chosen GPUs or on Apple silicon, else 0 (the CPU)."""
+    return spec.n_gpu_layers if spec.gpus or metal() else 0
+
+
 def llama_server_path(explicit: str | None = None) -> str | None:
     """The llama-server binary: ``explicit``, else ``$MMAI_LLAMA_SERVER``, else ``llama-server`` on PATH."""
     candidate = explicit or os.environ.get(LLAMA_SERVER_ENV) or "llama-server"
@@ -373,7 +386,7 @@ def build_command(spec: ServerSpec, port: int, *, files: Mapping[str, str] | Non
         base = list(engine_command or [llama_server_path() or "llama-server"])
         gguf = files.get("gguf") or f"<{spec.model}>/{spec.gguf or '*.gguf'}"
         argv = [*base, "--model", gguf, "--alias", spec.name, "--host", HOST, "--port", str(port),
-                "--n-gpu-layers", str(spec.n_gpu_layers if spec.gpus else 0)]
+                "--n-gpu-layers", str(gpu_layers(spec))]
         for flag, value in (("--ctx-size", spec.ctx_size), ("--parallel", spec.parallel),
                             ("--batch-size", spec.batch_size), ("--ubatch-size", spec.ubatch_size),
                             ("--cache-type-k", spec.cache_type_k), ("--cache-type-v", spec.cache_type_v),
@@ -387,7 +400,7 @@ def build_command(spec: ServerSpec, port: int, *, files: Mapping[str, str] | Non
         if spec.draft_model and spec.draft_gguf:
             argv += ["--spec-type", spec.draft_type or "draft-simple",
                      "--spec-draft-model", files.get("draft") or f"<{spec.draft_model}>/{spec.draft_gguf}",
-                     "--spec-draft-ngl", str(spec.n_gpu_layers if spec.gpus else 0)]
+                     "--spec-draft-ngl", str(gpu_layers(spec))]
             if spec.draft_tokens:
                 argv += ["--spec-draft-n-max", str(spec.draft_tokens)]
     argv += [str(a) for a in spec.extra_args]
@@ -754,7 +767,7 @@ def fit_warnings(spec: ServerSpec, gpus: Sequence, downloads: Sequence[Download]
                 warnings.append(f"vLLM would take {spec.gpu_memory_utilization * g.memory_total / GB:.1f} GB of GPU "
                                 f"{g.index}, which has {g.memory_free / GB:.1f} GB free; suggested "
                                 f"gpu_memory_utilization: {suggestion}.")
-    if not chosen and spec.engine == "llama_cpp":
+    if not chosen and spec.engine == "llama_cpp" and not metal():
         warnings.append("No GPU is chosen: llama.cpp runs on the CPU, slowly.")
     return warnings
 

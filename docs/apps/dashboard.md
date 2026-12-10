@@ -469,12 +469,15 @@ reach a hosted endpoint, such as a Hugging Face Space with a GPU, runs the app w
 
 - **Who:** anyone using the app may start, stop and configure the server, on any GPU it finds (user, 2026-11-24).
 - **Nothing installed:** without a GPU the section says so (llama.cpp can still run a small model on the CPU); without
-  vLLM or llama-server it says which is missing and why, and Start stays off.
+  vLLM or llama-server it says which is missing and why, and Start stays off. The README shows how to
+  [install llama.cpp](https://github.com/kenlkehl/matchminer-ai-kehl#optional-medgemma-2-on-your-own-machine) on
+  macOS and Linux.
+- **Apple silicon:** no NVIDIA GPU is listed, but llama.cpp puts every layer on the Mac's GPU (Metal).
 - **GPUs:** the GPUs are found automatically (NVML, else `nvidia-smi`, else PyTorch) and refreshed every 5 seconds.
   Each shows its compute capability and a memory bar split into this dashboard, the local server and other
   processes. In a container the driver may list no processes, so all used memory shows as other.
 - **Form:** the engine (one that is not installed is disabled, with the reason), the model (a Hugging Face
-  repository; default Nemotron 3.5 Bolt), the GGUF file (llama.cpp), the GPUs (default: the one with the most free
+  repository; default MedGemma 2 E4B), the GGUF file (llama.cpp), the GPUs (default: the one with the most free
   memory), the engine parameters with **Reset to recommended**, and under Advanced extra flags, environment variables
   and vLLM's speculative decoding config. Below the form are the command and the fit warnings: weights against free
   memory, vLLM's memory share against each GPU's free memory, the recipe's hardware limits and the cache's free disk.
@@ -496,8 +499,27 @@ reach a hosted endpoint, such as a Hugging Face Space with a GPU, runs the app w
   worker keeps a GPU. The app stops its server when it exits, on Ctrl-C or SIGTERM; on Linux the engine also gets
   SIGTERM if the app is killed or crashes.
 
-**The default model, Nemotron 3.5 Bolt 74B-A9B (2-bit, about 22 GB).** Its settings are copied from NVIDIA's model
-cards (verified 2026-11-24), text only:
+**The default model, MedGemma 2 E4B (4-bit, about 5 GB).** Google's medical model on Gemma 4 E4B
+(`google/medgemma-2-E4B-it`), under Google's
+[Health AI Developer Foundations terms of use](https://developers.google.com/health-ai-developer-foundations/terms).
+Its settings come from the model card (verified 2026-12-10), text only:
+
+- **llama.cpp** (`unsloth/medgemma-2-E4B-it-GGUF`): Unsloth's `UD-Q4_K_XL` file (5.1 GB), every layer on the GPU (or
+  the Mac's GPU), one slot, flash attention and a q8_0 KV cache. Only 4 of the model's 42 layers keep the whole
+  context (18 share earlier layers' KV and 20 keep a 512-token window), so the card's validated 131,072-token context
+  needs about 1 GB of KV cache. Two variants by the chosen GPU's free memory: 128K tokens with 9 GB free, else 64K.
+  Beside the dashboard's own models (about 4.5 GB, more after scoring) it fits a 16 GB GPU such as a T4.
+- **Tokenizer:** Google's repository is gated, so the app counts prompt budgets with Gemma 4 E4B's
+  (`google/gemma-4-E4B-it`, not gated): the same chat template and nearly the same tokenizer.
+- **Requests:** the card's sampling (Gemma 4's: temperature 1.0, top_p 0.95, top_k 64) in every task, in place of a
+  task's own fixed sampling, as for the Nemotron models. Thinking (the template's `enable_thinking`) is off unless the
+  **Reasoning** setting turns it on; the app always sends the switch, since llama-server thinks when a request does
+  not say. Thinking multiplies each request's time on a small GPU.
+- **Tested** with the pinned llama.cpp commit (33aeb17) and the app's own requests: summaries, JSON-schema answers
+  with and without thinking.
+
+**Nemotron 3.5 Bolt 74B-A9B (2-bit, about 22 GB),** for GPUs of 40 GB and more. Its settings are copied from NVIDIA's
+model cards (verified 2026-11-24), text only:
 
 - **vLLM** (`nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB`): the card's recipe needs a vLLM nightly with the b12x
   kernels, which run on Blackwell (SM 12.0 and 12.1) only, so on other GPUs the form proposes llama.cpp. The card's
@@ -513,7 +535,8 @@ cards (verified 2026-11-24), text only:
 - **Requests:** the app sends Bolt NVIDIA's sampling (temperature 1.0, top_p 0.95) in every task, in place of a task's
   own fixed sampling, as for Nemotron 3.5 Super; its thinking switch follows the **Reasoning** setting.
 
-On an L40S (48 GB) the GGUF, the decision model (about 5 GB) and TrialSpace (about 1 GB) fit on one GPU with llama.cpp.
+On an L40S (48 GB) Bolt's GGUF, the decision model (about 5 GB) and TrialSpace (about 1 GB) fit on one GPU with
+llama.cpp.
 `Qwen/Qwen3-0.6B` is also known, as a small model for checking a setup.
 
 **Only the local server.** With `--local-server-only` every LLM task uses the app's own local server, and the
@@ -527,7 +550,9 @@ server refuses every other model connection, wherever one is chosen or used:
   builds can point anywhere else.
 - **Defaults:** the ready server is every task's default (`--local-server-default` is implied). Before it is ready
   there is no default connection: LLM tasks fail with a message pointing to Data and models, and nothing falls back
-  to a hosted endpoint the site config names. A connection saved for a server since stopped or restarted is dropped.
+  to a hosted endpoint the site config names. The one exception is the [hosted key](#hosted-key) with
+  `--allow-openrouter` (the lite Space): its model is the default until the server is ready, and again if it stops. A
+  connection saved for a server since stopped or restarted is dropped.
 - **Site config:** no gateway, Vertex or Azure settings are needed (the `--llm-*` options and the site's hosted
   defaults are ignored).
 - **Frontend:** Data and models' connection forms offer only the local server. Benchmarking reads stored answers
@@ -552,18 +577,18 @@ server refuses every other model connection, wherever one is chosen or used:
 | Flag | Effect |
 | --- | --- |
 | `--local-server-only` | Every LLM task uses the app's local model server; every other connection is refused (implies `--local-server-default`) |
-| `--local-server-autostart JSON\|PATH` | Start a server spec (JSON, or a JSON or YAML file) once the decision model has loaded, so vLLM's memory profile sees it. The engine, model and GPUs are enough: the rest comes from the model's recipe, with the variant for the GPUs' free memory |
+| `--local-server-autostart MODEL\|JSON\|PATH` | Start a server once the decision model has loaded, so vLLM's memory profile sees it: a known model's ID (such as `google/medgemma-2-E4B-it`: its recipe's engine, on the GPU with the most free memory), or a spec (JSON, or a JSON or YAML file). The engine, model and GPUs are enough: the rest comes from the model's recipe, with the variant for the GPUs' free memory |
 | `--local-server-default` | Once ready, the server is the default connection of every task in sessions that chose none |
 | `--llama-server PATH` | The `llama-server` binary (default: `$MMAI_LLAMA_SERVER`, else `llama-server` on `PATH`) |
 | `--allow-openrouter` | Synthetic mode, with `--local-server-only`: also accept OpenRouter with a session's own key |
 | `--no-local-server` | Offer no local model server (a machine that cannot host an LLM); with the two above, OpenRouter only |
 
-For example, a Space (the [Hugging Face Space](hf-space.md) sets the same in its site config): Bolt with llama.cpp
-on the first GPU, the only model connection:
+For example, a Space (the [Hugging Face Space](hf-space.md) sets the same through its site config and `tier.py`):
+MedGemma 2 with llama.cpp on the first GPU, the only model connection:
 
 ```bash
 mmai-dashboard --mode synthetic --allow-downloads --local-server-only \
-  --local-server-autostart '{"engine": "llama_cpp", "model": "nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB", "gpus": [0]}'
+  --local-server-autostart '{"engine": "llama_cpp", "model": "google/medgemma-2-E4B-it", "gpus": [0]}'
 ```
 
 The package API is described in [Local model server](../api/local-server.md).

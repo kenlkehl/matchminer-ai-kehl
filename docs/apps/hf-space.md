@@ -2,18 +2,19 @@
 
 Two Spaces run the [dashboard](dashboard.md) in synthetic mode from the same files and commit. The public one,
 [`ksg-dfci/matchminer-ai-1226`](https://huggingface.co/spaces/ksg-dfci/matchminer-ai-1226), is
-[the lite Space](#the-lite-space): a T4 with no LLM of its own. `ksg-dfci/matchminer-ai-1226-rtxpro` (named
+[the lite Space](#the-lite-space): a T4 serving MedGemma 2 E4B with llama.cpp. `ksg-dfci/matchminer-ai-1226-rtxpro` (named
 `matchminer-ai-1226` until 2026-11-27, when the lite Space took the name to save cost) is private and paused; it
 runs as a Docker Space on one RTX PRO 6000 (96 GB, Blackwell) that
 sleeps after five hours without visitors. Everything it shows comes from the Hub: the trials, patients, corpus and
 guideline catalogs of [mmai-synthetic-1226](https://huggingface.co/datasets/ksg-dfci/mmai-synthetic-1226),
 TrialSpace-1226 and MatchEval-1226 at the preset's pinned revisions, and NVIDIA's Nemotron 3.5 Super NVFP4 (the
 training teacher) for every LLM task, served by vLLM on the Space's GPU. On a GPU under 90 GB (an L40S, say) the
-same image serves Nemotron 3.5 Bolt's GGUF with llama.cpp instead. The only other model connection it accepts is
+same image serves Nemotron 3.5 Bolt's GGUF with llama.cpp instead (from 40 GB), or MedGemma 2 E4B's (from 14 GB).
+The only other model connection it accepts is
 [OpenRouter](dashboard.md#openrouter) with a visitor's own API key (`allow_openrouter`), at the visitor's own risk:
 while the local server loads, or on hardware without a suitable GPU. It needs no sign-in and has no Benchmarking tab.
-The lite Space runs the same image on a T4, with OpenRouter as its only LLM connection: the
-Space's own key for one free model (shared quota), or a visitor's own key.
+The lite Space runs the lite image on a T4: MedGemma 2 E4B on its GPU, and until that is ready the Space's own
+OpenRouter key for one free model (shared quota); a visitor's own OpenRouter key is accepted too.
 
 ## Files
 
@@ -22,14 +23,14 @@ The Space's files are `deploy/hf_space/space/` in this repository:
 | File | Contents |
 | --- | --- |
 | `README.md` | The Space card, with its metadata: Docker SDK, port 7860, suggested hardware, startup timeout, models and dataset |
-| `Dockerfile` | The source at `MMAI_COMMIT` (from GitHub), its React frontend, `llama-server` built for compute capabilities 8.9 and 12.0 (a pinned llama.cpp commit), and the Python runtime (Python 3.13 with a C/C++ compiler and the package with `apps` and `sql`), in two variants (`MMAI_VARIANT`): `full` adds vLLM 0.33, FlashInfer's kernels and `llama-server` on the CUDA runtime image; `lite` (the [lite Space](#the-lite-space)) is the app alone on plain Ubuntu |
+| `Dockerfile` | The source at `MMAI_COMMIT` (from GitHub), its React frontend, `llama-server` (a pinned llama.cpp commit), and the Python runtime (Python 3.13 with a C/C++ compiler and the package with `apps` and `sql`), in two variants (`MMAI_VARIANT`): `full` adds vLLM 0.33, FlashInfer's kernels and `llama-server` for compute capabilities 8.9 and 12.0 (CUDA 12.8) on the CUDA runtime image; `lite` (the [lite Space](#the-lite-space)) adds only `llama-server` for 7.5, 8.6 and 8.9, built against CUDA 13.0 to use torch's CUDA libraries, on plain Ubuntu |
 | `constraints.txt` | The pinned versions of the heavy dependencies both variants share (torch, transformers, sentence-transformers, huggingface_hub, ...), installed in their own layer before the package |
 | `constraints-engines.txt` | The full variant's: vLLM, flashinfer-python and the CUDA 13.0 compiler pins |
 | `no-engines.txt` | The lite variant's uv override that leaves the package's vLLM dependency out |
 | `site.yaml` | The Space's site config: the published data as `hf://` references at `${MMAI_DATASET_REVISION:-main}`, the local model server, the hosted OpenRouter key's limits, framing by the Space page |
 | `entrypoint.sh` | `mmai-dashboard --mode synthetic --port 7860 --allow-downloads serve`, with the data under `/data` when a storage bucket is mounted there; it logs the GPU, sets the tier (`tier.py`) and, with a local server, starts `prefetch.py` (both without the hosted OpenRouter key in their environment) |
-| `tier.py` | The tier by the GPU's memory: Super with vLLM from 90 GB, Bolt with llama.cpp from 40 GB, else no local model server ([the lite Space](#the-lite-space)) |
-| `prefetch.py` | Downloads the local model server's weights while the app starts (the files the server would download itself) |
+| `tier.py` | The tier by the GPU's memory: Super with vLLM from 90 GB (the full image), Bolt with llama.cpp from 40 GB, MedGemma 2 E4B with llama.cpp from 14 GB ([the lite Space](#the-lite-space)), else no local model server |
+| `prefetch.py` | Downloads the local model server's weights while the app starts (the files the server would download itself; for llama.cpp, the known model's recipe names the GGUF) |
 
 `MMAI_COMMIT`, the commit whose code the image installs, is not in the repository: `publish.py` writes it. A Space
 may have its own card in `deploy/hf_space/cards/`, which `publish.py` uploads as its `README.md`.
@@ -143,15 +144,25 @@ Space has no hosted OpenRouter key (that is [the lite Space](#the-lite-space)'s)
 ## The lite Space
 
 [`ksg-dfci/matchminer-ai-1226`](https://huggingface.co/spaces/ksg-dfci/matchminer-ai-1226) (named
-`matchminer-ai-1226-lite` until 2026-11-27; the old name redirects) runs the same image and commit on one T4 (16 GB, `t4-small`), which sleeps after five hours too. It hosts no LLM:
+`matchminer-ai-1226-lite` until 2026-11-27; the old name redirects) runs the lite image of the same commit on one T4
+(16 GB, `t4-small`), which sleeps after five hours too. Its LLM is MedGemma 2 E4B (since 2026-12-10, user instruction;
+before then it hosted none):
 
-- **Tier:** `tier.py` finds under 40 GB of GPU memory (or none) and sets `MMAI_DASH_LOCAL_SERVER_ENABLED=false`; no
-  weights are prefetched and no server starts. With site.yaml's `only` and `allow_openrouter`, OpenRouter with each
-  visitor's own key is then the only LLM connection the app accepts, and every task's default (Nemotron 3.5 Super,
-  `nvidia/nemotron-3.5-super-vl`, with reasoning off). Data and models says why there is no local server and shows the
-  key field; until a visitor pastes a key, the LLM tasks say to, and everything else works.
+- **Tier:** `tier.py` finds about 15 GB of GPU memory and starts MedGemma 2 E4B with llama.cpp
+  (`MMAI_DASH_LOCAL_SERVER_AUTOSTART`, the model's recipe: Unsloth's `UD-Q4_K_XL` GGUF, 5.1 GB, a q8_0 KV cache, the
+  128K-token context when 9 GB are free after the app's own models, else 64K). `prefetch.py` downloads the GGUF
+  while the app starts; the server starts once the decision model has loaded. Once ready it is every task's default,
+  with thinking off (Data and models' **Reasoning** turns it on, slowly on a T4). Memory: about 4.5 GB for
+  MatchEval-1226 and TrialSpace-1226, about 7 GB for the server, the rest for the decision model's scoring.
+  MedGemma 2 is under Google's
+  [Health AI Developer Foundations terms of use](https://developers.google.com/health-ai-developer-foundations/terms).
+- **OpenRouter:** with site.yaml's `only` and `allow_openrouter`, OpenRouter is the one other connection the app
+  accepts. On a GPU under 14 GB (or none) no server starts (`MMAI_DASH_LOCAL_SERVER_ENABLED=false`), and OpenRouter
+  with each visitor's own key is the only LLM connection and every task's default (Nemotron 3.5 Super,
+  `nvidia/nemotron-3.5-super-vl`, with reasoning off).
 - **Hosted key:** with the Space secret `MMAI_OPENROUTER_HOSTED_KEY` (this Space only; the RTX PRO Space has none, so
-  the same `site.yaml` offers it nothing), the owner's OpenRouter key is every task's default instead, for one model:
+  the same `site.yaml` offers it nothing), the owner's OpenRouter key is every task's default until MedGemma is ready
+  (and again if it stops; on a Space without a local server, always), for one model:
   **Hosted: Nemotron 3.5 Super (free, shared quota)**, `nvidia/nemotron-3.5-super-vl:free`, with site.yaml's
   `hosted_openrouter` limits (16 requests a minute for the whole Space, 150 per browser session a day, a stop at 20
   of the account's free-model requests left today; a 429 is not retried). The key is restricted on OpenRouter (a
@@ -177,13 +188,17 @@ Space has no hosted OpenRouter key (that is [the lite Space](#the-lite-space)'s)
   four times as long. TrialSpace keeps its published settings (float32 weights, bfloat16 autocast, which torch
   emulates on a T4).
 - **Image:** the Dockerfile's `lite` variant, which `publish.py` sets for this Space (`SPACE_VARIANTS`, rewriting
-  `ARG MMAI_VARIANT=full`): the shared base and package layers on plain Ubuntu, with no llama.cpp stage, vLLM,
-  FlashInfer, CUDA compiler or Mamba prebuild (BuildKit builds only the stages a variant uses). The package is
-  installed with `no-engines.txt`, so its vLLM dependency is left out (the app needs vLLM only to serve or parse a
-  local model). About 7 GB installed against about 16 GB for the full image (estimates from installed package
-  sizes: 6.5 GB of Python packages, mostly torch and its CUDA libraries, against about 10 GB, plus the full image's
-  CUDA runtime base, FlashInfer's 1.7 GB of cubins and llama-server). torch 2.14's CUDA 13 wheels carry SM 7.5
-  kernels. On any GPU the lite image picks the no-server tier, since it has no engine to start.
+  `ARG MMAI_VARIANT=full`): the shared base and package layers on plain Ubuntu, with no vLLM, FlashInfer, CUDA
+  compiler or Mamba prebuild (BuildKit builds only the stages a variant uses), plus its own `llama-server` stage
+  (`llama-lite`): the same llama.cpp commit built on the CUDA 13.0 devel image for compute capabilities 7.5 (the T4),
+  8.6 and 8.9 (other GPUs compile 7.5's PTX at first start), whose RUNPATH is the venv's
+  `nvidia/cu13/lib`: it runs on the cudart and cuBLAS that torch's wheels install, so the image carries no second CUDA
+  runtime (the build checks that only the driver's `libcuda.so.1` is not found). The package is installed with
+  `no-engines.txt`, so its vLLM dependency is left out (the app needs vLLM only to serve or parse a local model).
+  About 7 GB installed against about 16 GB for the full image (estimates from installed package sizes: 6.5 GB of
+  Python packages, mostly torch and its CUDA libraries, against about 10 GB, plus the full image's CUDA runtime base,
+  FlashInfer's 1.7 GB of cubins and llama-server). torch 2.14's CUDA 13 wheels carry SM 7.5 kernels. The lite image
+  has no vLLM, so on a GPU of 90 GB it runs Bolt with llama.cpp rather than Super.
 
 ## After a dataset update
 
@@ -241,7 +256,8 @@ GPU; Super itself needs about 80 GiB on a Blackwell GPU.
 
 The code, TrialSpace-1226 and the dataset are CC BY-NC-ND 4.0; MatchEval-1226 is under the LFM Open License v1.0;
 Nemotron 3.5 Super and Bolt (with Bolt's draft model) are under OpenMDW-1.1, which permits use and redistribution with
-the license kept. The Space card lists them.
+the license kept; MedGemma 2 (Unsloth's GGUF of Google's model) is under Google's Health AI Developer Foundations terms
+of use. The Space card lists them.
 
 ## Newer patient summaries
 

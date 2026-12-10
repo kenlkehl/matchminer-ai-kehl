@@ -41,7 +41,8 @@ engine, and nothing it shows is medical advice.
 - **LLM tasks** (summaries, checks, the chat assistant): NVIDIA
   [Nemotron 3.5 Super](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4) (NVFP4, text only),
   the model that labeled the training data, in vLLM on this Space's GPU (on a smaller GPU,
-  [Nemotron 3.5 Bolt](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-GGUF) in llama.cpp). The
+  [Nemotron 3.5 Bolt](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-GGUF) in llama.cpp, and
+  under 40 GB [MedGemma 2 E4B](https://huggingface.co/unsloth/medgemma-2-E4B-it-GGUF)). The
   only other model service it uses is [OpenRouter](https://openrouter.ai), if you choose it on Data and models with
   your own API key, at your own risk: the key and the synthetic data the tasks send then go to OpenRouter under your
   account. The Space keeps the key only in memory for your browser session.
@@ -62,6 +63,8 @@ app republishes them, which rebuilds the Space.
 - The app's code, TrialSpace-1226 and mmai-synthetic-1226: CC BY-NC-ND 4.0.
 - MatchEval-1226: LFM Open License v1.0 (fine-tuned from LiquidAI's d1-2B).
 - Nemotron 3.5 Super and Bolt (NVIDIA): the OpenMDW-1.1 license.
+- MedGemma 2 E4B (Google; Unsloth's GGUF), on GPUs under 40 GB only: Google's Health AI Developer Foundations terms of
+  use.
 - Trial listings: ClinicalTrials.gov (U.S. National Library of Medicine). Drug classes: NCI Thesaurus (CC BY 4.0).
 - Guideline catalogs: machine extractions from NCI's PDQ® cancer treatment summaries (Health Professional Versions),
   cited to them. They are not PDQ summaries and are not endorsed by NCI. PDQ® is a registered trademark of the U.S.

@@ -2,8 +2,9 @@
 
 entrypoint.sh runs this in the background. The app starts the server only after the decision model has loaded, and
 the server then finds its files in the cache (or waits on the files still being written): the same files, those the
-server itself downloads (``matchminer_ai.llm.local_server.plan_downloads``). Only a vLLM spec is prefetched; a
-llama.cpp recipe chooses its GGUF by the GPU's free memory when it starts.
+server itself downloads (``matchminer_ai.llm.local_server.plan_downloads``). A llama.cpp spec names a known model
+(tier.py's MedGemma 2 or Bolt): its recipe gives the GGUF repository and file, the drafter and the tokenizer, which
+the recipe's memory variants leave unchanged (they set the context).
 """
 from __future__ import annotations
 
@@ -27,11 +28,17 @@ def autostart_spec() -> dict | None:
 def main() -> int:
     from huggingface_hub import snapshot_download
 
-    from matchminer_ai.llm.local_server import ServerSpec, plan_downloads
+    from matchminer_ai.llm.local_server import ServerSpec, plan_downloads, recommend
 
     values = autostart_spec()
-    if not values or values.get("engine") != "vllm":
+    if not values or values.get("engine") not in ("vllm", "llama_cpp"):
         return 0
+    if values["engine"] == "llama_cpp":
+        # The recipe's GGUF repository and file, as the app completes the spec (no GPUs: memory does not matter).
+        filled = recommend(str(values.get("model") or ""), "llama_cpp", [], {}, with_files=False)["spec"]
+        values = {**filled, **{k: v for k, v in values.items() if k not in ("model", "gpus")}}
+        if not values.get("gguf"):
+            return 0
     spec = ServerSpec.from_dict(values)
     started = time.monotonic()
     for item in plan_downloads(spec):

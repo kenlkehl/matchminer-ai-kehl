@@ -57,12 +57,16 @@ NOT_READY = ("This dashboard uses only its own local model server (--local-serve
 
 
 def load_spec(value: str) -> dict:
-    """An autostart spec: JSON text, or a JSON or YAML file."""
+    """An autostart spec: JSON text, a JSON or YAML file, or a model's Hugging Face ID (such as
+    google/medgemma-2-E4B-it: the recipe gives the engine and settings, and the GPU is the one with the most free
+    memory)."""
     text = value.strip()
     if not text.startswith("{"):
         path = Path(text).expanduser()
+        if not path.is_file() and ls.REPO_ID.match(text):
+            return {"model": text}
         if not path.is_file():
-            raise ValueError(f"--local-server-autostart: {path} is neither JSON nor a file")
+            raise ValueError(f"--local-server-autostart: {path} is neither JSON, a file nor a model ID")
         text = path.read_text(encoding="utf-8")
         if path.suffix.lower() in (".yaml", ".yml"):
             import yaml

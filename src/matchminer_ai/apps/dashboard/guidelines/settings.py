@@ -373,7 +373,7 @@ class Settings:
             return not openrouter.is_claude(self.model)
         return self.llm_backend == "gemma_vertex" or (
             self.llm_backend == LOCAL
-            and bool(re.search(r"(?:qwen[-_ ]?3|gemma[-_ ]?4|nemotron-3\.5-bolt)", self.model, re.IGNORECASE))
+            and bool(re.search(r"(?:qwen[-_ ]?3|gemma[-_ ]?4|medgemma[-_ ]?2|nemotron-3\.5-bolt)", self.model, re.IGNORECASE))
         )
 
     def inference_config(self):
