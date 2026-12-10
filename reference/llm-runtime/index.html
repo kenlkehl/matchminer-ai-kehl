@@ -1289,6 +1289,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#medgemma-2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        MedGemma 2
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#gemma-4" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2189,6 +2200,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#medgemma-2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        MedGemma 2
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#gemma-4" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2320,12 +2342,12 @@ patient-cohort pair. The section-by-section configuration keys are in <a href=".
 <p>LLM sections with <code>sampling_profile: auto</code> recognize the model by name and apply its publisher's sampling settings.
 Explicit sampling parameters in a request or section still override them, and <code>apply_model_profile</code> replaces a
 previous model's sampling settings rather than merging them. A served alias the package cannot recognize can name a
-profile explicitly: <code>gemma4</code>, <code>qwen3.5</code>, <code>qwen3.8</code>, <code>nemotron-3.5-super-vl</code>, <code>nemotron-3.5-bolt</code> or
+profile explicitly: <code>gemma4</code>, <code>medgemma-2</code>, <code>qwen3.5</code>, <code>qwen3.8</code>, <code>nemotron-3.5-super-vl</code>, <code>nemotron-3.5-bolt</code> or
 <code>reflection-beam</code>.</p>
 <ul>
 <li><strong>Sections without a profile</strong> fix their own sampling, such as greedy extraction, and get no vendor settings.
-  Nemotron is the exception: its profile replaces that fixed sampling, so every workflow it serves sends NVIDIA's
-  settings.</li>
+  Nemotron and MedGemma 2 are the exceptions: their profiles replace that fixed sampling, so every workflow they
+  serve sends the publisher's settings.</li>
 <li><strong><code>sampling_profile: none</code></strong> sends only the section's own keys.</li>
 <li><strong>Unknown models</strong> get no guessed parameters.</li>
 </ul>
@@ -2355,14 +2377,23 @@ GoodOption checks), locally and remotely. Gemma 4 and the other profiles remain 
   teacher's 32,768 tokens.</li>
 </ul>
 <h3 id="nvidia-nemotron-35-bolt">NVIDIA Nemotron 3.5 Bolt<a class="headerlink" href="#nvidia-nemotron-35-bolt" title="Permanent link">&para;</a></h3>
-<p>Names containing <code>nemotron-3.5-bolt</code> (<code>nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB</code> and its GGUF, the
-<a href="../../apps/dashboard/#local-model-server">local model server</a>'s default) get the
+<p>Names containing <code>nemotron-3.5-bolt</code> (<code>nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB</code> and its GGUF, a
+<a href="../../apps/dashboard/#local-model-server">local model server</a> model for GPUs of 40 GB and more) get the
 <a href="https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB">model card's</a> sampling, temperature 1.0 and
 top-p 0.95 (checked 2026-11-24), with the same neutral top-k, min-p and penalties as Super. As for Super, the profile
 replaces a section's own fixed sampling. Thinking is <code>chat_template_kwargs.enable_thinking</code> (medium effort:
 <code>medium_effort=true</code>). vLLM's reasoning parser is the checkpoint's <code>ultra_v3</code> (registered by
 <code>ultra_v3_reasoning_parser.py</code> in the repository, a <code>deepseek_r1</code> parser that takes the whole output as the answer
 when thinking is off); local raw completions are split the same way. The tool parser is <code>qwen3_coder</code>.</p>
+<h3 id="medgemma-2">MedGemma 2<a class="headerlink" href="#medgemma-2" title="Permanent link">&para;</a></h3>
+<p>Names containing <code>medgemma-2</code> (<code>google/medgemma-2-E4B-it</code> and its GGUFs, such as <code>unsloth/medgemma-2-E4B-it-GGUF</code>,
+the <a href="../../apps/dashboard/#local-model-server">local model server</a>'s default) get Gemma 4's sampling, which the
+<a href="https://huggingface.co/google/medgemma-2-E4B-it">model card</a> recommends and its evaluations used: temperature 1.0,
+top-p 0.95 and top-k 64 (checked 2026-12-10), with neutral min-p and repetition penalty. As for Nemotron, the profile
+replaces a section's own fixed sampling. Thinking is <code>chat_template_kwargs.enable_thinking</code> (Gemma 4's template, which
+writes the thoughts in a <code>&lt;|channel&gt;thought</code> block) and is off unless a section or connection turns it on: the
+profile sends <code>enable_thinking=false</code>, since llama-server thinks when a request does not say. vLLM's reasoning parser
+is <code>gemma4</code>.</p>
 <h3 id="gemma-4">Gemma 4<a class="headerlink" href="#gemma-4" title="Permanent link">&para;</a></h3>
 <p>Names containing <code>gemma-4</code> (for example <code>google/gemma-4-31B-it</code> or an NVFP4 re-upload) get Google's
 <a href="https://ai.google.dev/gemma/docs/core/model_card_4">model-card</a> defaults: temperature 1.0, top-p 0.95 and top-k 64.
