@@ -2666,7 +2666,10 @@ vocabularies, versions), so it matches the code. From a source checkout the page
 build copies them into the package (<code>static/docs/</code>) for an installed one. Only the pages listed in
 <code>docs_pages.json</code> are served.</p>
 <h2 id="run">Run<a class="headerlink" href="#run" title="Permanent link">&para;</a></h2>
-<p>From a source checkout:</p>
+<p>From a source checkout. Building the frontend needs Node.js 20.19+ or 22.12+ and pnpm, which Node's npm installs
+(<code>npm install -g pnpm</code>; on macOS, <code>brew install node</code> installs Node.js and npm). The
+<a href="https://github.com/kenlkehl/matchminer-ai-kehl#on-your-own-machine-with-the-synthetic-data">README</a> shows the steps
+for macOS and Linux.</p>
 <div class="highlight"><pre><span></span><code>uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span><span class="s2">".[apps]"</span><span class="w">          </span><span class="c1"># add databricks for Claude in the SQL agent</span>
 <span class="nb">cd</span><span class="w"> </span>frontend/dashboard<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>pnpm<span class="w"> </span>install<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>pnpm<span class="w"> </span>build<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">cd</span><span class="w"> </span>-<span class="w">   </span><span class="c1"># once, and after frontend changes</span>
 mmai-dashboard<span class="w"> </span>--mode<span class="w"> </span>synthetic<span class="w"> </span>--site-config<span class="w"> </span>site.yaml<span class="w"> </span>--device<span class="w"> </span>cuda:0

@@ -2184,7 +2184,10 @@
 <p>What you need before running the matching workflow: software, compute, models and input data.</p>
 <h2 id="software">Software<a class="headerlink" href="#software" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Python:</strong> 3.12 or later, on Linux. CI tests 3.12, 3.13 and 3.14.</li>
+<li><strong>Python:</strong> 3.12 or later, on Linux, or on macOS 14 or later on Apple silicon. CI tests 3.12, 3.13 and 3.14 on
+  Linux. On a Mac, TrialSpace and the decision model run on the Mac's GPU (<code>mps</code>); an in-process LLM engine (vLLM)
+  needs Linux, so the LLM runs on a server or another connection. See
+  <a href="../gpu-recommendations/#apple-silicon-intel-and-amd-gpus-and-the-cpu">other devices</a>.</li>
 <li><strong>Package:</strong> installed from a checkout; see <a href="../installation/">installation</a>. The core dependencies include PyTorch,
   vLLM, Transformers and sentence-transformers; their versions are in the
   <a href="../gpu-recommendations/#software-stack">GPU recommendations</a>.</li>
