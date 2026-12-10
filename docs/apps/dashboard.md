@@ -283,11 +283,13 @@ build copies them into the package (`static/docs/`) for an installed one. Only t
 From a source checkout. Building the frontend needs Node.js 20.19+ or 22.12+ and pnpm, which Node's npm installs
 (`npm install -g pnpm`; on macOS, `brew install node` installs Node.js and npm). The
 [README](https://github.com/kenlkehl/matchminer-ai-kehl#on-your-own-machine-with-the-synthetic-data) shows the steps
-for macOS and Linux.
+for macOS and Linux. Build the frontend once, and again after frontend changes; add the `databricks` extra
+(`".[apps,databricks]"`) for Claude in the SQL agent.
 
 ```bash
-uv pip install -e ".[apps]"          # add databricks for Claude in the SQL agent
-cd frontend/dashboard && pnpm install && pnpm build && cd -   # once, and after frontend changes
+uv pip install -e ".[apps]"
+pnpm --dir frontend/dashboard install
+pnpm --dir frontend/dashboard build
 mmai-dashboard --mode synthetic --site-config site.yaml --device cuda:0
 ```
 

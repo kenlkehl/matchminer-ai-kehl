@@ -53,18 +53,26 @@ themselves: an NVIDIA GPU with about 8 GB free, a Mac's GPU (`mps`), or else the
 [other devices](docs/getting-started/gpu-recommendations.md#apple-silicon-intel-and-amd-gpus-and-the-cpu).
 
 The tools, once: [uv](https://docs.astral.sh/uv/) (it also installs Python 3.12), and Node.js 20.19+ or 22.12+, whose
-npm installs [pnpm](https://pnpm.io) for the web frontend.
+npm installs [pnpm](https://pnpm.io) for the web frontend. On macOS, with [Homebrew](https://brew.sh):
 
 ```shell
-# macOS, with Homebrew (https://brew.sh):
 brew install uv node
-# Linux: uv's installer, and Node.js 22 through nvm (install nvm as https://nodejs.org/en/download shows; distribution
-# packages are often older than Node 20.19):
+npm install -g pnpm
+```
+
+On Linux, with uv's installer, and Node.js 22 through nvm (install nvm as <https://nodejs.org/en/download> shows;
+distribution packages are often older than Node 20.19):
+
+```shell
 curl -LsSf https://astral.sh/uv/install.sh | sh
 nvm install 22
-# Both:
 npm install -g pnpm
-node --version && pnpm --version && uv --version    # Node must be 20.19+ or 22.12+
+```
+
+Check the versions (Node must be 20.19+ or 22.12+):
+
+```shell
+node --version && pnpm --version && uv --version
 ```
 
 Then install the package and build the web frontend:
@@ -74,7 +82,8 @@ git clone https://github.com/kenlkehl/matchminer-ai-kehl.git
 cd matchminer-ai-kehl
 uv venv --python 3.12 && source .venv/bin/activate
 uv pip install -e ".[apps]"
-(cd frontend/dashboard && pnpm install && pnpm build)    # the web frontend, once
+pnpm --dir frontend/dashboard install
+pnpm --dir frontend/dashboard build
 ```
 
 On a Mac, check its GPU once:
@@ -318,9 +327,11 @@ tests/
 
 ## Development
 
+`pre-commit` runs formatting, linting, type checks and secret scanning on each commit:
+
 ```shell
 uv pip install -e ".[dev]"
-pre-commit install          # formatting, linting, type checks and secret scanning
+pre-commit install
 pytest
 ```
 
