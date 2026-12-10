@@ -10,8 +10,7 @@
   every connection but the app's ready local model server (and OpenRouter with ``--allow-openrouter``;
   ``GuidelineState.refusal``).
 - ``/api/models/openrouter-key``: a session's own OpenRouter key (synthetic mode only), kept in the app's memory;
-  no response ever contains it (``GuidelineState.set_openrouter_key``). Without one, a session's OpenRouter
-  connections use the hosted key when the app has one (``apps.dashboard.hosted_openrouter``), for its model only.
+  no response ever contains it (``GuidelineState.set_openrouter_key``).
 
 Long work runs as session jobs (``guidelines.state.GuidelineState.jobs``) polled through ``/api/jobs/{id}``.
 """
@@ -198,8 +197,7 @@ def router(g: GuidelineState) -> APIRouter:
             except ValueError as exc:
                 return {"available": False, "endpoint": openrouter.ENDPOINT, "models": [], "model": None,
                         "error": str(exc)}
-            # The key's own record and the public model list; no prompt (the hosted key: its model only, and its
-            # quota's reading of the key's record). Errors are fixed texts.
+            # The key's own record and the public model list; no prompt. Errors are fixed texts.
             result = await asyncio.to_thread(openrouter.check, selected.api_key_ref, model)
             return {"available": result["available"], "endpoint": openrouter.ENDPOINT,
                     "models": [model] if result["available"] else [],

@@ -143,29 +143,6 @@ def test_only_mode_refuses_other_connections_on_update_and_on_use(make_client, f
     connections.connect_remote(SimpleNamespace(remote={}), g.settings.llm_connection)  # the server itself
 
 
-def test_a_space_with_the_hosted_key_uses_it_until_its_local_server_is_ready(make_client, fake_engine, monkeypatch):
-    """The lite Space on a T4: --local-server-only with --allow-openrouter, a local server (MedGemma) and the hosted
-    OpenRouter key. The hosted model is every task's default while the server loads, the server's once it is ready,
-    and the hosted model's again once it stops."""
-    from matchminer_ai.llm import openrouter
-
-    monkeypatch.setattr(openrouter, "_fetch_key_record", lambda ref, timeout=10.0: (
-        200, {"data": {"free_model_daily_requests": {"used": 0, "limit": 1000, "remaining": 1000}}}))
-    monkeypatch.setenv(openrouter.HOSTED_KEY_ENV, "sk-or-v1-" + "0" * 60 + "Zq9X")  # fabricated
-    client = server_client(make_client, local_server_only=True, allow_openrouter=True, hosted_openrouter={})
-
-    def defaults():
-        return {(t["llm_backend"], t["model"]) for t in peer(client).get("/api/models").json()["tasks"].values()}
-
-    assert defaults() == {("openrouter", openrouter.HOSTED_MODEL)}
-    assert client.app.state.mmai.llm.connection.backend == "openrouter"
-    started(client)
-    assert defaults() == {("local", "example/fake")}
-    client.post("/api/local-server/stop")
-    assert defaults() == {("openrouter", openrouter.HOSTED_MODEL)}
-    assert client.app.state.mmai.llm.connection.backend == "openrouter"
-
-
 def test_without_a_local_server_data_and_models_says_what_turned_it_off(make_client, monkeypatch):
     """--no-local-server on someone's own machine is not a small GPU: the text says it was the flag and how to run
     MedGemma instead; a Space's tier (the environment variable) keeps the GPU explanation."""

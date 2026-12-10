@@ -13,8 +13,7 @@ LLM tasks (``matchminer_ai.llm.local_server``).
 - **No local server** (``--no-local-server``, site config ``local_server.enabled: false``): for a machine that cannot
   host an LLM (no GPU, or one too small). The panel says so, and starting or using a server is refused. With
   ``--local-server-only`` and ``--allow-openrouter`` too (the Hugging Face Space on a small GPU), OpenRouter with a
-  session's own key, or the hosted key (``hosted_openrouter``), is then the only connection, and every task's default
-  (``settings.guideline_settings``).
+  session's own key is then the only connection, and every task's default (``settings.guideline_settings``).
 - **GPUs:** discovered with ``llm.gpus``; each GPU's memory is split into this app (its process and its children),
   the local server (its process group) and other processes. Process IDs are not sent to the page.
 - **Use:** once the server is ready, a session's tasks can use it (``use``), as an OpenAI-compatible connection with
@@ -55,15 +54,12 @@ OFF_BECAUSE = {
     "site config": "its site config's local_server.enabled is false.",
 }
 NO_SERVER_OWN_KEY = " Use OpenRouter with your own API key (Models, on Data and models)."
-NO_SERVER_HOSTED_KEY = (" Its LLM tasks use OpenRouter with this Space's key (one free model, shared quota), or with "
-                        "your own API key for any model (Models, on Data and models).")
 
 
-def no_server(off: str | None = None, hosted: bool = False) -> str:
+def no_server(off: str | None = None) -> str:
     """Data and models' text, and the refusal, when no local model server runs: why, then what to use instead."""
     reason = OFF_BECAUSE.get(off or "") or "this machine cannot host an LLM."
-    return f"This dashboard runs no local model server: {reason}" + (NO_SERVER_HOSTED_KEY if hosted else
-                                                                     NO_SERVER_OWN_KEY)
+    return f"This dashboard runs no local model server: {reason}" + NO_SERVER_OWN_KEY
 
 
 NO_SERVER = no_server()
@@ -241,7 +237,7 @@ class LocalServerControl:
 
     @property
     def no_server_text(self) -> str:
-        return no_server(self.off, getattr(self.guidelines, "hosted", None) is not None)
+        return no_server(self.off)
 
     def connection(self) -> dict | None:
         """The ready server as a model connection (``GuidelineState.update`` values), else None."""

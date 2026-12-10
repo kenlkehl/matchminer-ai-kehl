@@ -158,9 +158,9 @@ before then it hosted none):
   accepts. On a GPU under 14 GB (or none) no server starts (`MMAI_DASH_LOCAL_SERVER_ENABLED=false`), and OpenRouter
   with each visitor's own key is the only LLM connection and every task's default (Nemotron 3.5 Super,
   `nvidia/nemotron-3.5-super-vl`, with reasoning off).
-- **No hosted key** (user, 2026-12-10): `site.yaml` has no `hosted_openrouter` block, so the Space's own OpenRouter
-  key (Nemotron 3.5 Super's free tier for visitors without a key, 2026-11-27 to 2026-12-10) is no longer offered; a
-  leftover `MMAI_OPENROUTER_HOSTED_KEY` secret is discarded at startup. Until MedGemma is ready the LLM tasks have
+- **No key of the Space's own** (user, 2026-12-10): the hosted OpenRouter connection (the Space's key serving
+  Nemotron 3.5 Super's free tier to visitors without one, 2026-11-27 to 2026-12-10) was removed from the app, and
+  `entrypoint.sh` unsets a leftover `MMAI_OPENROUTER_HOSTED_KEY` secret. Until MedGemma is ready the LLM tasks have
   no default and say so; a visitor may paste their own OpenRouter key for any model.
 - **Decision model:** the T4 (Turing, compute capability 7.5) has no native bfloat16, so `dtype: auto` loads
   MatchEval-1226 in float16 there (`matching.decision_model.PRE_AMPERE_DTYPE`; `MMAI_DASH_DTYPE` or `--dtype` choose

@@ -61,11 +61,6 @@ class DashState:
         mode's: the synthetic run's patients); tests choose it."""
         started = time.monotonic()
         self.settings, self.log = settings, log
-        # The hosted OpenRouter connection (synthetic mode): its secret leaves the environment before any child
-        # process starts.
-        from .hosted_openrouter import setup as setup_hosted
-
-        self.hosted_openrouter = setup_hosted(settings, log)
         settings.store_dir.mkdir(parents=True, exist_ok=True)
         settings.store_dir.chmod(0o700)
         settings.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -111,11 +106,8 @@ class DashState:
 
         config = getattr(self.decisions, "config", None)
         section = config.raw.get("decision_model") if config is not None else None
-        hosted = self.hosted_openrouter
-        self.guidelines = GuidelineState(guideline_settings or default_guideline_settings(
-            settings, section, hosted_model=hosted.model if hosted else None), inference=guideline_inference)
-        if hosted is not None:
-            self.guidelines.hosted, self.guidelines.hosted_label = hosted, settings.hosted_openrouter["label"]
+        self.guidelines = GuidelineState(guideline_settings or default_guideline_settings(settings, section),
+                                         inference=guideline_inference)
         # ---- patients
         self.patient_source = patient_source or ("population" if settings.real else "training")
         if self.patient_source not in PATIENT_SOURCES:
@@ -125,12 +117,10 @@ class DashState:
         log(f"  {len(self.corpus.patients):,} patients ({self.patient_source}; {self.corpus.load_seconds} s)"
             + (f": {self.patients_error}" if self.patients_error else ""))
         self.evidence = CatalogEvidence(settings.good_options_catalog)  # read on demand (evidence dialogs)
-        # The checks' default connection: none with --local-server-only until the local server is ready (the hosted
-        # key's model meanwhile, where the app has one); with OpenRouter the only connection, its default model (the
-        # hosted key's, else each session's own key serves it).
-        g = self.guidelines.settings
-        if getattr(settings, "openrouter_only", False) or (getattr(settings, "local_server_only", False)
-                                                           and g.llm_backend == "openrouter"):
+        # The checks' default connection: none with --local-server-only until the local server is ready; with
+        # OpenRouter the only connection, its default model (each session's own key serves it).
+        if getattr(settings, "openrouter_only", False):
+            g = self.guidelines.settings
             default = Connection.make("openrouter", g.endpoint, g.model, g.tokenizer, thinking=True)
         elif getattr(settings, "local_server_only", False):
             default = Connection.make("openai", "")
