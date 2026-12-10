@@ -92,7 +92,9 @@ def main(argv=None):
     elif settings.local_server_only:
         print("LLM tasks use only this app's local model server (--local-server-only); start it on Data and models.",
               flush=True)
-    if settings.local_server_autostart:
+    if settings.local_server_url:
+        state.local_server.attach(settings.local_server_url, from_page=False)
+    elif settings.local_server_autostart:
         threading.Thread(target=autostart, args=(state, settings.local_server_autostart, loading),
                          name="local-server-autostart", daemon=True).start()
     state.embed_cohorts()

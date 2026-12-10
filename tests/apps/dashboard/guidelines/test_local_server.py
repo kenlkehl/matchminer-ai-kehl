@@ -203,3 +203,103 @@ def test_autostart_fits_a_mac_and_explains_a_spec_this_machine_cannot_run(make_c
     monkeypatch.setattr(ls, "metal", lambda: False)
     with pytest.raises(InputError, match="--no-local-server"):
         control.for_this_machine(medgemma)
+
+
+FAKE_LLAMA_SERVER = r'''
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+path = "/models/medgemma-2-E4B-it-UD-Q4_K_XL.gguf"
+answers = {"/v1/models": {"data": [{"id": path}]},
+           "/props": {"build_info": "b1-test", "model_path": path, "total_slots": 1,
+                      "default_generation_settings": {"n_ctx": 65536}, "chat_template": "{% if enable_thinking %}"}}
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = answers.get(self.path)
+        self.send_response(200 if body else 404); self.send_header("Content-Type", "application/json")
+        self.end_headers(); self.wfile.write(json.dumps(body or {}).encode())
+    def log_message(self, *a):
+        pass
+HTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+'''
+
+
+@pytest.fixture
+def llama_server(tmp_path):
+    """A llama-server the user runs, as far as the app can tell: its /v1/models and /props for MedGemma's GGUF."""
+    import subprocess
+    import urllib.request
+
+    from matchminer_ai.llm import local_server as ls
+
+    script, port = tmp_path / "fake_llama_server.py", ls.free_port()
+    script.write_text(FAKE_LLAMA_SERVER)
+    process = subprocess.Popen([sys.executable, str(script), str(port)])
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/props", timeout=1)
+            break
+        except OSError:
+            time.sleep(0.05)
+    yield f"127.0.0.1:{port}"
+    process.terminate()
+    process.wait(10)
+
+
+def test_a_server_the_user_runs_is_probed_for_its_model_context_and_tokenizer(llama_server, monkeypatch):
+    from matchminer_ai.llm import local_server as ls
+
+    probe = ls.probe_server(llama_server)
+    assert probe["endpoint"] == f"http://{llama_server}/v1" and probe["engine"] == "llama_cpp"
+    # The GGUF file names the known model: its served name and tokenizer, so its request profile applies.
+    assert probe["name"] == "google/medgemma-2-E4B-it" and probe["tokenizer"] == "google/gemma-4-E4B-it"
+    assert (probe["context"], probe["slots"], probe["thinking_switch"]) == (65536, 1, True)
+    assert not probe["tokenizer_estimated"]
+    # A model the app does not know: the file's stem, and prompt lengths estimated unless a tokenizer is named.
+    monkeypatch.setattr(ls, "find_recipe", lambda model: (None, None))
+    monkeypatch.setattr(ls, "_recipe_for_file", lambda path: (None, None))
+    unknown = ls.probe_server(llama_server)
+    assert unknown["name"] == "medgemma-2-E4B-it-UD-Q4_K_XL" and unknown["tokenizer_estimated"]
+    assert unknown["tokenizer"] == ls.ESTIMATING_TOKENIZER
+    named = ls.probe_server(llama_server, tokenizer="example/tokenizer")
+    assert named["tokenizer"] == "example/tokenizer" and not named["tokenizer_estimated"]
+    with pytest.raises(ValueError, match="Hugging Face repository"):
+        ls.probe_server(llama_server, tokenizer="not a repo")
+    with pytest.raises(ValueError, match="No OpenAI-compatible server"):
+        ls.probe_server(f"127.0.0.1:{ls.free_port()}")
+
+
+def test_a_server_the_user_runs_is_the_local_server_until_disconnected(make_client, llama_server, fake_engine):
+    """Data and models connects to it (on a loopback dashboard only): every task's default and, with
+    --local-server-only, an accepted connection; disconnecting gives the defaults back and leaves it running."""
+    client = server_client(make_client, host="127.0.0.1", local_server_only=True)
+    view = client.post("/api/local-server/attach", json={"url": llama_server}).json()
+    server = view["server"]
+    assert server["external"] and server["state"] == "ready" and server["probe"]["context"] == 65536
+    endpoint = f"http://{llama_server}/v1"
+
+    def defaults():
+        return {(t["llm_backend"], t["endpoint"], t["model"])
+                for t in peer(client).get("/api/models").json()["tasks"].values()}
+
+    assert defaults() == {("local", endpoint, "google/medgemma-2-E4B-it")}
+    mine = {"llm_backend": "local", "endpoint": endpoint, "model": "google/medgemma-2-E4B-it", "task": "assistant"}
+    assert client.post("/api/models", json=mine).status_code == 200
+    assert client.post("/api/local-server/start", json={"spec": SPEC}).status_code == 409
+    assert client.post("/api/local-server/stop").json()["server"]["state"] == "stopped"
+    assert defaults() == {("local", "", "")}
+    # A public dashboard (synthetic mode on 0.0.0.0) does not let a visitor point everyone's tasks elsewhere.
+    public = server_client(make_client, host="0.0.0.0")
+    refused = public.post("/api/local-server/attach", json={"url": llama_server})
+    assert refused.status_code == 400 and "--local-server-url" in refused.json()["error"]
+
+
+def test_the_server_to_use_can_be_named_at_startup(make_client, llama_server):
+    from matchminer_ai.apps.dashboard.settings import DashSettings
+
+    client = server_client(make_client, host="0.0.0.0", local_server_url=llama_server)
+    control = client.app.state.mmai.local_server
+    control.attach(llama_server, from_page=False)  # what __main__ does with --local-server-url
+    assert control.server.wait(timeout=30) == "ready" and control.make_default
+    with pytest.raises(ValueError, match="cannot be turned off"):
+        DashSettings(mode="synthetic", local_server_url=llama_server, local_server_enabled=False)

@@ -90,6 +90,20 @@ left out of the model cards (image and video inputs, `--allowed-local-media-path
 On Apple silicon (`metal()`), llama.cpp puts every layer on the Mac's GPU through Metal although no NVIDIA GPU is
 chosen (`gpu_layers`); elsewhere a spec without GPUs runs on the CPU.
 
+## A server run elsewhere
+
+`probe_server("host:port", tokenizer=None)` reads a running server: `/v1/models` (the served ID; vLLM's
+`max_model_len`) and llama.cpp's `/props` (build, model file, context per slot, slots, the template's thinking
+switch). It returns the endpoint, the engine (`llama_cpp`, `vllm` or `openai`), the name to send (a known model's
+served name, by its ID or its GGUF file; else the served ID, or for llama.cpp the file's stem), the tokenizer (the
+argument, else the recipe's, else the served name when it is a Hub repository, else `ESTIMATING_TOKENIZER` with
+`tokenizer_estimated`), the context and the recipe's reasoning default. It raises `ValueError` when nothing answers
+or no model is listed.
+
+`AttachedServer(address).start()` uses such a server as the local model server without owning it: `state` is
+`connecting`, `ready` (while `/v1/models` answers) or `unreachable`, checked every `ATTACHED_POLL_SECONDS` (15), with
+`on_ready` and `on_end` called on each change, as `ManagedServer` calls them once; `stop()` only stops checking.
+
 ## The managed process
 
 `ManagedServer(spec, log_dir).start()` returns at once; a monitor thread does the work:

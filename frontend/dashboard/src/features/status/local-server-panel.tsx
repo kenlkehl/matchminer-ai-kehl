@@ -22,6 +22,7 @@ import {
   recipe as fetchRecipe,
   type Recipe,
   type ServerInfo,
+  type ServerProbe,
   type ServerSpec,
 } from "@/lib/local-server";
 import type { ModelConfig } from "@/lib/models";
@@ -45,6 +46,9 @@ export function LocalServerPanel() {
       </p>
     );
   if (!status.data || !engines.data) return <Spinner />;
+  const attached = status.data.server;
+  if (attached?.external && attached.state !== "stopped")
+    return <AttachedServerView status={status.data} server={attached} />;
   const installed = Object.values(engines.data).some((e) => e.available);
   return (
     <div className="flex flex-col gap-4 text-sm">
@@ -72,6 +76,181 @@ export function LocalServerPanel() {
         gpus={gpus.data?.gpus ?? []}
         metal={gpus.data?.metal ?? false}
       />
+      {status.data.attach_allowed && !isActive(status.data.server) ? <AttachForm /> : null}
+    </div>
+  );
+}
+
+const ENGINE_NAMES: Record<string, string> = {
+  llama_cpp: "llama.cpp",
+  vllm: "vLLM",
+  openai: "an OpenAI-compatible server",
+};
+
+/** Connect to a llama.cpp, vLLM or other OpenAI-compatible server the user runs, by host:port or URL. */
+function AttachForm() {
+  const client = useQueryClient();
+  const [url, setUrl] = useState("127.0.0.1:8080");
+  const [tokenizer, setTokenizer] = useState("");
+  const attach = useMutation({
+    mutationFn: () =>
+      api.post<LocalServerStatus>("/api/local-server/attach", {
+        url: url.trim(),
+        tokenizer: tokenizer.trim() || null,
+      }),
+    onSuccess: (next) => {
+      client.setQueryData(["local-server"], next);
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["local-server"] });
+      void client.invalidateQueries({ queryKey: ["models"] });
+    },
+  });
+  return (
+    <section className="flex flex-col gap-2 rounded-md border border-gray-200 p-3">
+      <p className="text-xs text-gray-600">
+        Or use a llama.cpp (llama-server) or vLLM server you run yourself. The app reads its model,
+        context and tokenizer from it, and never starts or stops it.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          className="w-72"
+          value={url}
+          placeholder="host:port or URL"
+          onChange={(e) => {
+            setUrl(e.target.value);
+          }}
+        />
+        <Input
+          className="w-72"
+          value={tokenizer}
+          placeholder="Tokenizer (optional; Hub repository)"
+          title="Only for a model this app does not know: the Hugging Face repository of its tokenizer, for prompt lengths"
+          onChange={(e) => {
+            setTokenizer(e.target.value);
+          }}
+        />
+        <Button
+          variant="outline"
+          disabled={attach.isPending || !url.trim()}
+          onClick={() => {
+            attach.mutate();
+          }}
+        >
+          {attach.isPending ? <Spinner /> : null}
+          Connect
+        </Button>
+      </div>
+      {attach.isError ? <p className="text-red-700">{attach.error.message}</p> : null}
+    </section>
+  );
+}
+
+function probeFacts(probe: ServerProbe): string[] {
+  const facts = [
+    probe.label !== probe.name ? `${probe.label} (${probe.name})` : probe.name,
+    `${ENGINE_NAMES[probe.engine] ?? probe.engine}${probe.version ? ` ${probe.version}` : ""}`,
+    probe.context
+      ? `context ${probe.context.toLocaleString()} tokens`
+      : "the server reports no context size",
+    probe.tokenizer_estimated
+      ? `no tokenizer known for this model: prompt lengths are estimated with ${probe.tokenizer}'s (name one when connecting)`
+      : `tokenizer ${probe.tokenizer}`,
+  ];
+  if (probe.slots) facts.splice(3, 0, `${String(probe.slots)} slots`);
+  return facts;
+}
+
+/** A server the user runs, in use as this app's local model server. */
+function AttachedServerView({ status, server }: { status: LocalServerStatus; server: ServerInfo }) {
+  const client = useQueryClient();
+  const probe = server.probe ?? null;
+  const [reasoning, setReasoning] = useState(probe?.reasoning ?? false);
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: ["local-server"] });
+    void client.invalidateQueries({ queryKey: ["models"] });
+  };
+  const disconnect = useMutation({
+    mutationFn: () => api.post<LocalServerStatus>("/api/local-server/stop", {}),
+    onSettled: refresh,
+  });
+  const use = useMutation({
+    mutationFn: () =>
+      api.post<ModelConfig>("/api/local-server/use", { apply_to_all: true, reasoning }),
+    onSuccess: (next) => {
+      client.setQueryData(["models"], next);
+      void client.invalidateQueries({ queryKey: ["llm"] });
+    },
+  });
+  const ready = server.state === "ready";
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <section className="flex flex-col gap-2 rounded-md border border-gray-200 p-3">
+        <p>
+          Using a server you run, at <code>{server.endpoint}</code>. This app does not start, stop
+          or download anything for it.
+        </p>
+        <p className={ready ? "text-emerald-800" : "text-amber-800"}>
+          {ready
+            ? "Ready"
+            : server.state === "unreachable"
+              ? `Not answering (checked every 15 seconds): ${server.error ?? ""}`
+              : "Connecting…"}
+        </p>
+        {probe ? <p className="text-xs text-gray-600">{probeFacts(probe).join(" · ")}</p> : null}
+        {probe?.context && probe.context < 65_536 ? (
+          <p className="text-xs text-amber-800">
+            Patient summaries send up to 50,000 tokens of notes at a time, so a context under 65,536
+            tokens may be too small for long records.
+          </p>
+        ) : null}
+        <div>
+          <Button
+            variant="outline"
+            disabled={disconnect.isPending}
+            onClick={() => {
+              disconnect.mutate();
+            }}
+          >
+            Disconnect
+          </Button>
+        </div>
+        {disconnect.isError ? <p className="text-red-700">{disconnect.error.message}</p> : null}
+      </section>
+      {ready ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-md bg-emerald-50 px-3 py-2">
+          <Button
+            disabled={use.isPending}
+            onClick={() => {
+              use.mutate();
+            }}
+          >
+            Use for every task
+          </Button>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={reasoning}
+              onChange={(e) => {
+                setReasoning(e.target.checked);
+              }}
+            />
+            Reasoning (thinking), where the model has a switch
+          </label>
+          {use.isSuccess ? (
+            <span className="text-green-700">
+              This browser session's tasks now use this server.
+            </span>
+          ) : null}
+          {use.isError ? <span className="text-red-700">{use.error.message}</span> : null}
+        </div>
+      ) : null}
+      {status.default_on_ready ? (
+        <p className="text-xs text-gray-500">
+          While it answers, the server is the default connection of every task in sessions that
+          chose none.
+        </p>
+      ) : null}
     </div>
   );
 }

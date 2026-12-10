@@ -169,6 +169,31 @@ mmai-dashboard --mode synthetic --site-config deploy/hf_space/space/site.yaml \
 - **Thinking:** off by default, which is faster. Data and models' "Use for every task" can turn it on.
 - **Tested:** llama.cpp commit 33aeb17 (2026-11-24), on Linux; newer versions should work.
 
+**Or run llama-server yourself,** with your own settings or on another machine, and let the dashboard use it. The
+dashboard then never starts or stops it. It reads the model, context size and tokenizer from the server, and for
+MedGemma 2's file it uses the same request settings as its own server. Download the file once (`hf` comes with the
+package), then start the server; `-c` is the context size:
+
+```shell
+hf download unsloth/medgemma-2-E4B-it-GGUF medgemma-2-E4B-it-UD-Q4_K_XL.gguf --local-dir ~/models
+llama-server -m ~/models/medgemma-2-E4B-it-UD-Q4_K_XL.gguf --jinja -ngl 999 -c 65536 -fa on -ctk q8_0 -ctv q8_0 --port 8080
+```
+
+Then, in another terminal, start the dashboard with `--local-server-url` in place of `--no-local-server`:
+
+```shell
+mmai-dashboard --mode synthetic --site-config deploy/hf_space/space/site.yaml \
+  --data-root ~/mmai-data --allow-downloads --local-server-url 127.0.0.1:8080 \
+  --host 127.0.0.1 serve
+```
+
+- **From Data and models instead:** start the dashboard as in the quick start, and enter the server's `host:port`
+  under "Or use a llama.cpp (llama-server) or vLLM server you run yourself". This is offered only while the
+  dashboard listens on this machine alone (`--host 127.0.0.1`).
+- **Other models and vLLM:** any llama-server or vLLM server works. For a model the dashboard does not know, enter
+  its tokenizer's Hugging Face repository there; otherwise prompt lengths are estimated.
+- **While it is down:** the dashboard checks it every 15 seconds and uses it again once it answers.
+
 ### Updating
 
 After pulling new code, reinstall the package and rebuild the web frontend, from the top folder of the checkout.

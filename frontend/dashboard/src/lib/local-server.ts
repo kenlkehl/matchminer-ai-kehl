@@ -5,7 +5,16 @@ import { api } from "./api";
 
 export type Engine = "vllm" | "llama_cpp";
 export type ServerState =
-  "downloading" | "starting" | "ready" | "stopping" | "stopped" | "exited" | "failed";
+  | "downloading"
+  | "starting"
+  | "ready"
+  | "stopping"
+  | "stopped"
+  | "exited"
+  | "failed"
+  // A server the user runs: checked until it answers, and while it does.
+  | "connecting"
+  | "unreachable";
 export const ACTIVE_STATES: ServerState[] = ["downloading", "starting", "ready", "stopping"];
 
 /** llm.local_server.ServerSpec: null leaves a setting at the engine's own default. */
@@ -55,7 +64,30 @@ export interface EngineInfo {
   reason: string | null;
 }
 
+/** What a server the user runs reports about itself (llm.local_server.probe_server). */
+export interface ServerProbe {
+  endpoint: string;
+  engine: string;
+  served_id: string;
+  name: string;
+  known_model: string | null;
+  label: string;
+  tokenizer: string;
+  /** No tokenizer is known for the model: prompt lengths are counted with a stand-in, approximately. */
+  tokenizer_estimated: boolean;
+  context: number | null;
+  slots: number | null;
+  version: string | null;
+  model_file: string | null;
+  thinking_switch: boolean | null;
+  reasoning: boolean;
+}
+
 export interface ServerInfo {
+  /** A server the user runs, which the app uses but never starts or stops. */
+  external?: boolean;
+  address?: string;
+  probe?: ServerProbe | null;
   spec: ServerSpec;
   engine: Engine;
   state: ServerState;
@@ -83,6 +115,8 @@ export interface LocalServerStatus {
   /** Why no local server is offered (when not `enabled`). */
   disabled_reason: string | null;
   server: ServerInfo | null;
+  /** Whether Data and models may connect to a server the user runs (the app listens on loopback). */
+  attach_allowed: boolean;
   default_on_ready: boolean;
   allow_downloads: boolean;
   hub_cache: string;

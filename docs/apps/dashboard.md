@@ -498,6 +498,20 @@ reach a hosted endpoint, such as a Hugging Face Space with a GPU, runs the app w
 - **Stop:** **Stop** ends the engine's whole process group (SIGTERM, then SIGKILL after 45 seconds), so no engine
   worker keeps a GPU. The app stops its server when it exits, on Ctrl-C or SIGTERM; on Linux the engine also gets
   SIGTERM if the app is killed or crashes.
+- **A server you run yourself:** a llama-server, vLLM or other OpenAI-compatible server the app does not own can
+  be the local model server instead (2026-12-10, user): `--local-server-url host:port` when the app starts, or the
+  "Or use a llama.cpp (llama-server) or vLLM server you run yourself" box on Data and models, which is offered only
+  where the app listens on loopback (a visitor of a public dashboard could otherwise point everyone's LLM tasks at a
+  server of their own). The app reads `/v1/models` and llama.cpp's `/props`: the served model, the context per
+  slot, the slots, the build and whether the template has a thinking switch (`llm.local_server.probe_server`). A
+  known model (by its served name, or by its GGUF file, such as MedGemma 2's) gets its recipe's served name,
+  tokenizer and request profile. For another model, the served name is its own tokenizer when it is a Hub
+  repository, else the box's optional tokenizer field names one, else Qwen3's tokenizer estimates prompt lengths.
+  It is then the local server in every respect (the default connection, `--local-server-only`'s accepted one,
+  **Use for every task**), checked every 15 seconds: while it does not answer, the default connection goes back
+  and returns once it does. **Disconnect** stops using it; the app never starts, stops or downloads for it.
+  Data and models warns when its context is under 65,536 tokens, since patient summaries send up to 50,000 tokens
+  of notes at a time.
 
 **The default model, MedGemma 2 E4B (4-bit, about 5 GB).** Google's medical model on Gemma 4 E4B
 (`google/medgemma-2-E4B-it`), under Google's
@@ -570,15 +584,16 @@ server refuses every other model connection, wherever one is chosen or used:
 - **Other network use is unchanged:** Hugging Face model downloads (with `--allow-downloads`) and ClinicalTrials.gov
   fetches.
 
-**Flags** (also `MMAI_DASH_LOCAL_SERVER_ONLY`, `MMAI_DASH_LOCAL_SERVER_AUTOSTART`, `MMAI_DASH_LOCAL_SERVER_DEFAULT`,
-`MMAI_DASH_LLAMA_SERVER`, `MMAI_DASH_ALLOW_OPENROUTER` and `MMAI_DASH_LOCAL_SERVER_ENABLED`, or the site config's
-`dashboard.<mode>.local_server` with `only`, `autostart`, `default`, `llama_server`, `allow_openrouter` and
-`enabled`):
+**Flags** (also `MMAI_DASH_LOCAL_SERVER_ONLY`, `MMAI_DASH_LOCAL_SERVER_AUTOSTART`, `MMAI_DASH_LOCAL_SERVER_URL`,
+`MMAI_DASH_LOCAL_SERVER_DEFAULT`, `MMAI_DASH_LLAMA_SERVER`, `MMAI_DASH_ALLOW_OPENROUTER` and
+`MMAI_DASH_LOCAL_SERVER_ENABLED`, or the site config's `dashboard.<mode>.local_server` with `only`, `autostart`,
+`url`, `default`, `llama_server`, `allow_openrouter` and `enabled`):
 
 | Flag | Effect |
 | --- | --- |
 | `--local-server-only` | Every LLM task uses the app's local model server; every other connection is refused (implies `--local-server-default`) |
 | `--local-server-autostart MODEL\|JSON\|PATH` | Start a server once the decision model has loaded, so vLLM's memory profile sees it: a known model's ID (such as `google/medgemma-2-E4B-it`: its recipe's engine, on the GPU with the most free memory), or a spec (JSON, or a JSON or YAML file). The engine, model and GPUs are enough: the rest comes from the model's recipe, with the variant for the GPUs' free memory |
+| `--local-server-url HOST:PORT\|URL` | Use a llama-server, vLLM or other OpenAI-compatible server you run as the local model server, in place of an autostart: the app reads its model, context and tokenizer, makes it every task's default while it answers, and never starts or stops it |
 | `--local-server-default` | Once ready, the server is the default connection of every task in sessions that chose none |
 | `--llama-server PATH` | The `llama-server` binary (default: `$MMAI_LLAMA_SERVER`, else `llama-server` on `PATH`) |
 | `--allow-openrouter` | Synthetic mode, with `--local-server-only`: also accept OpenRouter with a session's own key |

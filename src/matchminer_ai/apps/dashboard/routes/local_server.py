@@ -5,7 +5,9 @@
 - ``GET /api/local-server/gpus`` and ``/engines``; ``GET /api/local-server/recipe?model=&engine=&gpus=``: the form's
   starting point (a known model's settings, else generic ones), the repository's files and GGUF choices, fit
   warnings and the command; ``POST /api/local-server/preview``: the command and warnings of an edited spec.
-- ``POST /api/local-server/start`` (409 while one runs) and ``/stop``.
+- ``POST /api/local-server/start`` (409 while one runs) and ``/stop`` (for a server the user runs: stop using it).
+- ``POST /api/local-server/attach``: use a server the user runs (``host:port`` or a URL) as the local server, with the
+  model, context and tokenizer it reports; only where the app listens on loopback.
 - ``POST /api/local-server/use``: the session's connection for a task, or every task, becomes the ready server.
 
 Anyone using the app may start, stop and configure the server (user, 2026-11-24).
@@ -23,6 +25,12 @@ from .guidelines import LLMTask
 class SpecBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     spec: dict = Field(default_factory=dict)
+
+
+class AttachBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: str = Field(min_length=1, max_length=500)
+    tokenizer: str | None = Field(default=None, max_length=200)  # for a model the app does not know
 
 
 class UseBody(BaseModel):
@@ -68,6 +76,10 @@ def router(control: LocalServerControl) -> APIRouter:
     @api.post("/api/local-server/stop")
     def stop():
         return control.stop()
+
+    @api.post("/api/local-server/attach")
+    def attach(body: AttachBody):
+        return control.attach(body.url, tokenizer=(body.tokenizer or "").strip() or None)
 
     @api.post("/api/local-server/use")
     def use(body: UseBody, request: Request):

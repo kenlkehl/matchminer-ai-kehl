@@ -13,6 +13,8 @@ server as an ordinary OpenAI-compatible connection.
 - **Download:** before launch, the files the engine needs are downloaded into the Hugging Face cache in a child
   process (so a stop ends it), after a free-space check. An app that does not download (``HF_HUB_OFFLINE``) uses
   only what the cache holds.
+- **A server run elsewhere:** ``probe_server`` reads a running server's model, context and engine, and
+  ``AttachedServer`` uses it as the local model server without starting or stopping it.
 - **Process:** ``ManagedServer`` starts the engine in its own session (process group), follows its log for the
   phase, calls it ready once ``GET /v1/models`` lists the served name, notices when it exits, and stops the whole
   group: SIGTERM, then SIGKILL after ``STOP_GRACE_SECONDS``. On Linux the engine also gets SIGTERM if the app dies
@@ -1052,6 +1054,189 @@ _PARENT_WATCH = (
 )
 
 
+# ---------------------------------------------------------------------------------------------- a server run elsewhere
+
+ATTACHED_POLL_SECONDS = 15
+# Counts prompt tokens for a server whose model has no known tokenizer (an estimate, as for Vertex's models).
+ESTIMATING_TOKENIZER = "Qwen/Qwen3-0.6B"
+
+
+def _get_json(url: str, timeout: float) -> Any:
+    opener = urlrequest.build_opener(urlrequest.ProxyHandler({}))  # a server the user named: never through a proxy
+    with opener.open(urlrequest.Request(url, headers={"Accept": "application/json"}), timeout=timeout) as response:
+        return json.load(response)
+
+
+def _recipe_for_file(path: str) -> tuple[str | None, dict | None]:
+    """A known model whose llama.cpp recipe names this GGUF file (by name, or its repository in a Hub cache path)."""
+    name = Path(path).name
+    for key, entry in recipes()["models"].items():
+        engine = (entry.get("engines") or {}).get("llama_cpp") or {}
+        repo = str(engine.get("model") or "")
+        if name == (engine.get("spec") or {}).get("gguf") or (repo and f"models--{repo.replace('/', '--')}" in path):
+            return key, entry
+    return None, None
+
+
+def probe_server(address: str, timeout: float = 10.0, tokenizer: str | None = None) -> dict:
+    """What a running OpenAI-compatible server says about itself, for using it as this app's local model server.
+
+    ``address`` is ``host:port`` or a URL (``/v1`` is added). ``/v1/models`` gives the served model's ID (and, from
+    vLLM, ``max_model_len``); llama.cpp's ``/props`` gives its build, model file, context per slot, slots and whether
+    the chat template has a thinking switch. A known model (by its ID, or by its GGUF file for llama.cpp) brings its
+    recipe's served name and tokenizer, so the app's request profile and prompt budgets match it; ``tokenizer`` (a
+    Hub repository) overrides it. Without either, a served name that is a Hub repository is its own tokenizer, else
+    ``ESTIMATING_TOKENIZER`` estimates prompt lengths (``tokenizer_estimated``). Raises ``ValueError`` with the reason
+    when the server cannot be used."""
+    from .connections import normalize_endpoint
+
+    endpoint = normalize_endpoint(address)
+    try:
+        listed = _get_json(endpoint + "/models", timeout)
+    except (OSError, urlerror.URLError, ValueError) as exc:
+        raise ValueError(f"No OpenAI-compatible server answers at {endpoint} ({type(exc).__name__}).") from None
+    models = [m for m in (listed.get("data") if isinstance(listed, dict) else None) or []
+              if isinstance(m, dict) and isinstance(m.get("id"), str) and m["id"].strip()]
+    if not models:
+        raise ValueError(f"The server at {endpoint} lists no model at /v1/models.")
+    first = models[0]
+    served = first["id"].strip()
+    props: dict = {}
+    try:
+        found = _get_json(endpoint.rsplit("/v1", 1)[0] + "/props", timeout)
+        props = found if isinstance(found, dict) and "build_info" in found else {}
+    except (OSError, urlerror.URLError, ValueError):
+        pass
+    model_file = str(props.get("model_path") or "") or None
+    engine = "llama_cpp" if props else ("vllm" if first.get("max_model_len") else "openai")
+    key, recipe = find_recipe(served)
+    if recipe is None and model_file:
+        key, recipe = _recipe_for_file(model_file)
+    if engine == "llama_cpp":
+        # llama-server answers to any model name: the recipe's, else the file's stem rather than its path.
+        name = (recipe or {}).get("served_name") or key or (Path(served).stem if "/" in served and
+                                                              served.endswith(".gguf") else served)
+    else:
+        name = served  # vLLM and others answer only to the name they serve
+    if tokenizer and not REPO_ID.match(tokenizer):
+        raise ValueError("Name the tokenizer as a Hugging Face repository, such as org/model.")
+    known_tokenizer = tokenizer or (recipe or {}).get("tokenizer") or (name if REPO_ID.match(name) else "")
+    settings = props.get("default_generation_settings") or {}
+    context = settings.get("n_ctx") if engine == "llama_cpp" else first.get("max_model_len")
+    template = str(props.get("chat_template") or "")
+    return {"endpoint": endpoint, "engine": engine, "served_id": served, "name": name, "known_model": key,
+            "label": (recipe or {}).get("label") or name, "tokenizer": known_tokenizer or ESTIMATING_TOKENIZER,
+            "tokenizer_estimated": not known_tokenizer,
+            "context": int(context) if isinstance(context, (int, float)) and context > 0 else None,
+            "slots": props.get("total_slots"), "version": props.get("build_info"), "model_file": model_file,
+            "thinking_switch": "enable_thinking" in template if template else None,
+            "reasoning": bool((recipe or {}).get("reasoning", False))}
+
+
+@dataclass
+class AttachedSpec:
+    """The part of a ``ServerSpec`` the app reads from a server it did not start."""
+
+    engine: str
+    model: str  # the known model's ID, else the served name
+    name: str  # the name requests carry
+    tokenizer_repo: str
+    gpus: list[int] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return {"engine": self.engine, "model": self.model, "served_name": self.name,
+                "tokenizer": self.tokenizer_repo, "gpus": []}
+
+
+class AttachedServer:
+    """A server the user runs (llama.cpp's llama-server, vLLM or another OpenAI-compatible one), used as this app's
+    local model server: the app never starts, stops or downloads for it. ``start()`` checks it every
+    ``ATTACHED_POLL_SECONDS``: ``ready`` while ``/v1/models`` answers, ``unreachable`` otherwise (``on_ready`` and
+    ``on_end`` are called on each change, as for ``ManagedServer``); ``stop()`` only stops checking."""
+
+    external = True
+
+    def __init__(self, address: str, *, tokenizer: str | None = None, probe: dict | None = None, on_ready=None,
+                 on_end=None, poll_seconds: float = ATTACHED_POLL_SECONDS):
+        self.address, self.on_ready, self.on_end, self.poll_seconds = address, on_ready, on_end, poll_seconds
+        self.tokenizer = tokenizer
+        self.probe = probe
+        self.endpoint = probe["endpoint"] if probe else address
+        self.spec = self._spec(probe)
+        self.state, self.error, self.process = "connecting", None, None
+        self.started_at, self.ready_at, self.ended_at = time.time(), None, None
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    @staticmethod
+    def _spec(probe: dict | None) -> AttachedSpec:
+        if not probe:
+            return AttachedSpec("llama_cpp", "", "", "")
+        return AttachedSpec(probe["engine"], probe["known_model"] or probe["name"], probe["name"], probe["tokenizer"])
+
+    @property
+    def active(self) -> bool:
+        return not self._stop.is_set()
+
+    def start(self) -> "AttachedServer":
+        self._thread = threading.Thread(target=self._watch, name="attached-server", daemon=True)
+        self._thread.start()
+        return self
+
+    def stop(self, grace: float = 0) -> None:
+        if self._stop.is_set():
+            return
+        self._stop.set()
+        self.ended_at = time.time()
+        self._lost("stopped", None)
+
+    def wait(self, states: Sequence[str] = ("ready", "unreachable", "stopped"), timeout: float = 60) -> str:
+        deadline = time.monotonic() + timeout
+        while self.state not in states and time.monotonic() < deadline:
+            time.sleep(0.05)
+        return self.state
+
+    def _lost(self, state: str, error: str | None) -> None:
+        was_ready = self.state == "ready"
+        self.state, self.error = state, error
+        if was_ready and self.on_end:
+            self.on_end(self)
+
+    def _check(self) -> None:
+        try:
+            probe = probe_server(self.address, tokenizer=self.tokenizer)
+        except ValueError as exc:
+            self._lost("unreachable", str(exc))
+            return
+        if self._stop.is_set():
+            return
+        if self.state == "ready" and self.spec.name == probe["name"]:
+            self.probe = probe
+            return
+        if self.state == "ready":  # another model is served now: the old connection goes first
+            self._lost("connecting", None)
+        self.probe, self.endpoint, self.error = probe, probe["endpoint"], None
+        self.spec = self._spec(probe)
+        if self.on_ready:
+            self.on_ready(self)
+        self.state, self.ready_at = "ready", self.ready_at or time.time()
+
+    def _watch(self) -> None:
+        while not self._stop.is_set():
+            self._check()
+            self._stop.wait(self.poll_seconds)
+
+    def describe(self, log_lines: int = 0) -> dict:
+        end = self.ended_at or time.time()
+        return {"external": True, "address": self.address, "spec": self.spec.to_dict(), "engine": self.spec.engine,
+                "state": self.state, "phase": {"ready": "Ready", "unreachable": "Not answering",
+                                               "connecting": "Connecting"}.get(self.state, self.state),
+                "error": self.error, "exit_code": None, "progress": None, "endpoint": self.endpoint,
+                "model": self.spec.name, "tokenizer": self.spec.tokenizer_repo, "pid": None, "command": None,
+                "started_at": self.started_at, "ready_at": self.ready_at,
+                "elapsed_seconds": round(end - self.started_at, 1), "probe": self.probe, "log": []}
+
+
 def with_parent_watch(argv: Sequence[str]) -> list[str]:
     """``argv`` started through a small Python exec wrapper that sets the parent-death signal (Linux only)."""
     if not sys.platform.startswith("linux"):
@@ -1127,7 +1312,7 @@ if __name__ == "__main__":
 
 
 __all__ = [
-    "ENGINES", "ManagedServer", "ServerSpec", "build_command", "cuda_environment", "engines", "fit_warnings",
-    "plan_downloads", "propose_engine", "recipes", "recommend", "repo_files", "suggested_utilization",
-    "visible_devices",
+    "ENGINES", "AttachedServer", "ManagedServer", "ServerSpec", "build_command", "cuda_environment", "engines",
+    "fit_warnings", "metal", "plan_downloads", "probe_server", "propose_engine", "recipes", "recommend", "repo_files",
+    "suggested_utilization", "visible_devices",
 ]

@@ -129,6 +129,12 @@ class LocalServerControl:
         # False where the machine cannot host an LLM: no server can be started or used.
         self.enabled = bool(getattr(settings, "local_server_enabled", True))
         self.off = getattr(settings, "local_server_off", None)
+        # A server the user runs, connected from Data and models: only where the app listens on this machine alone
+        # (the local server is app-wide, so a visitor of a public dashboard must not redirect everyone's LLM tasks).
+        # --local-server-url, the operator's choice, works anywhere.
+        from matchminer_ai.apps.common.security import is_loopback
+
+        self.attach_allowed = is_loopback(str(getattr(settings, "host", "") or ""))
         self.llama_server = getattr(settings, "llama_server", None)
         self.allow_downloads = bool(getattr(settings, "allow_downloads", False))
         self.device = str(getattr(settings, "device", "") or "")
@@ -227,7 +233,7 @@ class LocalServerControl:
         server = self.server
         return {"only": self.only, "allow_openrouter": self.allow_openrouter, "enabled": self.enabled,
                 "disabled_reason": None if self.enabled else self.no_server_text,
-                "server": server.describe(log_lines) if server else None,
+                "server": server.describe(log_lines) if server else None, "attach_allowed": self.attach_allowed,
                 "default_on_ready": self.make_default, "allow_downloads": self.allow_downloads,
                 "hub_cache": str(ls.hub_cache()), "default_model": ls.recipes().get("default"),
                 "known_models": [{"model": key, "label": entry.get("label") or key}
@@ -352,10 +358,41 @@ class LocalServerControl:
         return self.describe()
 
     def stop(self) -> dict:
+        """Stop the app's own server, or stop using a server the user runs (which keeps running)."""
         server = self.server
         if server is not None and server.active:
-            self.log("Local model server: stopping")
+            self.log("Local model server: " + ("disconnecting from " + server.endpoint
+                                               if getattr(server, "external", False) else "stopping"))
             server.stop()
+        return self.describe()
+
+    def attach(self, address: str, *, tokenizer: str | None = None, from_page: bool = True) -> dict:
+        """Use a server the user runs (``host:port`` or a URL) as this app's local model server: its model, context
+        and tokenizer come from the server itself (``llm.local_server.probe_server``; ``tokenizer`` names one for a
+        model the app does not know). From Data and models it must answer now; at startup (``--local-server-url``) it
+        may come up later, and is checked until it does."""
+        if not self.enabled:
+            raise InputError(self.no_server_text)
+        if from_page and not self.attach_allowed:
+            raise InputError("Connecting this dashboard to a server you run is offered only where it listens on this "
+                             "machine alone (--host 127.0.0.1); whoever starts it can name one with --local-server-url.")
+        probe = None
+        if from_page:
+            try:
+                probe = ls.probe_server(address, tokenizer=tokenizer)
+            except ValueError as exc:
+                raise InputError(str(exc)) from None
+        with self.lock:
+            if self.server is not None and self.server.active:
+                raise ConflictError("A local server is already in use; stop or disconnect it first.")
+            # Assigned before its first check, so that check's on_ready sees it as this app's server.
+            self.server = ls.AttachedServer(address, tokenizer=tokenizer, probe=probe, on_ready=self._ready,
+                                            on_end=self._ended)
+            self.server.start()
+        self.log(f"Local model server: using the server at {probe['endpoint'] if probe else address}"
+                 + (f" ({probe['name']}, {ls.ENGINES.get(probe['engine'], probe['engine'])})" if probe else ""))
+        if probe:
+            self.server.wait(timeout=30)
         return self.describe()
 
     def shutdown(self) -> None:
