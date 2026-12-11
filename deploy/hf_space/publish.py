@@ -46,8 +46,9 @@ SPACES = {
 }
 # A Space's own card in place of space/README.md.
 SPACE_CARDS = {"ksg-dfci/matchminer-ai-1226": CARDS / "matchminer-ai-1226.md"}
-# A Space's image variant (the Dockerfile's MMAI_VARIANT), when not the full one: lite builds llama.cpp against
-# torch's CUDA libraries, and no vLLM or FlashInfer, for a small GPU (MedGemma 2 E4B on a T4, space/tier.py).
+# A Space's image variant (the Dockerfile's MMAI_VARIANT), when not the full one: lite has llama.cpp built against
+# torch's CUDA libraries (a GitHub release's), and no vLLM or FlashInfer, for a small GPU (MedGemma 2 E4B on a T4,
+# space/tier.py).
 SPACE_VARIANTS = {"ksg-dfci/matchminer-ai-1226": "lite"}
 VARIANT_LINE = "ARG MMAI_VARIANT=full\n"
 SPACE = "ksg-dfci/matchminer-ai-1226"

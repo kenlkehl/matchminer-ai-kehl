@@ -23,11 +23,11 @@ The Space's files are `deploy/hf_space/space/` in this repository:
 | File | Contents |
 | --- | --- |
 | `README.md` | The Space card, with its metadata: Docker SDK, port 7860, suggested hardware, startup timeout, models and dataset |
-| `Dockerfile` | The source at `MMAI_COMMIT` (from GitHub), its React frontend, `llama-server` (a pinned llama.cpp commit), and the Python runtime (Python 3.13 with a C/C++ compiler and the package with `apps` and `sql`), in two variants (`MMAI_VARIANT`): `full` adds vLLM 0.33, FlashInfer's kernels and `llama-server` for compute capabilities 8.9 and 12.0 (CUDA 12.8) on the CUDA runtime image; `lite` (the [lite Space](#the-lite-space)) adds only `llama-server` for 7.5, 8.6 and 8.9, built against CUDA 13.0 to use torch's CUDA libraries, on plain Ubuntu |
+| `Dockerfile` | The source at `MMAI_COMMIT` (from GitHub), its React frontend, `llama-server` (a pinned llama.cpp commit), and the Python runtime (Python 3.13 with a C/C++ compiler and the package with `apps` and `sql`), in two variants (`MMAI_VARIANT`): `full` adds vLLM 0.33, FlashInfer's kernels and `llama-server` for compute capabilities 8.9 and 12.0 (CUDA 12.8) on the CUDA runtime image; `lite` (the [lite Space](#the-lite-space)) adds only `llama-server` for 7.5, 8.6 and 8.9, built against CUDA 13.0 to use torch's CUDA libraries and downloaded from a GitHub release, on plain Ubuntu |
 | `constraints.txt` | The pinned versions of the heavy dependencies both variants share (torch, transformers, sentence-transformers, huggingface_hub, ...), installed in their own layer before the package |
 | `constraints-engines.txt` | The full variant's: vLLM, flashinfer-python and the CUDA 13.0 compiler pins |
 | `no-engines.txt` | The lite variant's uv override that leaves the package's vLLM dependency out |
-| `site.yaml` | The Space's site config: the published data as `hf://` references at `${MMAI_DATASET_REVISION:-main}`, the local model server, the hosted OpenRouter key's limits, framing by the Space page |
+| `site.yaml` | The Space's site config: the published data as `hf://` references at `${MMAI_DATASET_REVISION:-main}`, the local model server, OpenRouter with each visitor's own key, framing by the Space page |
 | `entrypoint.sh` | `mmai-dashboard --mode synthetic --port 7860 --allow-downloads serve`, with the data under `/data` when a storage bucket is mounted there; it logs the GPU, sets the tier (`tier.py`) and, with a local server, starts `prefetch.py` (both without the hosted OpenRouter key in their environment) |
 | `tier.py` | The tier by the GPU's memory: Super with vLLM from 90 GB (the full image), Bolt with llama.cpp from 40 GB, MedGemma 2 E4B with llama.cpp from 14 GB ([the lite Space](#the-lite-space)), else no local model server |
 | `prefetch.py` | Downloads the local model server's weights while the app starts (the files the server would download itself; for llama.cpp, the known model's recipe names the GGUF) |
@@ -180,11 +180,20 @@ before then it hosted none):
   emulates on a T4).
 - **Image:** the Dockerfile's `lite` variant, which `publish.py` sets for this Space (`SPACE_VARIANTS`, rewriting
   `ARG MMAI_VARIANT=full`): the shared base and package layers on plain Ubuntu, with no vLLM, FlashInfer, CUDA
-  compiler or Mamba prebuild (BuildKit builds only the stages a variant uses), plus its own `llama-server` stage
-  (`llama-lite`): the same llama.cpp commit built on the CUDA 13.0 devel image for compute capabilities 7.5 (the T4),
-  8.6 and 8.9 (other GPUs compile 7.5's PTX at first start), whose RUNPATH is the venv's
-  `nvidia/cu13/lib`: it runs on the cudart and cuBLAS that torch's wheels install, so the image carries no second CUDA
-  runtime (the build checks that only the driver's `libcuda.so.1` is not found). The package is installed with
+  compiler or Mamba prebuild (BuildKit builds only the stages a variant uses), plus its own `llama-server`: the same
+  llama.cpp commit built on the CUDA 13.0 devel image for compute capabilities 7.5 (the T4), 8.6 and 8.9 (other GPUs
+  compile 7.5's PTX at first start), whose RUNPATH is the venv's `nvidia/cu13/lib`: it runs on the cudart and cuBLAS
+  that torch's wheels install, so the image carries no second CUDA runtime (the build checks that only the driver's
+  `libcuda.so.1` is not found).
+  - **Built on GitHub:** Hugging Face's builder timed out compiling llama.cpp's CUDA kernels (about 17 minutes in, at
+    44%), so `.github/workflows/llama-server.yml` builds it from `deploy/llama-server/Dockerfile` and attaches it to a
+    GitHub release named after the llama.cpp commit and the recipe's hash (`llama-server-<commit>-<hash>`, with
+    llama.cpp's license and `SHA256SUMS`). It runs when that recipe changes on main (about 45 minutes) or by hand, and
+    leaves an existing release as it is.
+  - **Pinned:** the Space's `engines-lite` stage downloads the release's `llama-server`
+    (`ARG LLAMA_SERVER_RELEASE`) and checks its sha256 (`ARG LLAMA_SERVER_SHA256`). To change llama.cpp or the
+    build, edit the recipe and push; then pin the two lines the workflow run's summary prints and push again. The
+    recipe sits outside `deploy/hf_space/`, so its push does not rebuild the Space. The package is installed with
   `no-engines.txt`, so its vLLM dependency is left out (the app needs vLLM only to serve or parse a local model).
   About 7 GB installed against about 16 GB for the full image (estimates from installed package sizes: 6.5 GB of
   Python packages, mostly torch and its CUDA libraries, against about 10 GB, plus the full image's CUDA runtime base,

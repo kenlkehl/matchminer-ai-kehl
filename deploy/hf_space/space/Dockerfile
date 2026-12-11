@@ -2,8 +2,9 @@
 # The MatchMiner-AI dashboard in synthetic mode, as a Hugging Face Docker Space. These files are deploy/hf_space/space/
 # of github.com/kenlkehl/matchminer-ai-kehl; deploy/hf_space/publish.py uploads them with MMAI_COMMIT, the commit
 # whose code this image installs. Stages: the source at that commit, its React frontend, llama.cpp's llama-server
-# for the Space's GPU, and the Python runtime. Layers that do not depend on the commit (llama.cpp, the pinned Python
-# dependencies) come first, so a code update rebuilds only the last layers.
+# for the Space's GPU (built here for the full variant; the lite variant downloads a GitHub release's), and the Python
+# runtime. Layers that do not depend on the commit (llama.cpp, the pinned Python dependencies) come first, so a code
+# update rebuilds only the last layers.
 #
 # Two variants (MMAI_VARIANT; publish.py sets it per Space, and a Space variable of that name would too):
 # - full: the app and the local model server's engines (vLLM with FlashInfer's kernels, llama.cpp), on the CUDA
@@ -45,34 +46,6 @@ RUN cd /llama.cpp && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LI
     && ! ldd build/bin/llama-server | grep -E "libllama|libggml|libmtmd|libnccl"
 # The toolkit's driver stub, which the runtime's pip CUDA toolkit lacks (see the runtime stage).
 RUN cp /usr/local/cuda/lib64/stubs/libcuda.so /libcuda-stub.so
-
-# ---------------------------------------------------------------------------------------------- llama-server (lite)
-# The lite variant's llama-server: the same llama.cpp commit, built against CUDA 13.0 so that it runs on the CUDA 13
-# libraries torch's wheels install in the venv (cudart, cuBLAS; tier.py's torch needs host driver 580 or later anyway),
-# found through its RUNPATH: the lite image carries no second CUDA runtime. For Turing (7.5, a T4), Ampere (8.6, an
-# A10G) and Ada (8.9, an L4 or L40S); other GPUs compile 7.5's PTX when it first starts.
-FROM nvidia/cuda:13.0.3-devel-${UBUNTU} AS llama-lite
-ARG LLAMA_CPP_COMMIT=33aeb17f85869279e3821f746bc645357139bc2c
-ARG CUDA_ARCHITECTURES="75;86;89"
-ARG GCC_VERSION=14
-ARG VENV_CUDA_LIB=/home/user/venv/lib/python3.13/site-packages/nvidia/cu13/lib
-ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential ca-certificates cmake git \
-        gcc-${GCC_VERSION} g++-${GCC_VERSION} \
-    && rm -rf /var/lib/apt/lists/*
-ENV CC=gcc-${GCC_VERSION} CXX=g++-${GCC_VERSION} CUDAHOSTCXX=g++-${GCC_VERSION}
-RUN git init /llama.cpp && cd /llama.cpp \
-    && git remote add origin https://github.com/ggml-org/llama.cpp.git \
-    && git fetch --depth 1 origin "${LLAMA_CPP_COMMIT}" && git checkout --quiet FETCH_HEAD
-# As the full variant's stage, plus the venv's CUDA library folder as the binary's RUNPATH.
-RUN cd /llama.cpp && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_CUDA=ON \
-        -DGGML_NATIVE=OFF -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCHITECTURES}" -DGGML_CUDA_NCCL=OFF \
-        -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
-        -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
-        "-DCMAKE_EXE_LINKER_FLAGS=-Wl,--allow-shlib-undefined -Wl,-rpath,${VENV_CUDA_LIB}" \
-    && jobs="$(nproc)" && if [ "$jobs" -gt 8 ]; then jobs=8; fi \
-    && cmake --build build --target llama-server -j"$jobs" \
-    && ! ldd build/bin/llama-server | grep -E "libllama|libggml|libmtmd|libnccl"
 
 # ---------------------------------------------------------------------------------------------- the source
 FROM alpine:3 AS source
@@ -123,14 +96,24 @@ RUN uv venv --python 3.13 /home/user/venv
 COPY --chown=user constraints.txt /home/user/space/constraints.txt
 RUN uv pip install --python /home/user/venv/bin/python -r /home/user/space/constraints.txt
 
-# The lite variant: llama-server, whose CUDA libraries are torch's (checked here: only the driver's libcuda, which the
-# container runtime mounts, may be missing at build time). Installing the package leaves out vLLM (its only other
-# engine dependency).
+# The lite variant: llama-server from a GitHub release of this repository (Hugging Face's builder times out compiling
+# llama.cpp's CUDA kernels). .github/workflows/llama-server.yml builds it from deploy/llama-server/Dockerfile: the
+# same llama.cpp commit on CUDA 13.0, for Turing (7.5, a T4), Ampere (8.6) and Ada (8.9), with the venv's torch CUDA
+# libraries as its RUNPATH. Pinned by its sha256; after a new release, pin the tag and hash that workflow's run
+# prints. Its CUDA libraries are checked here (only the driver's libcuda, which the container runtime mounts, may be
+# missing at build time). Installing the package leaves out vLLM (its only other engine dependency).
 FROM base AS engines-lite
+ARG REPOSITORY=kenlkehl/matchminer-ai-kehl
+ARG LLAMA_SERVER_RELEASE=llama-server-33aeb17-e201e990b021
+ARG LLAMA_SERVER_SHA256=5e23ebc4990029e7a4b3945e63a9131efe15157e9c2cc86d4d028bcd48bc9a5f
 COPY --chown=user no-engines.txt /home/user/space/no-engines.txt
 ENV MMAI_PACKAGE_PINS="--overrides /home/user/space/no-engines.txt"
-COPY --from=llama-lite --chown=user /llama.cpp/build/bin/llama-server /home/user/bin/llama-server
-RUN ! (ldd /home/user/bin/llama-server | grep "not found" | grep -v "libcuda.so.1")
+RUN mkdir -p /home/user/bin \
+    && curl -fsSL --retry 3 -o /home/user/bin/llama-server \
+        "https://github.com/${REPOSITORY}/releases/download/${LLAMA_SERVER_RELEASE}/llama-server" \
+    && echo "${LLAMA_SERVER_SHA256}  /home/user/bin/llama-server" | sha256sum -c - \
+    && chmod 755 /home/user/bin/llama-server \
+    && ! (ldd /home/user/bin/llama-server | grep "not found" | grep -v "libcuda.so.1")
 ENV MMAI_LLAMA_SERVER=/home/user/bin/llama-server
 
 # The full variant: vLLM and its run-time kernel builds, and llama-server.

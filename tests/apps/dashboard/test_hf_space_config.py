@@ -2,6 +2,7 @@
 local model server spec is a valid vLLM spec that serves Nemotron 3.5 Super with the package's Super profile."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import yaml
@@ -85,10 +86,11 @@ def test_publish_gives_the_lite_space_its_card_and_the_lite_image(tmp_path):
         dockerfile = (folder / "Dockerfile").read_text()
         variant = publish.SPACE_VARIANTS.get(space, "full")
         assert dockerfile.count("ARG MMAI_VARIANT=") == 1 and f"ARG MMAI_VARIANT={variant}\n" in dockerfile
-        for stage in ("base-full", "base-lite", "engines-full", "engines-lite", "llama", "llama-lite"):
+        for stage in ("base-full", "base-lite", "engines-full", "engines-lite", "llama"):
             assert f" AS {stage}\n" in dockerfile
         lite_stage = dockerfile[dockerfile.index("AS engines-lite"):dockerfile.index("AS engines-full")]
-        assert "--from=llama-lite" in lite_stage and "MMAI_LLAMA_SERVER" in lite_stage
+        assert re.search(r"^ARG LLAMA_SERVER_SHA256=[0-9a-f]{64}$", lite_stage, re.M)
+        assert "sha256sum -c" in lite_stage and "MMAI_LLAMA_SERVER" in lite_stage
         assert "FROM engines-${MMAI_VARIANT} AS runtime" in dockerfile
     lite = (tmp_path / "ksg-dfci--matchminer-ai-1226" / "README.md").read_text()
     assert "OpenRouter with your own API key" in lite
