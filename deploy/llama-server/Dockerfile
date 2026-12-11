@@ -29,18 +29,22 @@ RUN git init /llama.cpp && cd /llama.cpp \
     && git remote add origin https://github.com/ggml-org/llama.cpp.git \
     && git fetch --depth 1 origin "${LLAMA_CPP_COMMIT}" && git checkout --quiet FETCH_HEAD
 # Static llama libraries in one binary; the CUDA libraries are the venv's (RUNPATH), libcuda the host driver's (linked
-# against the toolkit's stub, as llama.cpp's own CUDA image does). One GPU: no NCCL. No embedded chat UI (the app uses
-# only the API), so nothing is downloaded at build time. At most 8 compile jobs: each nvcc job needs gigabytes of
-# memory.
+# against the toolkit's stub, as llama.cpp's own CUDA image does). The RUNPATH is the venv's folder only: CMake's
+# build-tree RPATH is skipped, as it added the toolkit's folder and an empty entry, which makes the loader look for
+# libraries in the working directory too (checked below). One GPU: no NCCL. No embedded chat UI (the app uses only the
+# API), so nothing is downloaded at build time. At most 8 compile jobs: each nvcc job needs gigabytes of memory.
 RUN cd /llama.cpp && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_CUDA=ON \
         -DGGML_NATIVE=OFF -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCHITECTURES}" -DGGML_CUDA_NCCL=OFF \
         -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
-        -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
+        -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DCMAKE_SKIP_BUILD_RPATH=ON \
         "-DCMAKE_EXE_LINKER_FLAGS=-Wl,--allow-shlib-undefined -Wl,-rpath,${VENV_CUDA_LIB}" \
     && jobs="$(nproc)" && if [ "$jobs" -gt 8 ]; then jobs=8; fi \
     && cmake --build build --target llama-server -j"$jobs" \
     && ! ldd build/bin/llama-server | grep -E "libllama|libggml|libmtmd|libnccl" \
-    && readelf -d build/bin/llama-server | grep -q "RUNPATH.*${VENV_CUDA_LIB}"
+    && readelf -d build/bin/llama-server | grep "(RUNPATH)" \
+    && test "$(readelf -d build/bin/llama-server | sed -n 's/.*(RUNPATH) *Library runpath: \[\(.*\)\]$/\1/p')" \
+        = "${VENV_CUDA_LIB}" \
+    && ! readelf -d build/bin/llama-server | grep -q "(RPATH)"
 
 FROM scratch AS out
 COPY --from=build /llama.cpp/build/bin/llama-server /llama-server
