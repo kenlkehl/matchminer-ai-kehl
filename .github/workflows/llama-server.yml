@@ -1,0 +1,77 @@
+name: llama-server for the lite Space
+
+# Builds the lite Space's llama-server (deploy/llama-server/Dockerfile) and attaches it to a GitHub release,
+# which deploy/hf_space/space/Dockerfile downloads, pinned by its sha256: Hugging Face's builder times out compiling
+# llama.cpp's CUDA kernels. The release is named after the llama.cpp commit and the recipe's hash
+# (llama-server-<commit>-<hash>), so a changed recipe builds a new one and an existing release is left as it is. Runs
+# when the recipe changes on main, or by hand. After a new release, pin its tag and the llama-server sha256 this run
+# prints (its summary, and the release's SHA256SUMS) in the Space's Dockerfile.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deploy/llama-server/**"
+      - ".github/workflows/llama-server.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write  # to create the release
+
+concurrency:
+  group: llama-server
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and release llama-server
+    if: github.repository == 'kenlkehl/matchminer-ai-kehl'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Name the release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          recipe=deploy/llama-server/Dockerfile
+          commit="$(sed -n 's/^ARG LLAMA_CPP_COMMIT=//p' "$recipe")"
+          echo "$commit" | grep -Eq '^[0-9a-f]{40}$'
+          tag="llama-server-${commit:0:7}-$(sha256sum "$recipe" | cut -c1-12)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build
+        if: steps.release.outputs.exists != 'true'
+        run: docker buildx build --target out --output type=local,dest=out deploy/llama-server
+
+      - name: Release
+        if: steps.release.outputs.exists != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          cd out
+          sha256sum llama-server LICENSE > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "$TAG" llama-server LICENSE SHA256SUMS --target "$GITHUB_SHA" --latest=false \
+            --title "$TAG" \
+            --notes "llama-server for the lite Hugging Face Space, built from deploy/llama-server/Dockerfile at $GITHUB_SHA (llama.cpp, MIT license: LICENSE)."
+
+      - name: Summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          gh release download "$TAG" --pattern SHA256SUMS --output - > sums
+          {
+            echo "Pin in deploy/hf_space/space/Dockerfile:"
+            echo
+            echo "    ARG LLAMA_SERVER_RELEASE=$TAG"
+            echo "    ARG LLAMA_SERVER_SHA256=$(grep ' llama-server$' sums | cut -d' ' -f1)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
