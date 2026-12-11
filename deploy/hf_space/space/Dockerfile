@@ -104,8 +104,8 @@ RUN uv pip install --python /home/user/venv/bin/python -r /home/user/space/const
 # missing at build time). Installing the package leaves out vLLM (its only other engine dependency).
 FROM base AS engines-lite
 ARG REPOSITORY=kenlkehl/matchminer-ai-kehl
-ARG LLAMA_SERVER_RELEASE=llama-server-33aeb17-e201e990b021
-ARG LLAMA_SERVER_SHA256=5e23ebc4990029e7a4b3945e63a9131efe15157e9c2cc86d4d028bcd48bc9a5f
+ARG LLAMA_SERVER_RELEASE=llama-server-33aeb17-817853186795
+ARG LLAMA_SERVER_SHA256=07863ccac6d5b922f44a15abcd2e330835b6608b2de38ddd9a32ba5844e02e91
 COPY --chown=user no-engines.txt /home/user/space/no-engines.txt
 ENV MMAI_PACKAGE_PINS="--overrides /home/user/space/no-engines.txt"
 RUN mkdir -p /home/user/bin \
