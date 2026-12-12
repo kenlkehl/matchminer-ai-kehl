@@ -21,15 +21,15 @@ from xml.sax.saxutils import escape
 
 from reportlab.graphics.shapes import Circle, Drawing, Line, PolyLine, Rect, String
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.pagesizes import landscape, letter
-from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase.pdfmetrics import stringWidth
-from reportlab.platypus import (CondPageBreak, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table,
-                                TableStyle)
+from reportlab.platypus import CondPageBreak, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from matchminer_ai.evaluation.demographics import SMALL as SMALL_COUNT
 from matchminer_ai.evaluation.demographics import TABLE1_METHOD, table1_intro
+
+from .pdf_style import (AXIS, BODY, BULLET, CELL_RIGHT, GRID, H1, H2, H3, HEAD, HEAD_RIGHT, INK, MARGIN, MARK,
+                        MUTED, SMALL, SUBTITLE, SURFACE, TITLE, count, headers, num, p, page_decorator, stamp, table)
 
 RANKERS = (("embeddinggemma2", "(a) EmbeddingGemma 2 (base)"),
            ("trialspace_round2", "(b) TrialSpace round 2"),
@@ -59,50 +59,17 @@ STAGE_LABELS = {"extraction": "Cohort extraction", "patients": "Patients", "coho
 RESEARCH_USE = ("For research use. MatchMiner-AI is a research prioritization tool: its scores are screening signals "
                 "for human review, and the reference here is a teacher model's labels, not a clinician's review.")
 
-MARK = colors.HexColor("#00629b")
-GRID = colors.HexColor("#e5e7eb")
-AXIS = colors.HexColor("#d1d5db")
-MUTED = colors.HexColor("#6b7280")
-INK = colors.HexColor("#111827")
-SURFACE = colors.white
 PAGE = landscape(letter)
-MARGIN = 40
 WIDTH = PAGE[0] - 2 * MARGIN
-
-BODY = ParagraphStyle("body", fontName="Helvetica", fontSize=9, leading=12, textColor=INK)
-SMALL = ParagraphStyle("small", parent=BODY, fontSize=7.5, leading=9.5, textColor=MUTED)
-CELL = ParagraphStyle("cell", parent=BODY, fontSize=7.5, leading=9)
-CELL_RIGHT = ParagraphStyle("cell_right", parent=CELL, alignment=TA_RIGHT)
-HEAD = ParagraphStyle("head", parent=CELL, fontName="Helvetica-Bold", textColor=MUTED)
-HEAD_RIGHT = ParagraphStyle("head_right", parent=HEAD, alignment=TA_RIGHT)
-TITLE = ParagraphStyle("title", parent=BODY, fontName="Helvetica-Bold", fontSize=22, leading=27, spaceAfter=4)
-SUBTITLE = ParagraphStyle("subtitle", parent=BODY, fontSize=13, leading=17, textColor=MUTED, spaceAfter=14)
-H1 = ParagraphStyle("h1", parent=BODY, fontName="Helvetica-Bold", fontSize=14, leading=18, spaceBefore=4,
-                    spaceAfter=6)
-H2 = ParagraphStyle("h2", parent=BODY, fontName="Helvetica-Bold", fontSize=10.5, leading=14, spaceBefore=8,
-                    spaceAfter=4)
-H3 = ParagraphStyle("h3", parent=BODY, fontName="Helvetica-Bold", fontSize=9, leading=12, spaceBefore=6,
-                    spaceAfter=3, textColor=colors.HexColor("#374151"))
-BULLET = ParagraphStyle("bullet", parent=BODY, leftIndent=12, bulletIndent=2, spaceAfter=2)
 
 
 # --------------------------------------------------------------------------- formatting
-
-
-def num(value, digits=3) -> str:
-    if value is None or not isinstance(value, (int, float)) or value != value:
-        return "–"
-    return f"{value:.{digits}f}"
 
 
 def signed(value, digits=3) -> str:
     if value is None or value != value:
         return "–"
     return f"{'+' if value >= 0 else '-'}{abs(value):.{digits}f}"
-
-
-def count(value) -> str:
-    return "–" if value is None else f"{int(value):,}"
 
 
 def interval(low, high, digits=3, fmt=None) -> str:
@@ -116,25 +83,6 @@ def words(value: str) -> str:
     return value.replace("_", " ")
 
 
-def stamp(value) -> str:
-    """Seconds since the epoch or an ISO string, in the server's local time, as '2026-11-23 06:26 EST'."""
-    from datetime import datetime
-    if value in (None, ""):
-        return ""
-    try:
-        moment = (datetime.fromtimestamp(value) if isinstance(value, (int, float))
-                  else datetime.fromisoformat(str(value)))
-    except ValueError:
-        return str(value)
-    if moment.tzinfo is not None:
-        moment = moment.astimezone()
-    return moment.strftime("%Y-%m-%d %H:%M ") + (time.strftime("%Z") if moment.tzinfo is None else moment.strftime("%Z"))
-
-
-def p(text: str, style=CELL) -> Paragraph:
-    return Paragraph(text, style)
-
-
 def estimate(value, low=None, high=None, digits=3, sign=False, base=None) -> Paragraph:
     """A value with its interval (and a chance baseline) under it, as the page's metric cells."""
     fmt = signed if sign else num
@@ -145,34 +93,6 @@ def estimate(value, low=None, high=None, digits=3, sign=False, base=None) -> Par
     if base is not None:
         lines.append(f"<font size=6.5 color='#6b7280'>base {num(base)}</font>")
     return p("<br/>".join(lines))
-
-
-def headers(names, right=()) -> list:
-    return [p(name, HEAD_RIGHT if i in right else HEAD) for i, name in enumerate(names)]
-
-
-def table(rows, widths, *, header=1, right=(), spans=(), zebra=False, section_rows=()) -> Table:
-    out = Table(rows, colWidths=widths, repeatRows=header, hAlign="LEFT")
-    style = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
-             ("FONTSIZE", (0, 0), (-1, -1), 7.5), ("TEXTCOLOR", (0, 0), (-1, -1), INK),
-             ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3),
-             ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-             ("LINEBELOW", (0, header - 1), (-1, header - 1), 0.75, AXIS),
-             ("LINEBELOW", (0, header), (-1, -1), 0.4, GRID)]
-    if header:
-        style += [("FONTNAME", (0, 0), (-1, header - 1), "Helvetica-Bold"),
-                  ("TEXTCOLOR", (0, 0), (-1, header - 1), MUTED)]
-    for column in right:
-        style.append(("ALIGN", (column, 0), (column, -1), "RIGHT"))
-    for span in spans:
-        style.append(("SPAN", *span))
-    for row in section_rows:  # a section's title stays with its first row
-        style += [("FONTNAME", (0, row), (-1, row), "Helvetica-Bold"), ("TOPPADDING", (0, row), (-1, row), 6),
-                  ("NOSPLIT", (0, row), (-1, min(row + 1, len(rows) - 1)))]
-    if zebra:
-        style.append(("ROWBACKGROUNDS", (0, header), (-1, -1), [colors.white, colors.HexColor("#f9fafb")]))
-    out.setStyle(TableStyle(style))
-    return out
 
 
 # --------------------------------------------------------------------------- charts (the page's, as drawings)
@@ -837,16 +757,8 @@ def build_report(run: dict, directory: Path, *, mode: str, demographics: dict | 
     name = run.get("name") or ""
     buffer = BytesIO()
 
-    def decorate(canvas, doc):
-        canvas.saveState()
-        canvas.setFont("Helvetica", 7)
-        canvas.setFillColor(MUTED)
-        canvas.drawString(MARGIN, PAGE[1] - 24, f"Distillation fidelity · {name}")
-        canvas.drawRightString(PAGE[0] - MARGIN, PAGE[1] - 24, info["label"])
-        canvas.drawString(MARGIN, 20, "For research use; scores are screening signals for human review.")
-        canvas.drawRightString(PAGE[0] - MARGIN, 20, f"Page {doc.page}")
-        canvas.restoreState()
-
+    decorate = page_decorator(PAGE, header_left=f"Distillation fidelity · {name}", header_right=info["label"],
+                              footer="For research use; scores are screening signals for human review.")
     doc = SimpleDocTemplate(buffer, pagesize=PAGE, leftMargin=MARGIN, rightMargin=MARGIN, topMargin=36,
                             bottomMargin=34, title=f"Distillation fidelity: {name}", author="MatchMiner-AI",
                             subject=info["label"], creator="MatchMiner-AI dashboard")
