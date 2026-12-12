@@ -32,6 +32,10 @@ TrialSpace model and says so on Data and models if they differ.
   [Decision model or LLM](#decision-model-or-llm)); the per-criterion check and the GoodOption check run on demand.
   Its sidebar's **Match requirements** show only the patients that meet every requirement checked (see
   [Match requirements](#match-requirements)).
+  **PDF** and **CSV** beside the Matched Patients heading download the patients shown (after the match requirements
+  and "hide failing"), in order (see [Downloads](#downloads)): the PDF has the search's settings, the cohort's
+  criteria, a results table and a section per patient (scores, the LLM's reasons in LLM mode, records failures, the
+  summary); the CSV has one row per patient.
   **Screen with structured data** checks each of the cohort's criteria on the structured records of every candidate the
   mode's extraction store holds (each criterion's query is compiled once; see
   [Structured-Record Criteria Screening](../api/structured-criteria.md)), and the search can be limited to patients
@@ -56,6 +60,10 @@ TrialSpace model and says so on Data and models if they differ.
     ranks for patients who fit it. A trial appears once per such cohort, and each result shows its own slots. With
     the option off, the results are the dashboards' merged cohorts, one per trial. The sidebar's **Match
     requirements** show only the trials that meet every requirement checked (see [Match requirements](#match-requirements)).
+    **PDF** and **CSV** beside the Matched Clinical Trials heading download the trials shown (after the requirements and
+    filters), in order (see [Downloads](#downloads)): the PDF has the search, the patient's summary, a results table
+    and a section per trial (its facts, scores, the LLM's reasons in LLM mode, all key criteria); the CSV has one row
+    per trial.
   - *Guidelines:* guideline spaces for the patient's summary (TrialSpace's candidates ranked by the decision model
     or the LLM), their workup and treatment menus with sources, a workup review, and a Markdown report.
   - *Structured data:* the clinical facts extracted from the notes, patient level or note by note, each with its
@@ -108,6 +116,23 @@ TrialSpace model and says so on Data and models if they differ.
   (**Detect served model** reads its `/v1/models`), Google Vertex / Agent Platform (Gemini 4 Hydrogen, Gemini 3.8
   Flash or Gemma 4 26B, with the server's Application Default Credentials), and the Databricks AI Gateway (the site's
   Claude endpoints). The tab also has the [local model server](#local-model-server).
+
+## Downloads
+
+Find patients and the Patient-centric Trials view download their results as a PDF or a CSV
+(`POST /api/export/patients-for-cohort`, `POST /api/export/trials-for-patient`, `format` `pdf` or `csv`). A file holds
+the rows the page shows, in the page's order: what the match requirements, the filters and "hide failing" leave. The
+browser sends only the rows' IDs and similarities, the scorer, the requirements and filters checked, the counts and
+the records screen's outcome (line numbers and counts); the server adds every text from its own data (summaries,
+criteria, trial facts) and the scores from the decision model's cache or the session's LLM answers, without running
+either. An entered summary's New treatment reasonable exists only in the browser, so it is sent with the request. The
+PDF says what was left out: results not meeting the requirements, results not scored yet, and the filters in use.
+The CSV is UTF-8 with a byte-order mark (Excel reads it as UTF-8) and every cell that could run as a formula starts
+with `'`.
+
+In real mode the files hold patient information: every PDF page carries the site's confidentiality notice, file
+names begin with `phi-`, and a Trials file's name leaves out the patient's ID (`phi-trials-<date>-<time>`). As with
+the population export, the app keeps no copy and logs no content.
 
 ## Trial management
 

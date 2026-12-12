@@ -59,13 +59,32 @@ export const api = {
 
 /** Download a server response as a file (the server names it in Content-Disposition). */
 export async function download(path: string, fallbackName: string): Promise<void> {
-  const response = await fetch(path);
+  await saveResponse(await fetch(path), fallbackName);
+}
+
+/** POST a JSON body and download the response as a file (one the server builds from the body). */
+export async function downloadPost(
+  path: string,
+  body: unknown,
+  fallbackName: string,
+): Promise<void> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (response.status === 401) window.location.assign("/login"); // signed out, as `request`
+  await saveResponse(response, fallbackName);
+}
+
+async function saveResponse(response: Response, fallbackName: string): Promise<void> {
   if (!response.ok) {
     const text = await response.text();
     let message = `${String(response.status)} ${response.statusText}`;
     try {
-      const body = JSON.parse(text) as { error?: string };
+      const body = JSON.parse(text) as { error?: string; detail?: unknown };
       if (body.error) message = body.error;
+      else if (typeof body.detail === "string") message = body.detail;
     } catch {
       // not JSON
     }

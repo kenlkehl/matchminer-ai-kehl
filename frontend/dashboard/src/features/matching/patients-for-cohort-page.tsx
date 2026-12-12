@@ -28,6 +28,7 @@ import { metaOptions, recordsStatusOptions } from "@/lib/queries";
 import { ENGINE_LABELS, type Engine, type ScreenResult } from "@/lib/records";
 
 import { CriteriaCheck } from "./criteria-check";
+import { type ExportBody, ExportButtons, exportScorer, filterLabels } from "./export-buttons";
 import {
   byLLMScore,
   type LLMAnswer,
@@ -149,6 +150,54 @@ export function PatientsForCohortPage() {
     batch: autoN,
   });
   const cohort = data?.query;
+  // The downloads: the patients shown, in order, with the search's settings (the server adds every text).
+  const exportBody = (): ExportBody & Record<string, unknown> => {
+    const typeLabel = meta?.cancer_types.find((t) => t.key === search.cancer_type)?.label;
+    return {
+      cohort_id: cohortId,
+      rows: shown.map((r) => ({ id: r.id, cosine: r.cosine })),
+      scorer: exportScorer(scorer),
+      requirements,
+      filters: filterLabels(
+        [
+          search.cancer_type ? `Cancer type: ${typeLabel ?? search.cancer_type}` : "",
+          search.sex ? `Sex: ${search.sex === "female" ? "Female" : "Male"}` : "",
+          `Patients retrieved: ${String(k)}`,
+          search.records ? "Only patients with structured records" : "",
+          screened && hideFailing ? "Hide patients failing a criterion by records" : "",
+        ].filter(Boolean),
+      ),
+      counts: {
+        retrieved: rows?.length ?? 0,
+        searched: data?.searched ?? 0,
+        hidden: met.hidden,
+        unscored: unscored.length,
+      },
+      records: screened
+        ? {
+            engine: ENGINE_LABELS[screened.engine],
+            store: screened.store.name ?? (screened.store.kind === "session" ? "this session" : ""),
+            patients: Object.fromEntries(
+              shown.flatMap((r) => {
+                const found = screened.patients[r.id];
+                return found
+                  ? [
+                      [
+                        r.id,
+                        {
+                          checked: found.counts.checked,
+                          lines: found.counts.lines,
+                          failed: found.failed.map((f) => f.number),
+                        },
+                      ],
+                    ]
+                  : [];
+              }),
+            ),
+          }
+        : null,
+    };
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -297,6 +346,13 @@ export function PatientsForCohortPage() {
                   ) : (
                     <ScoringStatus scoring={scoring} />
                   )}
+                  <ExportButtons
+                    className="ml-auto"
+                    path="/api/export/patients-for-cohort"
+                    fallbackName="patients"
+                    buildBody={exportBody}
+                    disabled={shown.length === 0}
+                  />
                 </div>
                 <ScorerToggle />
                 {usingLLM ? <LLMRankingNote /> : null}

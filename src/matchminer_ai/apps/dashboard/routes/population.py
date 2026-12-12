@@ -392,17 +392,10 @@ def router(g: GuidelineState) -> APIRouter:
             data = json.dumps(cohort.report, ensure_ascii=False)
             media = "application/json"
         else:
+            from ..results_export import safe_cell
+
             frame = population_results_table(cohort)
-
             # Neutralize formula prefixes in all user/model-controlled spreadsheet cells.
-            def safe_cell(value):
-                return (
-                    "'" + value
-                    if isinstance(value, str)
-                    and value.lstrip().startswith(("=", "+", "-", "@", "\t", "\r"))
-                    else value
-                )
-
             data = frame.map(safe_cell).to_csv(index=False)
             media = "text/csv; charset=utf-8"
         return Response(
