@@ -50,6 +50,12 @@ import {
   useTopUp,
   useVerdict,
 } from "../../matching/match-requirements";
+import {
+  type ExportBody,
+  ExportButtons,
+  exportScorer,
+  filterLabels,
+} from "../../matching/export-buttons";
 import { ScoringStatus } from "../../matching/patients-for-cohort-page";
 import { ScorerToggle } from "../../matching/scorer-toggle";
 import { byScore, ExclusionLine, MatchBadge, Requirements } from "../../matching/score-view";
@@ -273,6 +279,38 @@ function Results({ result, active }: { result: TrialsForPatientResult; active: b
     />
   ) : null;
   const goodRow = search.good ? rows.find((r) => r.cohort.trial.id === search.good) : undefined;
+  // The downloads: the trials shown, in order, with the filters (the server adds every text). An entered summary's
+  // New treatment reasonable is only in the browser, so it is sent while the summary is still the one searched.
+  const site = useSite();
+  const newTreatment = usePatientValue((s) => s.newTreatment);
+  const exportBody = (): ExportBody & Record<string, unknown> => {
+    const f = ai.filters;
+    return {
+      patient_id: result.patient.id,
+      rows: shown.map((r) => ({ id: r.id, cosine: r.cosine })),
+      scorer: exportScorer(scorer),
+      requirements,
+      filters: filterLabels([
+        ...(result.open_slots_only ? ["Only cohorts with open slots"] : []),
+        ...(f.excludeHigherThreshold && higher.length ? [site.higher_threshold_label] : []),
+        f.showClosed ? "Show closed trials" : "Open trials only",
+        ...f.phases.map((v) => `Phase: ${v || "Not given"}`),
+        ...f.centers.map((v) => `Managed by: ${v || "Not given"}`),
+        ...f.locations.map((v) => `Location: ${v || "Not given"}`),
+      ]),
+      counts: {
+        retrieved: rows.length,
+        searched: result.searched,
+        hidden: met.hidden,
+        unscored: unscored.length,
+      },
+      open_slots_only: Boolean(result.open_slots_only),
+      new_treatment:
+        result.patient.custom && !stale && newTreatment
+          ? { ...newTreatment, text: newTreatment.text.slice(0, 5000) }
+          : null,
+    };
+  };
 
   return (
     <>
@@ -289,6 +327,13 @@ function Results({ result, active }: { result: TrialsForPatientResult; active: b
             ) : (
               <ScoringStatus scoring={scoring} />
             )}
+            <ExportButtons
+              className="ml-auto"
+              path="/api/export/trials-for-patient"
+              fallbackName="trials"
+              buildBody={exportBody}
+              disabled={shown.length === 0}
+            />
           </div>
           <ScorerToggle />
           {usingLLM ? <LLMRankingNote /> : null}

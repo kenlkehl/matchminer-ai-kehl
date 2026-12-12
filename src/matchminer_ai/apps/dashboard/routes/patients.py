@@ -1,14 +1,15 @@
-"""Patients and matching: the patient corpus, both matching directions, decision-model scoring and the LLM checks
-(the GoodOption check, and the LLM decision checks: the LLM alternative to the decision model's scores)."""
+"""Patients and matching: the patient corpus, both matching directions and their PDF and CSV downloads,
+decision-model scoring and the LLM checks (the GoodOption check, and the LLM decision checks: the LLM alternative to
+the decision model's scores)."""
 from __future__ import annotations
 
 import time
-from typing import Literal
+from typing import Annotated, Literal
 
 import numpy as np
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from ..core.errors import InputError
 from ..guidelines.settings import LLM_DECISIONS_TASK
@@ -69,6 +70,84 @@ class LLMPairsRequest(BaseModel):
     rerun: bool = False
     #: A run of more than LARGE_RUN requests needs the user's confirmation (the page shows the estimate first).
     confirm: bool = False
+
+
+# Downloads of a search's results (results_export): the browser posts the rows it shows, in its order, and what only
+# it knows (the scorer, the requirements and filters checked, the counts, the records screen's outcome); every text
+# comes from the app's own state.
+
+Label = Annotated[str, StringConstraints(max_length=200)]
+MAX_EXPORT_ROWS = 500  # the searches' max_k
+
+
+class ExportRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1, max_length=300)
+    cosine: float | None = None
+
+
+class ExportRequirements(BaseModel):
+    """The match requirements checked (match-requirements.tsx)."""
+    model_config = ConfigDict(extra="forbid")
+    reasonableness: bool = False
+    boilerplate: bool = False
+    cancer_type: bool = False
+    burden: bool = False
+    treatment_history: bool = False
+    biomarker: bool = False
+
+
+class ExportCounts(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    retrieved: int = Field(default=0, ge=0)  # rows the search returned
+    searched: int = Field(default=0, ge=0)  # patients or cohorts it searched
+    hidden: int = Field(default=0, ge=0)  # not meeting the match requirements
+    unscored: int = Field(default=0, ge=0)  # not scored yet
+
+
+class ExportBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    format: Literal["pdf", "csv"] = "pdf"
+    rows: list[ExportRow] = Field(min_length=1, max_length=MAX_EXPORT_ROWS)
+    scorer: Literal["model", "llm"] = "model"
+    requirements: ExportRequirements = Field(default_factory=ExportRequirements)
+    filters: list[Label] = Field(default_factory=list, max_length=50)
+    counts: ExportCounts = Field(default_factory=ExportCounts)
+
+
+class RecordsOutcome(BaseModel):
+    """One patient's records screen: line numbers and counts only."""
+    model_config = ConfigDict(extra="forbid")
+    checked: int = Field(default=0, ge=0)
+    lines: int = Field(default=0, ge=0)
+    failed: list[int] = Field(default_factory=list, max_length=1000)
+
+
+class RecordsScreen(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    engine: Label = ""
+    store: Label = ""
+    #: The screened patients with records (a patient shown but absent had none).
+    patients: dict[str, RecordsOutcome] = Field(default_factory=dict, max_length=MAX_EXPORT_ROWS)
+
+
+class PatientsExport(ExportBody):
+    cohort_id: str = Field(min_length=1, max_length=300)
+    records: RecordsScreen | None = None
+
+
+class NewTreatmentIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    answer: bool | None = None
+    text: str = Field(default="", max_length=5000)
+    as_of: str | None = Field(default=None, max_length=40)
+
+
+class TrialsExport(ExportBody):
+    patient_id: str = Field(min_length=1, max_length=300)
+    open_slots_only: bool = False
+    #: An entered summary's New treatment reasonable section (only the browser has it); ignored for corpus patients.
+    new_treatment: NewTreatmentIn | None = None
 
 
 class LLMCriteriaRequest(BaseModel):
@@ -206,6 +285,91 @@ def router(state: DashState) -> APIRouter:
                 "search_ms": round((time.monotonic() - started) * 1000, 1),
                 "open_slots_only": request.open_slots_only,
                 "unembedded": unembedded if request.open_slots_only else 0, "results": rows}
+
+    # Downloads of the results the page shows (results_export): no state per search, so each row is gathered again
+    # from its IDs, scores from the decision model's cache or the session's LLM answers (no model calls). Nothing
+    # is kept or logged.
+
+    def decision_label() -> str:
+        d = state.decisions
+        if d.local:
+            return f"MatchMiner-AI decision model: {d.why}, fingerprint {str(d.fingerprint)[:12]}"
+        return f"MatchMiner-AI decision model: {d.model}{f' @ {d.revision[:8]}' if d.revision else ''}"
+
+    def export_scores(body: ExportBody, pairs: list, request: Request):
+        """(decision-model scores, LLM answers, the scorer's label) for the rows, one list per scorer."""
+        if body.scorer == "llm":
+            chosen = connection(request, LLM_DECISIONS_TASK)
+            found = state.llm_decisions.lookup(owner(request), pairs, ("match", "boilerplate"), chosen)
+            return [None] * len(pairs), found, f"LLM: {chosen.label}"
+        return state.decisions.cached_scores(pairs), [None] * len(pairs), decision_label()
+
+    def export_context(body: ExportBody, scorer_label: str) -> dict:
+        from ..pipeline import branding
+        from ..results_export import DEFAULT_BANNER
+
+        if len(body.rows) > state.settings.max_k:
+            raise InputError(f"download at most {state.settings.max_k} results at a time")
+        real = state.settings.real
+        site = branding(real)
+        return {"real": real, "banner": (site["confidentiality"] or DEFAULT_BANNER) if real else "",
+                "generated_at": time.time(), "scorer": body.scorer, "scorer_label": scorer_label,
+                "requirements": body.requirements.model_dump(), "filters": list(body.filters),
+                "counts": body.counts.model_dump(), "pi_label": site["pi_label"]}
+
+    def export_response(kind: str, body: ExportBody, context: dict) -> Response:
+        from .. import results_export
+
+        build = getattr(results_export, f"{kind}_{body.format}")
+        name = results_export.file_name(kind, context, body.format)
+        return Response(build(context), media_type="application/pdf" if body.format == "pdf" else "text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @api.post("/api/export/patients-for-cohort")
+    def export_patients(body: PatientsExport, request: Request):
+        """Find patients' results as a PDF or a CSV, one row per patient shown."""
+        cohort = state.cohort(body.cohort_id)
+        pairs = [state.pair(row.id, cohort["id"]) for row in body.rows]  # an unknown ID: 404
+        scores, answers, label = export_scores(body, pairs, request)
+        lines = {item["number"]: item for item in cohort["items"]}
+        screen = body.records
+        rows = []
+        for row, pair_scores, llm in zip(body.rows, scores, answers):
+            entity = state.patient_entity(row.id)
+            records = None
+            if screen is not None:
+                found = screen.patients.get(row.id)
+                records = {"held": False} if found is None else {
+                    "held": True, "checked": found.checked, "lines": found.lines,
+                    "failed": [{"number": n, "text": lines[n]["text"]} for n in found.failed if n in lines]}
+            rows.append({**state.patient_summary(row.id), "similarity": row.cosine, "scores": pair_scores, "llm": llm,
+                         "records": records, "key": entity["key"], "boilerplate": entity["boilerplate"],
+                         "new_treatment": entity.get("new_treatment")})
+        context = {**export_context(body, label), "noun": "patients" if state.settings.real else "synthetic patients",
+                   "cohort": cohort_detail(state, cohort), "rows": rows,
+                   "records": {"engine": screen.engine, "store": screen.store} if screen is not None else None}
+        return export_response("patients", body, context)
+
+    @api.post("/api/export/trials-for-patient")
+    def export_trials(body: TrialsExport, request: Request):
+        """Patient-centric Trials' results as a PDF or a CSV, one row per trial cohort shown."""
+        entity = state.patient_entity(body.patient_id)
+        cohorts = [state.cohort(row.id) for row in body.rows]
+        pairs = [state.pair(entity["id"], cohort["id"]) for cohort in cohorts]
+        scores, answers, label = export_scores(body, pairs, request)
+        open_slots = state.management.open_slots()
+        own = {u["id"]: u for units in open_slots.values() for u in units}
+        rows = [{"cohort": cohort_row(state, cohort), "similarity": row.cosine, "scores": pair_scores, "llm": llm,
+                 "open_slots": ([own[cohort["id"]]] if cohort["id"] in own else []) if body.open_slots_only
+                 else open_slots.get(cohort["id"], [])}
+                for row, cohort, pair_scores, llm in zip(body.rows, cohorts, scores, answers)]
+        entered = body.new_treatment
+        new_treatment = (entity.get("new_treatment") if not entity["custom"]
+                         else entered.model_dump() if entered is not None and entered.text.strip() else None)
+        patient = {**state.patient_summary(entity["id"]), "key": entity["key"], "boilerplate": entity["boilerplate"],
+                   "new_treatment": new_treatment}
+        context = {**export_context(body, label), "noun": "cohorts", "patient": patient, "rows": rows}
+        return export_response("trials", body, context)
 
     def search_pairs(direction: str, query_id: str, target_ids: list[str], limit: int):
         if direction not in DIRECTIONS:
