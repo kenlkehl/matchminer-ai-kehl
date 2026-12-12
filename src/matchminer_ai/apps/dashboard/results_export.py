@@ -63,6 +63,8 @@ MODEL_RANKING = ("Ranked by the decision model's composite match score (0-1), th
 LLM_RANKING = ("Ranked by the LLM's 0-6 match score (its five yes/no answers, not a probability), then TrialSpace "
                "similarity; results the LLM has not scored follow by similarity.")
 
+#: A table cell cannot break across pages, so an LLM reason longer than this is cut there (the CSV has it whole).
+REASON_CHARS = 2000
 TONES = {"good": "#166534", "fair": "#92400e", "poor": "#4b5563", "none": "#92400e", "unscored": "#6b7280"}
 DOC_TITLE = ParagraphStyle("doc_title", parent=BODY, fontName="Helvetica-Bold", fontSize=16, leading=20, spaceAfter=2)
 DOC_SUBTITLE = ParagraphStyle("doc_subtitle", parent=BODY, fontSize=10.5, leading=14, textColor=MUTED, spaceAfter=8)
@@ -215,6 +217,17 @@ def results_text(context: dict, shown: int) -> str:
     return "; ".join(parts)
 
 
+def clip(value, limit: int = REASON_CHARS) -> str:
+    text = str(value or "")
+    return text if len(text) <= limit else text[:limit].rstrip() + "…"
+
+
+def phase_text(value) -> str | None:
+    """'Phase II' from OnCore's 'II'; ClinicalTrials.gov's 'Phase 3' as it is."""
+    text = str(value or "").strip()
+    return None if not text else text if text.lower().startswith(("phase", "early")) else f"Phase {text}"
+
+
 def stamp_of(context: dict) -> str:
     return time.strftime("%Y%m%d-%H%M", time.localtime(context["generated_at"]))
 
@@ -248,7 +261,7 @@ def text_lines(text: str, style=TEXT) -> list:
 
 
 def meta_block(rows: list[tuple[str, str]]) -> list:
-    data = [[p(pdf_text(label), META_LABEL), p(pdf_text(value))] for label, value in rows if value]
+    data = [[p(pdf_text(label), META_LABEL), p(pdf_text(clip(value, 3000)))] for label, value in rows if value]
     return [table(data, [96, WIDTH - 96], header=0)]
 
 
@@ -299,7 +312,7 @@ def scores_line(context: dict, row: dict, v: dict) -> list:
             if answer:
                 status = str(answer.get("evidence_status") or "").replace("_", " ")
                 data.append([p(pdf_text(label)), p(f"{pdf_text(answer.get('answer'))}<br/><font color='#6b7280'>"
-                                                   f"{pdf_text(status)}</font>"), p(pdf_text(answer.get("reason")))])
+                                                   f"{pdf_text(status)}</font>"), p(pdf_text(clip(answer.get("reason"))))])
         out += [Spacer(1, 3), table(data, [150, 62, WIDTH - 212])]
     if v["excluded_answer"]:
         out.append(Paragraph('"Is this patient clearly excluded from this cohort?" (common criteria): '
@@ -345,7 +358,8 @@ def build_pdf(context: dict, story: list, *, title: str, header_left: str) -> by
     doc = SimpleDocTemplate(buffer, pagesize=PAGE, leftMargin=MARGIN, rightMargin=MARGIN, topMargin=36 + drop,
                             bottomMargin=34, title=title, author="MatchMiner-AI", subject=title,
                             creator="MatchMiner-AI dashboard")
-    decorate = page_decorator(PAGE, header_left=header_left, header_right=f"Generated {stamp(context['generated_at'])}",
+    decorate = page_decorator(PAGE, header_left=clip(header_left, 95),
+                              header_right=f"Generated {stamp(context['generated_at'])}",
                               footer=FOOTER, banner=context["banner"])
     doc.build(story, onFirstPage=decorate, onLaterPages=decorate)
     return buffer.getvalue()
@@ -375,7 +389,7 @@ def patients_pdf(context: dict) -> bytes:
     if unit.get("edited"):
         story.append(Paragraph("Criteria edited on Trial management", TEXT))
     story.append(Paragraph(pdf_text(trial.get("short_title")), TEXT))
-    facts = [trial.get("protocol_no"), trial.get("nct_id"), f"Phase {trial['phase']}" if trial.get("phase") else None,
+    facts = [trial.get("protocol_no"), trial.get("nct_id"), phase_text(trial.get("phase")),
              f"{context.get('pi_label') or 'Site PI'}: {trial['site_pi']}" if trial.get("site_pi") else None,
              trial.get("center"),
              "Protocol cohort" if cohort.get("version") == "protocol" else "CT.gov cohort"]
@@ -505,7 +519,7 @@ def trials_pdf(context: dict) -> bytes:
         v, cohort = view(context, row), row["cohort"]
         trial = cohort.get("trial") or {}
         ids = " · ".join(str(x) for x in (trial.get("protocol_no"), trial.get("nct_id"),
-                                          f"Phase {trial['phase']}" if trial.get("phase") else None) if x)
+                                          phase_text(trial.get("phase"))) if x)
         pi = trial.get("site_pi") or trial.get("overall_pi")
         data.append([p(str(i), CELL_RIGHT),
                      p(f"<b>{pdf_text(trial.get('short_title'))}</b><br/>{pdf_text(ids)}"
@@ -523,7 +537,7 @@ def trials_pdf(context: dict) -> bytes:
         v, cohort = view(context, row), row["cohort"]
         trial = cohort.get("trial") or {}
         facts = [f"Protocol {trial['protocol_no']}" if trial.get("protocol_no") else None, trial.get("nct_id"),
-                 f"Phase {trial['phase']}" if trial.get("phase") else None, trial.get("status"),
+                 phase_text(trial.get("phase")), trial.get("status"),
                  f"Managed by {trial['center']}" if trial.get("center") else None,
                  f"{pi_label}: {trial['site_pi']}" if trial.get("site_pi") else
                  f"Overall PI: {trial['overall_pi']}" if trial.get("overall_pi") else None]

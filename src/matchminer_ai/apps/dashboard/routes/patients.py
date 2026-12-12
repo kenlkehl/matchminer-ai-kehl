@@ -293,8 +293,8 @@ def router(state: DashState) -> APIRouter:
     def decision_label() -> str:
         d = state.decisions
         if d.local:
-            return f"MatchMiner-AI decision model ({d.why}; fingerprint {str(d.fingerprint)[:12]})"
-        return f"MatchMiner-AI decision model ({d.model}{f' @ {d.revision[:8]}' if d.revision else ''})"
+            return f"MatchMiner-AI decision model: {d.why}, fingerprint {str(d.fingerprint)[:12]}"
+        return f"MatchMiner-AI decision model: {d.model}{f' @ {d.revision[:8]}' if d.revision else ''}"
 
     def export_scores(body: ExportBody, pairs: list, request: Request):
         """(decision-model scores, LLM answers, the scorer's label) for the rows, one list per scorer."""
