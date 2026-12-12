@@ -8,6 +8,7 @@ The PDFs use reportlab's built-in Helvetica only, whose WinAnsi encoding lacks m
 """
 from __future__ import annotations
 
+import re
 import time
 import unicodedata
 from xml.sax.saxutils import escape
@@ -103,9 +104,14 @@ def winansi(value) -> str:
     return "".join(out)
 
 
+# A Markdown escape before punctuation (ClinicalTrials.gov's criteria arrive as "\\>= 18"): printed without it.
+MARKDOWN_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!<>=|~])")
+
+
 def pdf_text(value, *, breaks: bool = False) -> str:
-    """Free text for ``Paragraph`` markup: drawable (``winansi``), then escaped; ``breaks`` keeps its line breaks."""
-    text = escape(winansi(value))
+    """Free text for ``Paragraph`` markup: Markdown escapes before punctuation dropped, drawable (``winansi``), then
+    escaped; ``breaks`` keeps its line breaks."""
+    text = escape(winansi(MARKDOWN_ESCAPE.sub(r"\1", str(value if value is not None else ""))))
     return text.replace("\r\n", "\n").replace("\n", "<br/>") if breaks else text
 
 

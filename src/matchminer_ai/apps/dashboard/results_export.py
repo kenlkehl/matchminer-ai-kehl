@@ -394,8 +394,7 @@ def patients_pdf(context: dict) -> bytes:
              trial.get("center"),
              "Protocol cohort" if cohort.get("version") == "protocol" else "CT.gov cohort"]
     story.append(Paragraph(pdf_text(" · ".join(str(f) for f in facts if f)), SMALL))
-    story += criteria_block(cohort.get("items") or [])
-    # The results table.
+    # The results table (before the criteria, which can run to pages).
     screened = records is not None
     columns = [("#", 18, True), ("Patient", 0, False), ("Match", 72, False),
                *([] if llm else [("P(reasonable)", 56, True)]), ("Matches based on", 76, False),
@@ -410,6 +409,9 @@ def patients_pdf(context: dict) -> bytes:
                      *([p(pdf_text(records_text(row.get("records"))))] if screened else [])])
     story += [CondPageBreak(120), Paragraph("Results", H2)]
     story += results_table(columns, data) if data else [Paragraph("No results are shown.", TEXT)]
+    # The cohort's criteria.
+    if cohort.get("items"):
+        story += [CondPageBreak(120), Paragraph("Cohort criteria", H2), *criteria_block(cohort["items"])]
     # A section per patient.
     if rows:
         story.append(Paragraph("Patients in detail", H2))
