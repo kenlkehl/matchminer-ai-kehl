@@ -4,7 +4,9 @@ A cache is one directory (0700; files 0600) built by the preprocess_population c
 
   manifest.json      format, source database, counts and the TrialSpace identity
   summaries.parquet  patient_id, cancer_history_summary,
-                     general_exclusion_criteria_evidence, summary_sha256, note_count
+                     general_exclusion_criteria_evidence, summary_sha256, note_count,
+                     and from summary files that have them, new_treatment_reasonable_text
+                     and new_treatment_reasonable_as_of (the New treatment reasonable section)
   embeddings.npy     float32 TrialSpace vectors; row i belongs to summaries row i
   notes.parquet      patient_id, note_text, note_date, note_type, sorted by patient
                      in small row groups so matched patients' notes load quickly
@@ -40,6 +42,10 @@ VERSION = 1
 FILES = ("summaries.parquet", "embeddings.npy", "notes.parquet")
 NOTE_ROW_GROUP = 2000
 NOTE_COLUMNS = ["patient_id", "note_text", "note_date", "note_type"]
+SUMMARY_COLUMNS = ["patient_id", "cancer_history_summary", "general_exclusion_criteria_evidence"]
+# The New treatment reasonable section and the date it describes, kept when the summary files have them (summaries
+# made since the section was added). Nothing embeds them; real mode shows them with the patient.
+NEW_TREATMENT_COLUMNS = ["new_treatment_reasonable_text", "new_treatment_reasonable_as_of"]
 
 
 def _notes_schema():
@@ -191,8 +197,8 @@ def build_population_cache(settings, output, *, database=None, summaries=None, b
         if embeddings.patient_ids != tuple(summaries.patient_id):
             raise InputError("Embeddings do not align with the cached summaries.")
         summaries["summary_sha256"] = embeddings.summary_sha256
-        summaries[["patient_id", "cancer_history_summary", "general_exclusion_criteria_evidence",
-                   "summary_sha256", "note_count"]].to_parquet(
+        summaries[[*SUMMARY_COLUMNS, "summary_sha256", "note_count",
+                   *(c for c in NEW_TREATMENT_COLUMNS if c in summaries.columns)]].to_parquet(
             partial / "summaries.parquet", index=False, compression="zstd")
         np.save(partial / "embeddings.npy", embeddings.vectors)
         manifest = {
@@ -254,7 +260,8 @@ def _summary_files(settings, value):
 
 
 def _read_summary_files(files):
-    """patient_id, cancer_history_summary and general_exclusion_criteria_evidence of every file.
+    """patient_id, cancer_history_summary and general_exclusion_criteria_evidence of every file, plus the New
+    treatment reasonable columns where the files have them (empty for files without).
 
     patient_id must be the database's numeric MRN, since the patients' notes are read by it.
     """
@@ -265,14 +272,18 @@ def _read_summary_files(files):
         names = set(pq.ParquetFile(path).schema_arrow.names)
         if not {"patient_id", "cancer_history_summary"} <= names:
             raise InputError(f"{path.name} has no patient_id and cancer_history_summary columns.")
-        columns = ["patient_id", "cancer_history_summary"] + (
-            ["general_exclusion_criteria_evidence"] if "general_exclusion_criteria_evidence" in names else [])
+        columns = ["patient_id", "cancer_history_summary"] + [
+            c for c in ("general_exclusion_criteria_evidence", *NEW_TREATMENT_COLUMNS) if c in names]
         frames.append(pd.read_parquet(path, columns=columns))
     summaries = pd.concat(frames, ignore_index=True)
     if "general_exclusion_criteria_evidence" not in summaries:
         summaries["general_exclusion_criteria_evidence"] = ""
     summaries["general_exclusion_criteria_evidence"] = (
         summaries.general_exclusion_criteria_evidence.fillna("").astype(str))
+    for column in NEW_TREATMENT_COLUMNS:
+        if column in summaries:
+            summaries[column] = [None if not isinstance(v, str) or not v.strip() else v.strip()
+                                 for v in summaries[column]]
     summaries = summaries.loc[summaries.cancer_history_summary.notna()]
     summaries["patient_id"] = summaries.patient_id.astype(str).str.strip()
     if not summaries.patient_id.str.fullmatch(r"\d+").all():
@@ -423,7 +434,7 @@ def open_cache(settings, value=None, expected=None):
                 encoder_identity=manifest["embedding"]["encoder_identity"],
             ))
             cache = PopulationCache(path, manifest, key[1], summaries[[
-                "patient_id", "cancer_history_summary", "general_exclusion_criteria_evidence"
+                *SUMMARY_COLUMNS, *(c for c in NEW_TREATMENT_COLUMNS if c in summaries.columns)
             ]], embeddings)
             # One population is held at a time; each is several hundred megabytes.
             _LOADED.clear()

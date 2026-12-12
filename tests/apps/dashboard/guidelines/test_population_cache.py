@@ -242,7 +242,9 @@ def test_summaries_can_come_from_parquet_files(tmp_path, fake_trialspace):
     folder = tmp_path / "summaries"
     folder.mkdir()
     pd.DataFrame(dict(patient_id=["101"], cancer_history_summary=["  Fabricated serial lung summary "],
-                      general_exclusion_criteria_evidence=[None])).to_parquet(folder / "bucket-001.parquet")
+                      general_exclusion_criteria_evidence=[None],
+                      new_treatment_reasonable_text=["No: fabricated therapy ongoing."],
+                      new_treatment_reasonable_as_of=["2026-01-02"])).to_parquet(folder / "bucket-001.parquet")
     # 103's only note is blank; 104 has notes but no current database summary.
     pd.DataFrame(dict(patient_id=["103", "104"], cancer_history_summary=[
         "Fabricated serial breast summary", "Fabricated serial other summary"])).to_parquet(
@@ -260,6 +262,16 @@ def test_summaries_can_come_from_parquet_files(tmp_path, fake_trialspace):
     assert manifest["source"]["summary_files"]["files"] == 2
     assert manifest["source"]["excluded_without_notes_count"] == 1
     assert set(pd.read_parquet(output / "notes.parquet").patient_id) == {"101", "104"}
+    # The New treatment reasonable section is kept where a file has it and reaches real mode's patients.
+    assert cached.new_treatment_reasonable_text.iloc[0] == "No: fabricated therapy ongoing."
+    assert pd.isna(cached.new_treatment_reasonable_text.iloc[1])
+    from matchminer_ai.apps.dashboard.core.population_corpus import PopulationCorpus
+    from matchminer_ai.apps.dashboard.guidelines.population_cache import open_cache
+
+    patients = PopulationCorpus(open_cache(settings)).patients
+    assert (patients[0]["new_treatment"], patients[0]["new_treatment_as_of"]) == (
+        "No: fabricated therapy ongoing.", "2026-01-02")
+    assert "new_treatment" not in patients[1]
 
     pd.DataFrame(dict(patient_id=["101"], cancer_history_summary=["Again"])).to_parquet(
         folder / "bucket-003.parquet")

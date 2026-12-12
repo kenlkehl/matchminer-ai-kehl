@@ -680,7 +680,10 @@ with `patient_summary` (`mrn`, `patient_summary`, `patient_boilerplate`, `is_cur
 `mrn`, `rpt_text`, `narrative_text`, `event_date`, `note_source`) tables:
 
 - `python -m matchminer_ai.apps.dashboard.guidelines.preprocess_population` builds the cache (0700, with 0600 files)
-  beside the database; `--limit N` builds it for a seeded sample of N patients.
+  beside the database; `--limit N` builds it for a seeded sample of N patients. `--summaries` takes the summaries
+  from a `summarize_patients` run's Parquet files instead of `patient_summary`; their New treatment reasonable section
+  (`new_treatment_reasonable_text`, `new_treatment_reasonable_as_of`) is kept, when they have it, and shown with the
+  patient.
 - `python -m matchminer_ai.apps.dashboard.guidelines.preprocess_extractions` builds structured extraction records for
   the Structured data view, the extraction-based workup checks and criteria screening (`--phi` for a population
   cache; `--population-sample` for synthetic mode's default Population sample). Every note goes to the LLM endpoint
