@@ -363,6 +363,7 @@ def find_trial_centric_cutoff(
     initial_cutoff_proportion: float = DEFAULT_INITIAL_CUTOFF_PROPORTION,
     config: MMAIConfig | None = None,
     progress_callback: TrialCentricCutoffProgress | None = None,
+    scorer: Callable[[pd.DataFrame], pd.DataFrame] | None = None,
 ) -> TrialCentricCutoffResult:
     """Find how many TrialSpace-ranked patients should receive the full match checks.
 
@@ -402,6 +403,11 @@ def find_trial_centric_cutoff(
         Package configuration passed to the selected checker.
     progress_callback : callable, optional
         Called after each iteration as ``(completed, maximum, message)``.
+    scorer : callable, optional
+        Scores a probe window instead of ``score_match_quality`` (or ``score_match_quality_with_llm``): called with
+        the window's rows of ``candidate_pairs`` and returning them in the same order with the method's score
+        column (``match_quality_reasonableness``, or ``llm_match_quality_score``). For callers that batch probes
+        of many cohorts' searches into one model call or reuse cached scores; the search is unchanged.
 
     Returns
     -------
@@ -421,6 +427,8 @@ def find_trial_centric_cutoff(
     ranked, trial_id = _prepare_ranked_candidates(candidate_pairs)
 
     def score_rows(rows: pd.DataFrame) -> pd.DataFrame:
+        if scorer is not None:
+            return scorer(rows)
         if method == "decision_model":
             return score_match_quality(
                 rows,

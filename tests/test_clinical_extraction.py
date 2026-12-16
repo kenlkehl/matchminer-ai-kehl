@@ -465,6 +465,58 @@ def test_extract_patient_records_merges_chunk_updates(config, monkeypatch, tmp_p
     assert len(backend.calls) == calls and again.record[0] == row.record
 
 
+def test_patient_records_segment_snapshots(config, monkeypatch, tmp_path):
+    """With segments, chunks end at each segment and the record after each segment is kept; a rerun reuses them."""
+    config.patient_extraction = {**config.patient_extraction, "chunk_tokens": 5000, "chunk_overlap_tokens": 20}
+    diagnosis = {
+        "item_id": "D1", "evidence": [{"note": 1, "quote": "Right upper lobe mass"}],
+        "primary_site": "lung", "histology": "", "grade": "", "diagnosis_date": "",
+        "stage_group": "", "t_category": "", "n_category": "", "m_category": "",
+        "stage_basis": "not_stated", "staging_system": "", "extent_at_diagnosis": "not_stated",
+    }
+    updated = {**diagnosis, "histology": "adenocarcinoma",
+               "evidence": [{"note": 2, "quote": "Adenocarcinoma, acinar predominant."}]}
+    notes = pd.DataFrame([
+        {"patient_id": "p1", "note_text": CT_REPORT, "note_date": "2024-03-01", "note_id": "ct", "tp": 1},
+        {"patient_id": "p1", "note_text": PATH_REPORT, "note_date": "2024-03-12", "note_id": "path", "tp": 2},
+        {"patient_id": "p1", "note_text": CLINIC_NOTE, "note_date": "2024-03-12", "note_id": "visit", "tp": 2},
+    ])
+    # Without segments the three short notes are one chunk, and there are no snapshots.
+    plain = FakeBackend({"PART 1 OF 1": [_patient_answer(diagnoses=[diagnosis])]})
+    install(monkeypatch, plain)
+    records = extract_patient_records(notes.drop(columns="tp"), config=config)
+    assert records.iloc[0].chunk_count == 1 and "segment_records" not in records
+
+    backend = FakeBackend({
+        "PART 1 OF 2": [_patient_answer(diagnoses=[diagnosis])],
+        "PART 2 OF 2": [_patient_answer(diagnoses=[updated])],
+    })
+    install(monkeypatch, backend)
+    records = extract_patient_records(notes, config=config, checkpoint_dir=tmp_path, segments="tp")
+    row = records.iloc[0]
+    assert row.chunk_count == 2 and row.extraction_status == "complete"
+    first = backend.calls[0][0][0].messages[0]["content"]
+    assert "[Note 1 | 2024-03-01]" in first and "[Note 2 |" not in first
+    snaps = row.segment_records
+    assert [(s["segment"], s["chunk_index"]) for s in snaps] == [(1, 0), (2, 1)]
+    assert snaps[0]["record"]["items"]["diagnoses"][0]["histology"] == ""
+    assert snaps[0]["record"]["note_count"] == 1 and snaps[0]["record"]["last_note_date"] == "2024-03-01"
+    assert snaps[1]["record"] == row.record and snaps[1]["record"]["note_count"] == 3
+
+    calls = len(backend.calls)
+    again = extract_patient_records(notes, config=config, checkpoint_dir=tmp_path, segments="tp")
+    assert len(backend.calls) == calls and again.iloc[0].segment_records == snaps
+
+    # A snapshot line written after the checkpoint's last save is dropped on resume.
+    from matchminer_ai.patients.extraction.patient_records import _read_snapshots
+    spath = next((tmp_path / "patient_records").glob("*.segments.jsonl"))
+    assert [e["segment"] for e in _read_snapshots(spath, 1)] == [1]
+
+    bad = notes.assign(tp=[2, 1, 2])
+    with pytest.raises(ValueError, match="must not decrease"):
+        extract_patient_records(bad, config=config, segments="tp")
+
+
 def test_checkpoint_writer_keeps_each_patients_latest_snapshot(tmp_path):
     from matchminer_ai.patients.extraction.patient_records import _CheckpointWriter
 

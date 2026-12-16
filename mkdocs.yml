@@ -31,7 +31,9 @@ nav:
       - Overview: training/index.md
       - Synthetic protocols: training/synthetic-protocols.md
       - OncoReasoning: training/oncoreasoning.md
-  - Evaluation: evaluation/index.md
+  - Evaluation:
+      - Overview: evaluation/index.md
+      - Grand retrospective: evaluation/grand-retrospective.md
   - Apps:
       - Dashboard overview: apps/dashboard-overview.md
       - Dashboard: apps/dashboard.md

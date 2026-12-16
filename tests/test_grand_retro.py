@@ -1,0 +1,294 @@
+"""The grand retrospective's pure helpers, on small fabricated tables (no models, no clinical data)."""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from matchminer_ai.evaluation.grand_retro import (
+    analysis,
+    extraction,
+    matching,
+    outcomes,
+    trials,
+)
+
+
+def _tp(rows):
+    frame = pd.DataFrame(rows, columns=["patient_id", "timepoint_index", "timepoint_date", "summary_key"])
+    frame["timepoint_date"] = pd.to_datetime(frame.timepoint_date)
+    frame["timepoint_id"] = [f"{p}_{k:04d}" for p, k in zip(frame.patient_id, frame.timepoint_index)]
+    return frame
+
+
+def test_timepoint_records_carry_forward_and_status():
+    records = pd.DataFrame({
+        "patient_id": ["1", "2"], "extraction_status": ["complete", "partial"], "failed_chunks": [[], [1]],
+        "segment_records": [[{"segment": 1, "chunk_index": 0, "record": {"a": 1}},
+                             {"segment": 3, "chunk_index": 2, "record": {"a": 3}}],
+                            [{"segment": 1, "chunk_index": 0, "record": {"b": 1}}]]})
+    tps = _tp([("1", 1, "2024-01-02", "x"), ("1", 2, "2024-02-02", "x"), ("1", 3, "2024-03-02", "x"),
+               ("2", 1, "2024-01-05", "y"), ("2", 2, "2024-01-06", "y")])
+    out = extraction.timepoint_records(records, tps)
+    assert list(out.snapshot_segment) == [1, 1, 3, 1, 1]
+    assert list(out.carried_forward) == [False, True, False, False, True]
+    assert json.loads(out.record_json.iloc[2]) == {"a": 3}
+    assert list(out.failed_chunks.iloc[3:]) == ["[1]", "[1]"]
+
+
+def test_linking_records_key_by_segment():
+    per_tp = pd.DataFrame({"patient_id": ["1", "1"], "timepoint_index": [1, 2],
+                           "record_json": [json.dumps({"diagnoses": []}), json.dumps({"diagnoses": [{"x": 1}]})]})
+    notes = pd.DataFrame({"patient_id": ["1", "1", "1"], "segment": [1, 2, 2]})
+    out = extraction.linking_records(notes, per_tp)
+    assert list(out.patient_id) == ["1~0001", "1~0002"]
+    assert out.record.iloc[1] == {"diagnoses": [{"x": 1}]}
+    assert extraction.linking_records(notes, None) is None
+
+
+def test_summarize_criteria_counts_and_lines():
+    lines = pd.DataFrame({
+        "summary_key": ["s", "s", "s", "t"], "cohort_trial_id": ["c", "c", "c", "c"],
+        "criterion_number": [1, 2, 3, 1], "criterion_type": ["inclusion", "exclusion", "exclusion", "inclusion"],
+        "boilerplate": [False, True, False, False], "criterion_pass_probability": [0.9, 0.2, 0.4, 0.8],
+        "criterion_clearly_fails": [False, True, True, False]})
+    out = matching.summarize_criteria(lines).set_index("summary_key")
+    assert out.loc["s", "criteria_lines"] == 3 and out.loc["s", "criteria_fail"] == 2
+    assert out.loc["s", "criteria_fail_key"] == 1 and out.loc["s", "criteria_fail_boilerplate"] == 1
+    assert out.loc["s", "criteria_fail_exclusion"] == 2 and out.loc["s", "criteria_fail_inclusion"] == 0
+    assert out.loc["s", "criteria_failing_lines"] == "[2, 3]"
+    assert out.loc["t", "criteria_fail"] == 0 and out.loc["t", "criteria_failing_lines"] == "[]"
+    assert out.loc["s", "criteria_min_pass_probability"] == pytest.approx(0.2)
+
+
+def test_pair_cache_resumes(tmp_path):
+    cache = matching.PairCache(tmp_path / "c", ["v"])
+    pairs = pd.DataFrame({"summary_key": ["a", "a", "b"], "cohort_trial_id": ["x", "y", "x"]})
+    assert len(cache.missing(pairs)) == 3
+    cache.add(pd.DataFrame({"summary_key": ["a"], "cohort_trial_id": ["x"], "v": [0.7]}))
+    again = matching.PairCache(tmp_path / "c", ["v"])
+    assert len(again.missing(pairs)) == 2
+    assert again.lookup(pairs).v.tolist()[0] == pytest.approx(0.7)
+
+
+def _vectors(keys, dim=4, seed=0):
+    rng = np.random.default_rng(seed)
+    return {k: (v / np.linalg.norm(v)).astype(np.float32) for k, v in zip(keys, rng.normal(size=(len(keys), dim)))}
+
+
+def test_patient_centric_candidates_respect_open_windows():
+    tps = _tp([("1", 1, "2024-01-10", "s1"), ("1", 2, "2024-06-10", "s2"), ("2", 1, "2024-06-10", "s3")])
+    cohorts = pd.DataFrame({"cohort_trial_id": ["A-cohort-0", "B-cohort-0", "C-cohort-0"], "trial_id": ["A", "B", "C"],
+                            "open_start": pd.to_datetime(["2023-01-01", "2024-03-01", "2025-01-01"]),
+                            "open_end": pd.to_datetime(["2024-12-31", "2024-12-31", "2025-12-31"])})
+    vectors = _vectors(["s1", "s2", "s3"])
+    cvec = _vectors(list(cohorts.cohort_trial_id), seed=1)
+    pairs, counts = matching.patient_centric_candidates(tps, vectors, cohorts, cvec, k=30)
+    by_tp = pairs.groupby("timepoint_id").trial_id.agg(set)
+    assert by_tp["1_0001"] == {"A"}
+    assert by_tp["1_0002"] == {"A", "B"} and by_tp["2_0001"] == {"A", "B"}
+    assert counts.set_index("timepoint_date").open_trials.tolist() == [1, 2]
+    pairs["reasonable"] = pairs.trial_id.eq("A")
+    pairs["eligible"] = False
+    lists = matching.timepoint_lists(tps, pairs, counts).set_index("timepoint_id")
+    assert lists.loc["1_0002", "reasonable_trials"] == ["A"] and lists.loc["1_0002", "n_eligible_trials"] == 0
+
+
+def test_trial_centric_rows_representatives_and_enrollees():
+    # Patient 1: two 2024 timepoints; patient 2: enrolled on trial A on 2024-06-01 (lookback 90 days).
+    tps = _tp([("1", 1, "2024-02-01", "p1a"), ("1", 2, "2024-05-01", "p1b"),
+               ("2", 1, "2024-01-15", "p2a"), ("2", 2, "2024-04-01", "p2b"), ("2", 3, "2024-05-20", "p2c"),
+               ("2", 4, "2024-07-01", "p2d"), ("3", 1, "2025-03-01", "p3a")])
+    cohorts = pd.DataFrame({"cohort_trial_id": ["A-cohort-0"], "trial_id": ["A"],
+                            "open_start": pd.to_datetime(["2023-01-01"]), "open_end": pd.to_datetime(["2025-12-31"])})
+    vectors = _vectors(tps.summary_key)
+    cvec = {"A-cohort-0": vectors["p1b"].copy()}       # p1b is patient 1's most similar timepoint
+    enroll = pd.DataFrame({"patient_id": ["2"], "trial_id": ["A"], "enroll_dt": pd.to_datetime(["2024-06-01"])})
+    out, cutoffs = matching.trial_centric_rows(tps, None, vectors, cohorts, cvec, enroll, [2024, 2025], "cpu",
+                                               "exhaustive", None, None)
+    assert cutoffs.empty
+    y24 = out[out.year == 2024]
+    reps = y24[y24.representative].set_index("patient_id")
+    assert reps.loc["1", "timepoint_id"] == "1_0002"
+    # Patient 2's 2024 qualifying timepoints are within 90 days before enrollment: 04-01 and 05-20, not 01-15/07-01.
+    p2 = y24[y24.patient_id == "2"]
+    assert set(p2.timepoint_id) == {"2_0002", "2_0003"} and p2.enrolled_on_trial.all()
+    assert int(p2.representative.sum()) == 1
+    assert sorted(reps["rank"]) == [1, 2] and set(reps.ranked) == {2}
+    # 2025: patient 3 only (patient 2 enrolled in 2024 is left out).
+    y25 = out[out.year == 2025]
+    assert set(y25.patient_id) == {"3"} and not y25.enrolled_on_trial.any()
+
+
+def test_qualifying_hits_years_and_lookback():
+    pairs = pd.DataFrame({
+        "patient_id": ["1", "2", "2", "2", "3"], "trial_id": ["A"] * 5, "cohort_trial_id": ["A-cohort-0"] * 5,
+        "timepoint_date": pd.to_datetime(["2024-05-01", "2024-03-01", "2024-12-20", "2025-02-01", "2025-06-01"])})
+    enroll = pd.DataFrame({"patient_id": ["2", "3"], "trial_id": ["A", "A"],
+                           "enroll_dt": pd.to_datetime(["2025-01-10", "2024-08-01"])})
+    out = matching.qualifying_hits(pairs, enroll, [2024, 2025])
+    got = sorted((r.patient_id, r.timepoint_date.strftime("%Y-%m-%d"), r.year, r.enrolled_on_trial)
+                 for r in out.itertuples())
+    assert got == [("1", "2024-05-01", 2024, False),
+                   ("2", "2024-03-01", 2024, False),      # before enrolling the next year: a 2024 non-enrollee
+                   ("2", "2024-12-20", 2024, False),
+                   ("2", "2024-12-20", 2025, True)]       # in the lookback of the 2025 enrollment
+    # Patient 2's 2025-02-01 is after enrolling; patient 3 enrolled in 2024, so 2025 does not count.
+
+
+def test_recode_demographics_levels():
+    frame = pd.DataFrame({
+        "age_at_timepoint": [45, 70, np.nan], "gender_nm": ["FEMALE", "MALE", "UNKNOWN"],
+        "sex_at_birth_nm": [None, None, "Female"],
+        "derived_race_nm": ["White", "Black or African American/White", "Unknown - Declined"],
+        "hispanic_ind": ["N", "Y", None], "prim_lang_nm": ["ENGLISH", "SPANISH", "UNKNOWN - NOT SPECIFIED"],
+        "marital_status_nm": ["MARRIED/CIVIL UNION", "WIDOWED", "UNAVAILABLE"],
+        "payer_at_dx": ["Private Ins: Managed care, HMO, PPO", "Medicare with Medicaid eligibility", "Insurance status unknown"], "miles_from_longwood": [5, 30, None],
+        "patient_mychart_status": ["Activated", "Inactivated", None]})
+    out = analysis.recode_demographics(frame)
+    assert list(out.age_group) == ["<50", "65-74", "Unknown"]
+    assert list(out.sex) == ["Female", "Male", "Female"]
+    assert list(out.race) == ["White", "Other/multiple", "Unknown"]
+    assert list(out.ethnicity) == ["Non-Hispanic", "Hispanic", "Unknown"]
+    assert list(out.language) == ["English", "Non-English", "Unknown"]
+    assert list(out.marital) == ["Married/partnered", "Not married/partnered", "Unknown"]
+    assert list(out.distance) == ["<10 mi", "25-49 mi", "Unknown"]
+    assert list(out.payer) == ["Private", "Medicaid", "Other/unknown"]
+    assert list(out.portal) == ["Active", "Not active", "Unknown"]
+
+
+def test_two_by_two_and_clustered_logit():
+    rng = np.random.default_rng(3)
+    n = 600
+    x = rng.integers(0, 2, n)
+    y = (rng.random(n) < np.where(x == 1, 0.4, 0.1)).astype(int)
+    frame = pd.DataFrame({"ntr": x, "new_tx_30d": y, "patient_id": rng.integers(0, 150, n).astype(str),
+                          "sex": rng.choice(["Female", "Male"], n)})
+    t = analysis.two_by_two(frame, "ntr", "new_tx_30d")
+    assert t["tp"] + t["fp"] + t["fn"] + t["tn"] == n
+    result = analysis.fit_logit(frame, "new_tx_30d ~ ntr * C(sex, Treatment(reference='Female'))")
+    assert result["ok"] and result["patients"] <= 150
+    row = result["table"].set_index("term").loc["ntr"]
+    assert row.odds_ratio > 2
+    tests = analysis.interaction_tests(result, ["sex"])
+    assert tests and tests[0]["terms"] == 1 and 0 <= tests[0]["p"] <= 1
+    bad = analysis.fit_logit(frame.assign(new_tx_30d=frame.ntr), "new_tx_30d ~ ntr")
+    assert "ok" in bad
+
+
+def test_outcome_window_is_after_the_timepoint():
+    tps = pd.DataFrame({"timepoint_id": ["1_0001"], "dfci_mrn": [1], "_t": pd.to_datetime(["2024-01-10"])})
+    events = pd.DataFrame({"dfci_mrn": [1, 1, 1], "event_dt": pd.to_datetime(["2024-01-10", "2024-02-09",
+                                                                               "2024-02-10"])})
+    hits = outcomes._in_window(tps, events, "event_dt", 30)
+    assert list(hits.event_dt.dt.strftime("%m-%d")) == ["02-09"]
+
+
+def test_trial_windows_union():
+    windows = pd.DataFrame({"nct_id": ["N1", "N1", "N2"], "protocol_number": ["a", "b", "c"],
+                            "open_start": pd.to_datetime(["2023-01-01", "2024-01-01", "2024-05-01"]),
+                            "open_end": pd.to_datetime(["2023-12-31", "2025-06-30", "2024-04-01"]),
+                            "window_source": ["accrual_dates"] * 3, "oncore_status": ["X", "Y", "Z"]})
+    out = trials.trial_windows(windows).set_index("nct_id")
+    assert list(out.index) == ["N1"]          # N2's window ends before it starts
+    assert out.loc["N1", "open_start"] == pd.Timestamp("2023-01-01")
+    assert out.loc["N1", "open_end"] == pd.Timestamp("2025-06-30")
+
+
+def _regs(rows):
+    frame = pd.DataFrame(rows, columns=["dfci_mrn", "registration_dt", "protocol_nbr", "masked"])
+    frame["registration_dt"] = pd.to_datetime(frame.registration_dt)
+    frame["protocol_nbr"] = frame.protocol_nbr.astype("Int64")
+    return frame
+
+
+def test_enrollment_events_sources():
+    protocols = pd.DataFrame({"protocol_nbr": [10, 20, 30], "nct_id": ["N10", "N20", "N30"]})
+    regs = _regs([(1, "2024-01-10", 10, False), (1, "2024-03-01", None, True), (2, "2024-05-01", None, True)])
+    plans = pd.DataFrame({"dfci_mrn": [1, 3], "protocol_nbr": [20, 30],
+                          "plan_start_dt": pd.to_datetime(["2024-03-05", "2024-07-01"])})
+    events = outcomes.enrollment_events(regs, plans, protocols)
+    got = {(r.dfci_mrn, r.source): r.nct_id for r in events.itertuples()}
+    assert got[(1, "registration")] == "N10"
+    assert got[(1, "masked_registration_plan")] == "N20"
+    assert pd.isna(got[(2, "masked_registration")])
+    assert got[(3, "research_plan")] == "N30"
+    # No unexplained research plan: the plan rows are all near a registration.
+    events = outcomes.enrollment_events(regs, plans[plans.dfci_mrn == 1], protocols)
+    assert set(events.source) == {"registration", "masked_registration_plan", "masked_registration"}
+
+
+def test_pair_cache_lookup_missing_and_order(tmp_path):
+    cache = matching.PairCache(tmp_path / "c", ["v", "w"])
+    cache.add(pd.DataFrame({"summary_key": ["a"], "cohort_trial_id": ["x"], "v": [0.5], "w": ["[]"]}))
+    pairs = pd.DataFrame({"summary_key": ["b", "a"], "cohort_trial_id": ["x", "x"], "other": [1, 2]})
+    out = cache.lookup(pairs)
+    assert list(out.other) == [1, 2] and pd.isna(out.v.iloc[0]) and out.v.iloc[1] == 0.5 and out.w.iloc[1] == "[]"
+    assert len(cache) == 1
+
+
+def test_probe_batcher_pools_concurrent_windows():
+    from concurrent.futures import ThreadPoolExecutor
+
+    calls = []
+
+    def score(rows):
+        calls.append(len(rows))
+        return rows.assign(match_quality_reasonableness=rows["rank"] / 100.0)
+
+    batcher = matching.ProbeBatcher(score, wait=0.5)
+    windows = [pd.DataFrame({"rank": list(range(i, i + 5))}) for i in range(0, 200, 5)]
+    with ThreadPoolExecutor(max_workers=40) as pool:
+        results = list(pool.map(batcher, windows))
+    batcher.close()
+    for window, result in zip(windows, results):
+        assert list(result.match_quality_reasonableness) == [r / 100.0 for r in window["rank"]]
+    assert sum(calls) == 200 and len(calls) < len(windows)
+
+
+def test_assign_batches_longest_first():
+    from matchminer_ai.evaluation.grand_retro.cohort import assign_batches
+
+    patients = np.arange(1, 11)
+    sizes = pd.Series([1, 9, 3, 9, 2, 7, 1, 1, 5, 4], index=patients)
+    out = assign_batches(patients, 3, seed=1, sizes=sizes)
+    assert list(sizes[out.dfci_mrn].values) == sorted(sizes.values, reverse=True)
+    assert list(out.batch) == ["b0000"] * 3 + ["b0001"] * 3 + ["b0002"] * 3 + ["b0003"]
+    random = assign_batches(patients, 3, seed=1)
+    assert sorted(random.dfci_mrn) == list(patients)
+    # ties keep the seeded random order
+    tied = out[sizes[out.dfci_mrn].values == 1].dfci_mrn.tolist()
+    assert tied == [p for p in random.dfci_mrn if sizes[p] == 1]
+
+
+def test_chain_demand_reads_the_journal_incrementally(tmp_path):
+    from matchminer_ai.evaluation.grand_retro.summaries import ChainDemand
+
+    folder = tmp_path / "b0000"
+    demand = ChainDemand(tmp_path, unknown=99)
+    assert demand.remaining("b0000") == 99                      # chunks not prepared yet
+    folder.mkdir()
+    pd.DataFrame({"patient_id": ["a", "a", "a", "b", "c"], "chunk_index": [0, 1, 2, 0, 0]}).to_parquet(
+        folder / "prepared_chunks.parquet")
+    assert demand.remaining("b0000") == 3
+    with open(folder / "chunk_journal.jsonl", "w") as f:
+        f.write(json.dumps({"patient_id": "b", "chunk_index": 0}) + "\n")
+        f.write(json.dumps({"patient_id": "a", "chunk_index": 0}) + "\n")
+        f.write('{"patient_id": "c", "chu')                       # a line being written
+    assert demand.remaining("b0000") == 2
+    with open(folder / "chunk_journal.jsonl", "a") as f:
+        f.write('nk_index": 0}\n')
+    assert demand(("root", "b0000")) == 1
+
+
+def test_run_elastic_admits_by_demand_and_collects_failures():
+    from matchminer_ai.evaluation.grand_retro.common import run_elastic
+
+    out = run_elastic(abs, [-1, -2, -3, -4, -5], cap=2, target=lambda: 4, demand=lambda job: 2, max_workers=3,
+                      poll=0.2)
+    assert out == [1, 2, 3, 4, 5]
+    with pytest.raises(RuntimeError, match="1 batch"):
+        run_elastic(int, ["1", "x", "3"], cap=1, target=lambda: 2, demand=lambda job: 0, max_workers=2, poll=0.2)

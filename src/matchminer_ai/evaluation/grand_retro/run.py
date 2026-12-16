@@ -1,0 +1,172 @@
+"""Run the grand retrospective's stages in order (each resumable and skipped once complete).
+
+Example (the 100-patient development sample; the LLM server is any OpenAI-compatible endpoint authorized for PHI,
+its model read from /v1/models unless --llm-model names it):
+
+  export MMAI_SITE_CONFIG=<site config>  HF_HUB_CACHE=<hub cache>  HF_HUB_OFFLINE=1
+  python -m matchminer_ai.evaluation.grand_retro.run --root <data root>/phi/grand_retro_v23/pilot100 \\
+      --sample-patients 100 --llm-url http://<server>:8000/v1 --device cuda:1
+
+Without --sample-patients every patient with a clinical note in the window is included. --stages picks a subset
+(comma-separated, in pipeline order); --until stops after one.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from .common import (
+    ANALYSIS,
+    COHORT,
+    EXTRACTION,
+    LLM_STAGES,
+    MATCHING,
+    OUTCOMES,
+    STAGES,
+    SUMMARIES,
+    TRIAL_COHORTS,
+    TRIALS,
+    log,
+    private,
+    run_root,
+)
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--root", required=True, help="run folder (under a PHI root)")
+    p.add_argument("--stages", default="all", help=f"comma-separated subset of {','.join(STAGES)}, or all")
+    p.add_argument("--until", choices=STAGES, help="stop after this stage")
+    # cohort
+    p.add_argument("--sample-patients", type=int, help="a seeded random sample of this many patients")
+    p.add_argument("--seed", type=int, default=23)
+    p.add_argument("--batch-patients", type=int, default=500)
+    p.add_argument("--batch-order", choices=["random", "longest_first"], default="random",
+                   help="longest_first: patients with the most timepoints in the first batches (large runs)")
+    p.add_argument("--threads", type=int, default=12)
+    # LLM stages
+    p.add_argument("--llm-url", help="OpenAI-compatible /v1 URL for summaries, extraction and trial cohorts")
+    p.add_argument("--llm-model", help="the served model id (default: the server's first /v1/models entry)")
+    p.add_argument("--llm-tokenizer", help="the local tokenizer for prompt budgets (default: the model id)")
+    p.add_argument("--concurrency", type=int, default=256,
+                   help="requests in flight to the LLM server (shared by --parallel-batches workers)")
+    p.add_argument("--timeout", type=float, default=3600.0, help="seconds per LLM request")
+    p.add_argument("--parallel-batches", type=int, default=1,
+                   help="summary and extraction batches run at once (worker processes sharing --concurrency); "
+                        "summaries then use continuous batching across batches")
+    p.add_argument("--batch-concurrency", type=int,
+                   help="summaries with --parallel-batches: requests one batch may have in flight (default "
+                        "max(concurrency / parallel batches, concurrency / 4))")
+    p.add_argument("--extraction-levels", default="patient,document",
+                   help="patient (per-timepoint records), document (study-window note records), or both")
+    p.add_argument("--reuse-trials-from", help="another run folder whose trials and trial_cohorts stages (which do "
+                   "not depend on the patients) to link instead of rebuilding")
+    # GPU stages
+    p.add_argument("--device", default="auto", help="torch device for TrialSpace and MatchEval (such as cuda:1)")
+    p.add_argument("--trial-centric", choices=["cutoff", "exhaustive", "both", "off"], default="cutoff",
+                   help="trial-side candidate scoring for the trial-centric view")
+    return p.parse_args(argv)
+
+
+def selected(args) -> list[str]:
+    names = list(STAGES) if args.stages == "all" else [s.strip() for s in args.stages.split(",") if s.strip()]
+    unknown = sorted(set(names) - set(STAGES))
+    if unknown:
+        raise SystemExit(f"Unknown stages: {unknown}")
+    if args.until:
+        names = [s for s in names if STAGES.index(s) <= STAGES.index(args.until)]
+    return [s for s in STAGES if s in names]
+
+
+def link_trial_stages(root, source) -> None:
+    """Link ``source``'s complete trials and trial_cohorts stages into ``root`` (where it has none yet)."""
+    from matchminer_ai.population.prepare import completed_receipt
+
+    from .common import KIND
+
+    for name in (TRIALS, TRIAL_COHORTS):
+        target, origin = root / name, source / name
+        if target.exists() or target.is_symlink():
+            continue
+        completed_receipt(origin, KIND.format(name))       # refuses an incomplete stage
+        target.symlink_to(origin.resolve(), target_is_directory=True)
+        log(f"Linked stage {name} from another run folder")
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    private()
+    root = run_root(args.root)
+    if args.reuse_trials_from:
+        link_trial_stages(root, run_root(args.reuse_trials_from))
+    connection = None
+    for name in selected(args):
+        log(f"=== stage {name}")
+        if name in LLM_STAGES and connection is None:
+            if not args.llm_url:
+                raise SystemExit(f"--llm-url is needed for {name}")
+            from .common import llm_connection
+
+            connection = llm_connection(args.llm_url, args.llm_model, args.llm_tokenizer)
+            log(f"LLM: {connection.model}")
+        if name == COHORT:
+            from .cohort import build_cohort
+
+            receipt = build_cohort(root, sample=args.sample_patients, seed=args.seed,
+                                   batch_patients=args.batch_patients, threads=args.threads,
+                                   batch_order=args.batch_order)
+        elif name == SUMMARIES:
+            from .summaries import build_summaries
+
+            receipt = build_summaries(root, connection, concurrency=args.concurrency, timeout=args.timeout,
+                                      parallel=args.parallel_batches, batch_concurrency=args.batch_concurrency)
+        elif name == EXTRACTION:
+            from .extraction import build_extraction
+
+            receipt = build_extraction(root, connection, levels=tuple(args.extraction_levels.split(",")),
+                                       concurrency=args.concurrency, timeout=args.timeout,
+                                       parallel=args.parallel_batches)
+        elif name == OUTCOMES:
+            from .outcomes import build_outcomes
+
+            receipt = build_outcomes(root)
+        elif name == TRIALS:
+            from .trials import build_trials
+
+            receipt = build_trials(root)
+        elif name == TRIAL_COHORTS:
+            from .trials import build_trial_cohorts
+
+            receipt = build_trial_cohorts(root, connection, concurrency=args.concurrency, timeout=args.timeout)
+        elif name == MATCHING:
+            from .matching import build_matching
+
+            receipt = build_matching(root, device=args.device, trial_centric=args.trial_centric)
+        elif name == ANALYSIS:
+            from .analysis import build_analysis
+
+            receipt = build_analysis(root)
+        log(f"stage {name} complete: {receipt.get('content', {}) if isinstance(receipt, dict) else ''}"[:2000])
+    return 0
+
+
+def _masked_main() -> int:
+    """``main``, with a failure's traceback printed with digit runs masked (no record numbers in logs)."""
+    import traceback
+
+    from .common import mask
+
+    try:
+        return main()
+    except SystemExit:
+        raise
+    except BaseException:
+        text = "\n".join(line for line in traceback.format_exc().splitlines()
+                          if not line.lstrip().startswith("Original Line"))
+        print(mask(text), file=sys.stderr, flush=True)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(_masked_main())

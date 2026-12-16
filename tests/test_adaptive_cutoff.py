@@ -333,3 +333,19 @@ def test_find_trial_centric_cutoff_accepts_historical_space_columns(monkeypatch)
     # Every probe is judged reasonable, whatever its low match score: the whole ranking passes.
     assert result.cutoff == 8
     assert "space_trial_id" in result.scored_candidates
+
+
+def test_find_trial_centric_cutoff_uses_a_custom_scorer(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AssertionError("the default checker must not run when a scorer is given")
+
+    monkeypatch.setattr("matchminer_ai.matching.adaptive_cutoff.score_match_quality", refuse)
+    calls: list[int] = []
+
+    def scorer(rows):
+        calls.append(len(rows))
+        return rows.assign(match_quality_reasonableness=[0.9 if r <= 20 else 0.1 for r in rows["rank"]])
+
+    result = find_trial_centric_cutoff(_ranked_candidates(64), scorer=scorer)
+    assert calls and sum(calls) == len(result.scored_candidates)
+    assert 15 <= result.cutoff <= 25

@@ -1,0 +1,86 @@
+# Grand retrospective
+
+`matchminer_ai.evaluation.grand_retro` runs the v23 pipeline over every patient of an institution's EHR extract who
+had a clinical note in the study window (2024-2025), at **every timepoint** (each day with a new clinical note), and
+relates its outputs to what happened next:
+
+- Does the summary's **New treatment reasonable** call predict a new treatment start within 30 days, and do
+  demographic factors modify that association?
+- Which DFCI trials open at the timepoint did TrialSpace and MatchEval surface, and did the patient **enroll** on any
+  trial, or on one of those, within 30 days (90 as a sensitivity analysis)? In all timepoints, treatment-ready
+  timepoints and timepoints followed by a new treatment, and by demographic group.
+- **Per trial and year:** how many patients were potentially eligible, how many of them enrolled, and how many
+  enrolled without having been flagged.
+
+Like the other evaluations it reads and writes only under a PHI root, creates files 600 and directories 700, and logs
+counts (digit runs masked). Train/validation/test splits play no part. The trial universe drops the synthetic-training
+trial sample (no training trials in a real evaluation).
+
+## Running
+
+```bash
+export MMAI_SITE_CONFIG=<site config>  HF_HUB_CACHE=<hub cache>  HF_HUB_OFFLINE=1
+python -m matchminer_ai.evaluation.grand_retro.run --root <data root>/phi/grand_retro_<date>/pilot100 \
+    --sample-patients 100 --llm-url http://<server>:8000/v1 --device cuda:1
+```
+
+Without `--sample-patients` every eligible patient is included. `--stages` picks stages (comma-separated) and
+`--until` stops after one. Each stage writes a path-free `stage_receipt.json` last, is skipped once complete,
+refuses to overwrite a stage made with other settings, and resumes from its checkpoints. The LLM is any
+OpenAI-compatible server approved for PHI; its model is read from `/v1/models` unless `--llm-model` names it.
+TrialSpace-1226 and MatchEval-1226 are pinned at the preset's revisions and run on `--device`.
+
+The full cohort runs as below. Each patient's summaries form a serial chain, one LLM call per timepoint, so a batch
+lasts as long as its longest chain, and once only those chains are left, most of the batch's connections sit
+idle. `--batch-order longest_first` puts the patients with the most timepoints in the first batches, which start
+first. With `--parallel-batches` above 1, summaries run as continuous batching across batches:
+- each batch has at most `--batch-concurrency` requests in flight (default: the larger of `--concurrency` divided
+  by the number of parallel batches and a quarter of `--concurrency`);
+- its demand is the number of its patients with chunks left, read from its checkpoint journal;
+- the next batch starts whenever the running batches' total demand falls below `--concurrency`.
+
+On a shared server, writing a number into `<root>/llm_concurrency.txt` changes that target while the run is going.
+A later run can link the pilot's trial stages with `--reuse-trials-from`.
+
+```bash
+python -m matchminer_ai.evaluation.grand_retro.run --root <data root>/phi/grand_retro_<date>/full \
+    --stages cohort --batch-order longest_first
+python -m matchminer_ai.evaluation.grand_retro.run --root <data root>/phi/grand_retro_<date>/full \
+    --stages summaries --llm-url http://<server>:8000/v1 --concurrency 896 --parallel-batches 16
+```
+
+## Stages
+
+| Stage | What it does |
+| --- | --- |
+| `cohort` | Patients with a clinical note in the window (optionally a seeded sample), split into batches. Their clinical notes, imaging and pathology reports through the window's end; timepoints (days with a clinical note in the window); each note's `segment` (the first timepoint at or after it; history before the window belongs to the first). |
+| `summaries` | A serial summary current at every timepoint: the package's chunking helpers run per segment, so every timepoint ends a chunk, then `summarize_patient_notes` runs the chain unchanged; the summary after a timepoint's last chunk (`serial_trace`) is its summary. |
+| `extraction` | Patient-level records current at every timepoint (`extract_patient_records(..., segments="segment")` keeps the record after each segment), and note-level records of the study-window notes (`extract_document_records`), each linked to the patient record current at its own timepoint. |
+| `outcomes` | From the structured extract: new treatment (first dose of an antineoplastic agent never given before, NCIt C274 descendants by systemic route, or a therapeutic trial registration, treatment start or research plan start) and trial enrollment (registrations; masked registrations matched to research plans) in (T, T+30] and (T, T+90]; demographics and registry payer as of T. |
+| `trials` | Each OnCore therapeutic protocol's DFCI open window (accrual dates where known; otherwise first research plan or ctgov start through the extract if still accruing, else the last plan or ctgov completion), the union per NCT ID, and the cohorts of trials open in the window. |
+| `trial_cohorts` | Cohorts for universe trials without an earlier extraction, from their ctgov listings with `process_trials`. |
+| `matching` | Patient-centric: TrialSpace top 30 among the cohorts open on the timepoint's date, MatchEval reasonableness, then MatchEval's per-criterion check of the reasonable pairs (potentially eligible = reasonable and no line clearly failed). Trial-centric, per cohort and year: each patient's most similar qualifying timepoint, ranked, scored above the package's adaptive cutoff (`find_trial_centric_cutoff`) or exhaustively; enrollees' timepoints in the 90 days before enrolling are always scored. |
+| `analysis` | The analytic table; the 2x2 table and patient-clustered logistic regressions (crude, adjusted, and with the call interacting with each demographic factor, with joint Wald tests); enrollment rates and models per denominator; the per-trial, per-year table; `report.md`. |
+
+## Definitions
+
+The windows, cutoffs and code lists are in `grand_retro/definitions.py` and are part of every stage's identity.
+`ENROLLMENT_SENSITIVITY_DAYS` gives the 90-day results beside the 30-day ones.
+
+## Caveats
+
+- Enrollment is under-ascertained for protocols still active at the extract, whose registrations are masked; a
+  masked registration names its protocol only through a research chemotherapy plan starting 14 days before to 90
+  days after it.
+- The open-window rule is approximate where DFCI accrual dates are missing.
+- A timepoint's summary reads every note dated on or before it, including notes written later that day.
+- The trial-centric view represents a patient by one timepoint per cohort and year (the most similar), plus any
+  patient-centric hits at qualifying timepoints, unless run exhaustively.
+- Every model's row records whether its Wald inference can be trusted (`stable`, `unstable_because`): at least
+  10 of the rarer outcome per parameter, more patients than parameters, a full-rank cluster-robust covariance, and
+  no separation. The report marks unstable models as not interpretable. The interaction model has about twice the
+  adjusted model's parameters, so small samples (the 100-patient pilot) cannot support it.
+- The cutoff search scores a few windows of each cohort-year's ranking and then every patient above the cutoff.
+  It can miss reasonable patients ranked below the cutoff. `--trial-centric both` measures that recall
+  (`cutoff_recall_of_reasonable`); in a synthetic check with about 25 ranked patients per cohort-year it found 73%
+  of reasonable patients while scoring 10% of them.

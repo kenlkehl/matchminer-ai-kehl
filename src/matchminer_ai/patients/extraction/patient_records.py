@@ -385,6 +385,37 @@ def _resolve_settings(resolved: MMAIConfig) -> tuple:
     )
 
 
+def _segment_map(frame: pd.DataFrame, column: str) -> dict[str, dict[int, int]]:
+    """Each patient's segment by note number (the numbering of :func:`patient_note_list`), checked: integers that
+    never decrease in the patient's date order."""
+    if column not in frame:
+        raise ValueError(f"notes has no segment column {column!r}")
+    values = pd.to_numeric(frame[column], errors="coerce")
+    if values.isna().any() or (values % 1 != 0).any():
+        raise ValueError(f"segment column {column!r} must hold an integer for every note")
+    out: dict[str, dict[int, int]] = {}
+    for pid, group in values.astype("int64").groupby(frame.patient_id, sort=False):
+        segments = group.tolist()
+        if any(b < a for a, b in zip(segments, segments[1:])):
+            raise ValueError(f"segments must not decrease in date order (patient {pid!r} has one that does)")
+        out[str(pid)] = {number: segment for number, segment in enumerate(segments, 1)}
+    return out
+
+
+def _read_snapshots(path: Path | None, next_chunk: int) -> list[dict]:
+    """A patient's saved segment snapshots whose chunk was already recorded in its checkpoint (a line written after
+    the checkpoint's last save is dropped; that chunk runs again)."""
+    if path is None or not path.is_file():
+        return []
+    kept = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            entry = json.loads(line)
+            if entry["chunk_index"] < next_chunk:
+                kept.append(entry)
+    return kept
+
+
 def extract_patient_records(
     notes: pd.DataFrame,
     *,
@@ -393,6 +424,7 @@ def extract_patient_records(
     return_metadata: bool = False,
     return_qc: bool = False,
     progress_callback: Callable[[int, int], None] | None = None,
+    segments: str | None = None,
 ) -> pd.DataFrame | tuple:
     """Extract one structured record per patient from all of their notes.
 
@@ -426,6 +458,16 @@ def extract_patient_records(
     progress_callback : callable, optional
         Called as ``progress_callback(finished_chunks, total_chunks)`` before the
         first request and then every few seconds while requests run.
+    segments : str, optional
+        The name of an integer column of ``notes`` that splits each patient's
+        notes, in date order, into consecutive segments (such as the notes up to
+        each of a series of timepoints). Chunks then never span two segments, and
+        after each segment's last chunk the record built so far is kept as that
+        segment's snapshot: the record as of the segment's last note, built from
+        the same requests as the final record (no extra requests beyond the
+        chunk boundaries). Needs ``patient_extraction.prompt_tokens`` null. With
+        ``checkpoint_dir`` the snapshots are saved as they are made (one JSON
+        line each, beside the patient's checkpoint) and a rerun keeps them.
 
     Returns
     -------
@@ -434,6 +476,10 @@ def extract_patient_records(
         (``complete``, ``partial`` when a chunk failed or ungrounded items were
         dropped, or ``failed``), ``error``, ``note_count``, ``chunk_count``,
         ``failed_chunks``, ``item_count`` and ``record`` (None when failed).
+        With ``segments``, also ``segment_records``: one dict per finished
+        segment in order, ``segment``, ``chunk_index`` (its last chunk) and
+        ``record`` (the record through that segment's notes; a failed patient
+        keeps the snapshots of the segments finished before the failure).
     """
     resolved = config or load_default_preset()
     if not isinstance(resolved, MMAIConfig):
@@ -445,6 +491,9 @@ def extract_patient_records(
     frame, counts = normalize_notes(notes)
     debug = resolved.debug_mode
     folder = Path(checkpoint_dir) / CHECKPOINT_SUBDIR if checkpoint_dir is not None else None
+    if segments is not None and budget is not None:
+        raise ValueError(f"segments needs {SECTION}.prompt_tokens null (chunks are packed within each segment)")
+    note_segments = _segment_map(frame, segments) if segments is not None else {}
 
     patients = {
         str(pid): patient_note_list(group)
@@ -455,9 +504,17 @@ def extract_patient_records(
             "notes": [[n["note_id"], n["note_date"], n["note_type"], digest(n["text"])] for n in ns],
             "chunk_tokens": chunk_tokens, "overlap": overlap, "tokenizer": tokenizer_name,
             **({"prompt_budget": budget, "fragment_tokens": fragment_size} if budget is not None else {}),
+            **({"segments": [note_segments[pid][n["note_number"]] for n in ns]} if segments is not None else {}),
         })
         for pid, ns in patients.items()
     }
+    # With segments: each patient's snapshots so far, and the chunk index that ends each segment.
+    snapshots: dict[str, list[dict]] = {pid: [] for pid in patients} if segments is not None else {}
+    segment_ends: dict[str, dict[int, int]] = {}
+
+    def snapshot_path(pid):
+        path = paths.get(pid)
+        return None if path is None else path.with_name(path.stem + ".segments.jsonl")
     states: dict[str, dict[str, Any]] = {}
     reused = 0
     paths = {pid: folder / f"{digest(pid)[:32]}.json" for pid in patients} if folder is not None else {}
@@ -489,6 +546,12 @@ def extract_patient_records(
                 "failed_chunks": [], "dropped": 0, "attempts": {}, "status": "running",
                 "error": None, "path": path, "next_fragment": 0, "over_budget": 0,
             }
+        if segments is not None:
+            spath = snapshot_path(pid)
+            snapshots[pid] = _read_snapshots(spath, states[pid]["next_chunk"]) if saved is not None else []
+            if spath is not None and (spath.exists() or snapshots[pid]):
+                # Rewritten with the kept lines only, so later appends follow the checkpoint's chunk.
+                atomic_text(spath, "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in snapshots[pid]))
     pending = [pid for pid, s in states.items() if s["status"] == "running"]
     chunks: dict[str, list[list[dict]]] = {}
     # With a prompt budget: each patient's fragments, and the chunk of the request in flight.
@@ -501,7 +564,19 @@ def extract_patient_records(
         tokenizer = load_tokenizer(tokenizer_name)
 
     def prepared(pid, pieces):
-        if budget is None:
+        if segments is not None:
+            # Chunks are packed within each segment, so a segment's notes end with a chunk.
+            by_note = note_segments[pid]
+            chunks[pid], segment_ends[pid] = [], {}
+            run: list[dict] = []
+            for i, piece in enumerate(pieces):
+                run.append(piece)
+                if i + 1 == len(pieces) or by_note[pieces[i + 1]["note_number"]] != by_note[piece["note_number"]]:
+                    chunks[pid] += pack_fragments(run, chunk_tokens)
+                    segment_ends[pid][len(chunks[pid]) - 1] = by_note[piece["note_number"]]
+                    run = []
+            states[pid]["chunk_count"] = len(chunks[pid])
+        elif budget is None:
             chunks[pid] = pack_fragments(pieces, chunk_tokens)
             states[pid]["chunk_count"] = len(chunks[pid])
         else:
@@ -587,6 +662,30 @@ def extract_patient_records(
         s["status"] = "partial" if s["failed_chunks"] or s["dropped"] else "complete"
         save(pid)
 
+    def take_snapshot(pid, index):
+        """After chunk ``index``, the record so far, kept when the chunk ends a segment."""
+        segment = segment_ends.get(pid, {}).get(index)
+        if segment is None:
+            return
+        s = states[pid]
+        through = [n for n in patients[pid] if note_segments[pid][n["note_number"]] <= segment]
+        built = build_patient_record(
+            pid, s["state"], through, chunk_count=index + 1,
+            failed_chunks=[c for c in s["failed_chunks"] if c <= index], extensions=extensions,
+        )
+        if settings.ncit_agent_codes:
+            for item in built["items"].get("treatments", []):
+                item["agents_ncit"] = ncit_agent_codes(item["agents"], ncit_resource)
+        entry = {"segment": int(segment), "chunk_index": int(index), "record": built}
+        snapshots[pid].append(entry)
+        spath = snapshot_path(pid)
+        if spath is not None:
+            # Appended before the checkpoint that records this chunk is saved; a line ahead of the checkpoint is
+            # dropped on resume (_read_snapshots), and that chunk runs again.
+            spath.parent.mkdir(parents=True, exist_ok=True)
+            with spath.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
     model_metadata: dict[str, Any] = {}
     if pending:
         chunk_size, chunks_in_flight = settings.queue_shape
@@ -652,6 +751,8 @@ def extract_patient_records(
             s["next_chunk"] = index + 1
             if budget is not None:
                 s["next_fragment"] += len(current[pid])
+            if segments is not None:
+                take_snapshot(pid, index)
             save(pid)
             start(pid)
 
@@ -728,8 +829,9 @@ def extract_patient_records(
             "failed_chunks": list(s["failed_chunks"]),
             "item_count": sum(map(len, built["items"].values())) if built else 0,
             "record": built,
+            **({"segment_records": list(snapshots[pid])} if segments is not None else {}),
         })
-    result = pd.DataFrame(rows, columns=PATIENT_COLUMNS)
+    result = pd.DataFrame(rows, columns=PATIENT_COLUMNS + (["segment_records"] if segments is not None else []))
     statuses = {pid: s["status"] for pid, s in states.items()}
     metadata = {
         "package": package_metadata(),

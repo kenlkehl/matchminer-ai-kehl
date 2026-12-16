@@ -1,0 +1,259 @@
+"""Shared helpers of the grand retrospective: run layout, privacy, logging, stages and LLM settings.
+
+Nothing here prints clinical text or record numbers: ``log`` masks any run of six or more digits.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import urllib.request
+from pathlib import Path
+
+import pandas as pd
+
+from matchminer_ai.population.prepare import (
+    check_output_location,
+    completed_receipt,
+    run_stage,
+)
+
+COHORT, SUMMARIES, EXTRACTION, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, ANALYSIS = (
+    "cohort", "summaries", "extraction", "outcomes", "trials", "trial_cohorts", "matching", "analysis")
+STAGES = (COHORT, SUMMARIES, EXTRACTION, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, ANALYSIS)
+LLM_STAGES = (SUMMARIES, EXTRACTION, TRIAL_COHORTS)
+KIND = "grand-retro-{}"
+VERSION = "mmai-grand-retro-v1"
+
+
+def private() -> None:
+    """umask 077 for this process and its children: new files 600, new directories 700."""
+    os.umask(0o077)
+
+
+def mask(value) -> str:
+    return re.sub(r"\d{6,}", lambda m: "#" * len(m.group()), str(value))
+
+
+def log(message) -> None:
+    print(f"[{time.strftime('%Y-%m-%d %H:%M:%S %Z')}] {mask(message)}", flush=True)
+
+
+def run_root(path, *, synthetic: bool = False) -> Path:
+    """The run folder, checked to be under a PHI root (``population.prepare.check_output_location``)."""
+    root = check_output_location(path, synthetic=synthetic)
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return root
+
+
+def stage_dir(root, name) -> Path:
+    return Path(root) / name
+
+
+def receipt_id(root, name) -> str:
+    return completed_receipt(stage_dir(root, name), KIND.format(name))["receipt_id"]
+
+
+def stage(root, name, identity, work, *, upstream=None) -> dict:
+    """The package's stage protocol (complete: skipped; other settings: refused; receipt last)."""
+    return run_stage(stage_dir(root, name), KIND.format(name), {"version": VERSION, **identity}, work,
+                     upstream=upstream)
+
+
+def write_parquet(frame: pd.DataFrame, path) -> Path:
+    path = Path(path)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    frame.to_parquet(tmp, index=False)
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+    return path
+
+
+def write_json(obj, path) -> Path:
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=2, default=str) + "\n")
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+    return path
+
+
+def batch_done(path, token: str) -> bool:
+    """A batch output written under the stage settings ``token`` (its ``.done`` sidecar holds the token)."""
+    path = Path(path)
+    marker = path.with_name(path.name + ".done")
+    return path.exists() and marker.exists() and marker.read_text().strip() == token
+
+
+def mark_batch(path, token: str) -> None:
+    path = Path(path)
+    marker = path.with_name(path.name + ".done")
+    marker.write_text(token + "\n")
+    os.chmod(marker, 0o600)
+
+
+def run_batches(function, items, parallel: int) -> list:
+    """``function(item)`` for each item: in this process, or in ``parallel`` spawned worker processes (each LLM batch
+    then runs its own request pool, so one batch's long patient chains do not hold the others up)."""
+    if parallel <= 1 or len(items) <= 1:
+        return [function(item) for item in items]
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    with ProcessPoolExecutor(max_workers=min(parallel, len(items)),
+                             mp_context=multiprocessing.get_context("spawn"), initializer=private) as pool:
+        return list(pool.map(function, items))
+
+
+CONCURRENCY_FILE = "llm_concurrency.txt"
+
+
+def llm_target(root, default: int):
+    """A callable giving the requests in flight an elastic LLM stage aims for: the integer in
+    ``<root>/llm_concurrency.txt`` when there is one (read at every check, so a long run on a shared server can be
+    turned up or down without a restart), else ``default``."""
+    path = Path(root) / CONCURRENCY_FILE
+
+    def target() -> int:
+        try:
+            return max(1, int(path.read_text().strip()))
+        except (OSError, ValueError):
+            return int(default)
+    return target
+
+
+def run_elastic(function, jobs, *, cap: int, target, demand, max_workers: int, poll: float = 30.0,
+                label: str = "batch") -> list:
+    """``function(job)`` for each job, in order, in spawned worker processes: continuous batching across jobs.
+
+    A running job has at most ``cap`` requests in flight, and ``demand(job)`` bounds how many it can use now (its
+    patients with work left; at least ``cap`` before it has started). The next job starts whenever the running jobs'
+    total demand is below ``target()``, so a job's tail (its last few long patient chains) does not leave the rest of
+    its share of the server idle. At most ``max_workers`` jobs run at once. A failed job does not stop the others;
+    the failures are raised together at the end (each job resumes from its checkpoint on a rerun). Returns the
+    results in job order."""
+    import multiprocessing
+    from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+
+    pending = list(enumerate(jobs))[::-1]
+    results: list = [None] * len(jobs)
+    running: dict = {}
+    failures: list[str] = []
+    finished, last_status = 0, 0.0
+    with ProcessPoolExecutor(max_workers=max_workers, mp_context=multiprocessing.get_context("spawn"),
+                             initializer=private) as pool:
+        while pending or running:
+            load = sum(min(cap, max(0, int(demand(job)))) for _, job in running.values())
+            limit = target()
+            while pending and len(running) < max_workers and load < limit:
+                i, job = pending.pop()
+                running[pool.submit(function, job)] = (i, job)
+                load += cap
+                log(f"Started {label} {i + 1} of {len(jobs)} ({len(running)} running; demand {load}/{limit})")
+            if time.monotonic() - last_status >= 600:
+                log(f"{finished} of {len(jobs)} {label}es done, {len(running)} running, {len(pending)} waiting; "
+                    f"demand {load}/{limit}")
+                last_status = time.monotonic()
+            done, _ = wait(list(running), timeout=poll, return_when=FIRST_COMPLETED)
+            for future in done:
+                i, _ = running.pop(future)
+                try:
+                    results[i] = future.result()
+                    finished += 1
+                except Exception as exc:  # noqa: BLE001 - recorded, raised with the others at the end
+                    failures.append(f"{label} {i + 1}: {type(exc).__name__}: {mask(exc)[:300]}")
+                    log(f"{label} {i + 1} failed: {type(exc).__name__}")
+    if failures:
+        raise RuntimeError(f"{len(failures)} {label}(es) failed: " + "; ".join(failures))
+    return results
+
+
+def batches(root) -> list[str]:
+    """The cohort's patient batch names, in order."""
+    return json.loads((stage_dir(root, COHORT) / "batches.json").read_text())["batches"]
+
+
+def source_paths() -> dict:
+    """The EHR extract's folders (site config ``paths.retro_source_root``)."""
+    from matchminer_ai.site import load_site_config
+
+    root = load_site_config().get("paths.retro_source_root")
+    if not root:
+        raise ValueError("The site config has no paths.retro_source_root (the EHR extract).")
+    root = Path(root)
+    return {"root": root, "structured": root / "structured_data", "derived": root / "derived_data"}
+
+
+# --------------------------------------------------------------------------------------------------- LLM settings
+
+
+def served_model(endpoint: str, timeout: float = 15.0) -> str:
+    """The first model id an OpenAI-compatible server lists at /v1/models."""
+    url = endpoint.rstrip("/") + "/models"
+    with urllib.request.urlopen(url, timeout=timeout) as response:
+        data = json.load(response)
+    models = [m["id"] for m in data.get("data", [])]
+    if not models:
+        raise ValueError(f"{endpoint} lists no models")
+    return models[0]
+
+
+def llm_connection(endpoint: str, model: str | None = None, tokenizer: str | None = None):
+    """A connection to an OpenAI-compatible server (thinking on), its model read from the server unless named."""
+    from matchminer_ai.llm import connections
+
+    endpoint = connections.normalize_endpoint(endpoint)
+    model = model or served_model(endpoint)
+    return connections.Connection(connections.LOCAL_BACKEND, model, endpoint, tokenizer or model, True)
+
+
+def _base_config(connection, *, concurrency: int, timeout: float, cache_dir):
+    from matchminer_ai import load_default_preset
+
+    config = load_default_preset()
+    config.debug_mode = False
+    config.model_metadata_cache_dir = str(cache_dir)
+    config.remote.update(max_concurrent_requests=int(concurrency), request_timeout=float(timeout))
+    config.remote["adaptive_concurrency"] = {**(config.remote.get("adaptive_concurrency") or {}),
+                                             "initial": int(concurrency)}
+    return config
+
+
+def summary_config(connection, *, concurrency: int, timeout: float, cache_dir, prompt_workers: int | None = None):
+    """The ``patient`` section (serial summaries) on ``connection``, as the population review sets it.
+    ``prompt_workers``: prompt-building processes (default ``min(16, concurrency)``; not part of the identity)."""
+    from matchminer_ai.llm import connections
+
+    config = _base_config(connection, concurrency=concurrency, timeout=timeout, cache_dir=cache_dir)
+    connections.connect_patient_section(config, connection)
+    config.patient["prompt_build_workers"] = max(1, int(prompt_workers or min(16, int(concurrency))))
+    return config
+
+
+def extraction_config(connection, *, concurrency: int, timeout: float, cache_dir):
+    """The document and patient extraction sections on ``connection``."""
+    from matchminer_ai.llm import connections
+
+    config = _base_config(connection, concurrency=concurrency, timeout=timeout, cache_dir=cache_dir)
+    connections.connect_remote(config, connection)
+    for name in ("document_extraction", "patient_extraction"):
+        connections.connect_section(getattr(config, name), name, connection)
+    return config
+
+
+def trial_config(connection, *, concurrency: int, timeout: float, cache_dir):
+    """The ``trial`` section (ctgov cohort extraction, merge and line tags) on ``connection``."""
+    from matchminer_ai.llm import connections
+
+    config = _base_config(connection, concurrency=concurrency, timeout=timeout, cache_dir=cache_dir)
+    connections.connect_remote(config, connection)
+    connections.connect_section(config.trial, "trial", connection)
+    return config
+
+
+def llm_identity(connection) -> dict:
+    """What of a connection changes outputs: the model and tokenizer (not the endpoint's address)."""
+    return {"model": connection.model, "tokenizer": connection.tokenizer, "thinking": connection.thinking}
