@@ -356,3 +356,47 @@ def test_analytic_table_enrolled_on_each_list(tmp_path):
     assert frame.loc["1_0001", "enrolled_on_burden_30d"] and not frame.loc["1_0001", "enrolled_on_biomarker_30d"]
     assert frame.loc["2_0001", "enrolled_on_biomarker_90d"] and not frame.loc["2_0001", "enrolled_on_eligible_90d"]
     assert frame.loc["1_0001", "n_reasonable_trials"] == 2 and not frame.loc["2_0001", "any_eligible_trial"]
+
+
+def _run_with_a_worker(queue):
+    """A stand-in for a run: one spawned batch worker (started as the stages start theirs) busy for a minute."""
+    import multiprocessing
+    import os
+    import time
+    from concurrent.futures import ProcessPoolExecutor
+
+    from matchminer_ai.evaluation.grand_retro.common import worker_init
+
+    with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn"), initializer=worker_init) as pool:
+        queue.put(pool.submit(os.getpid).result())
+        pool.submit(time.sleep, 60)
+        time.sleep(60)
+
+
+def test_batch_workers_exit_when_their_run_is_killed():
+    import multiprocessing
+    import os
+    import signal
+    import time
+    from pathlib import Path
+
+    def gone(pid):
+        try:
+            state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+        except (FileNotFoundError, ProcessLookupError):
+            return True
+        return state in ("Z", "X")                    # exited, not yet reaped by init
+
+    ctx = multiprocessing.get_context("spawn")
+    queue = ctx.Queue()
+    run = ctx.Process(target=_run_with_a_worker, args=(queue,))
+    run.start()
+    worker = queue.get(timeout=120)
+    os.kill(run.pid, signal.SIGKILL)                   # the run dies without cleaning up
+    run.join(10)
+    deadline = time.monotonic() + 30
+    while not gone(worker) and time.monotonic() < deadline:
+        time.sleep(0.5)
+    if not gone(worker):
+        os.kill(worker, signal.SIGKILL)
+        pytest.fail("the batch worker outlived its run")

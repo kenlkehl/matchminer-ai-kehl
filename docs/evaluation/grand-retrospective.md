@@ -43,6 +43,8 @@ On a shared server, writing a number into `<root>/llm_concurrency.txt` changes t
 Every LLM stage also reads the server's vLLM `/metrics` every 15 seconds. While the server queues requests, its
 KV cache is nearly full, or it preempts requests, each client halves its limit, down to an eighth of its
 starting value. Limits grow again only when nothing is waiting, so a run gives way to the server's other users.
+To stop a run, stop its main process. Its batch workers check for it every 5 seconds and exit once it is gone,
+so killing the main process doesn't leave workers sending requests.
 A later run can link the pilot's trial stages with `--reuse-trials-from`.
 
 ```bash

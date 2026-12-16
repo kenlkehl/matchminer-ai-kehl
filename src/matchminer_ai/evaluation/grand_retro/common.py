@@ -33,6 +33,28 @@ def private() -> None:
     os.umask(0o077)
 
 
+#: Seconds between a batch worker's checks that the run that started it is still alive.
+PARENT_POLL_SECONDS = 5.0
+
+
+def worker_init() -> None:
+    """A batch worker process's start (``run_batches``, ``run_elastic``): ``private()``, and exit as soon as the run
+    that started it is gone. A worker whose run was killed (or crashed) would otherwise be adopted by init and go on
+    summarizing its batch, sending requests no one collects and appending to a journal a restarted run also writes.
+    The worker's own pools (prompt building) then end with it."""
+    import threading
+
+    private()
+    parent = os.getppid()
+
+    def watch() -> None:
+        while True:
+            time.sleep(PARENT_POLL_SECONDS)
+            if os.getppid() != parent:
+                os._exit(1)
+    threading.Thread(target=watch, name="grand-retro-parent-watch", daemon=True).start()
+
+
 def mask(value) -> str:
     return re.sub(r"\d{6,}", lambda m: "#" * len(m.group()), str(value))
 
@@ -104,7 +126,7 @@ def run_batches(function, items, parallel: int) -> list:
     from concurrent.futures import ProcessPoolExecutor
 
     with ProcessPoolExecutor(max_workers=min(parallel, len(items)),
-                             mp_context=multiprocessing.get_context("spawn"), initializer=private) as pool:
+                             mp_context=multiprocessing.get_context("spawn"), initializer=worker_init) as pool:
         return list(pool.map(function, items))
 
 
@@ -144,7 +166,7 @@ def run_elastic(function, jobs, *, cap: int, target, demand, max_workers: int, p
     failures: list[str] = []
     finished, last_status = 0, 0.0
     with ProcessPoolExecutor(max_workers=max_workers, mp_context=multiprocessing.get_context("spawn"),
-                             initializer=private) as pool:
+                             initializer=worker_init) as pool:
         while pending or running:
             load = sum(min(cap, max(0, int(demand(job)))) for _, job in running.values())
             limit = target()
