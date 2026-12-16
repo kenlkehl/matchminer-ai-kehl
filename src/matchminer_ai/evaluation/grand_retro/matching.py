@@ -6,8 +6,11 @@ cohorts open at DFCI on the timepoint's date (trials stage), the top ``TOP_K`` b
 (``generate_candidate_matches``) are scored with MatchEval's match questions (``score_match_quality_pairs``):
 **reasonable** = P(reasonable consideration) >= ``REASONABLE_CUTOFF``. Every reasonable pair's tagged criteria lines
 are then checked with MatchEval (``check_eligibility_criteria``): **potentially eligible** = reasonable and no line
-clearly failed (P(not clearly failing) < ``CRITERION_FAIL_CUTOFF`` on none). A timepoint's lists are the trials of
-its reasonable and potentially eligible cohorts.
+clearly failed (P(not clearly failing) < ``CRITERION_FAIL_CUTOFF`` on none). MatchEval's four other match questions
+(``QUESTIONS``: cancer type, burden, treatment history, biomarker) ask whether the cohort specifically requires that
+dimension and the patient documentedly meets it; a reasonable pair **matches** a question when P(yes) >=
+``QUESTION_CUTOFF`` (as the package's match score counts them only for reasonable pairs). A timepoint's lists are
+the trials of its reasonable and potentially eligible cohorts and of its cohorts matching each question.
 
 **Trial-centric (each cohort, each calendar year of the window).** A patient's qualifying timepoints for a cohort and
 year are those dated in the year while the trial was open; for a patient enrolled on the trial (first enrollment on
@@ -61,6 +64,12 @@ SCORE_CHUNK = 4096
 CRITERIA_CHUNK = 1024
 COHORT_BLOCK = 64
 TRIAL_CENTRIC_LOOKBACK_DAYS = 90
+#: MatchEval's specificity questions (``match_quality_<question>``) and the P(yes) at which a reasonable pair
+#: matches one (the package sets no cutoff for them; 0.5 as for reasonableness).
+QUESTIONS = ("cancer_type", "burden", "treatment_history", "biomarker")
+QUESTION_CUTOFF = 0.5
+#: A timepoint's trial lists: reasonable, potentially eligible, and matching each question.
+LIST_KINDS = ("reasonable", "eligible", *QUESTIONS)
 TRIAL_CENTRIC_MODES = ("cutoff", "exhaustive", "both", "off")
 
 
@@ -100,7 +109,8 @@ def models_identity(config) -> dict:
     return {"trialspace": [config.embedding["model_path"], config.embedding["revision"]],
             "matcheval": [dm["model_name"], dm.get("revision")],
             "reasonableness_cutoff": float(config.raw["match_quality"]["reasonableness_cutoff"]),
-            "criteria_fail_cutoff": float(config.raw["criteria_check"]["fail_cutoff"])}
+            "criteria_fail_cutoff": float(config.raw["criteria_check"]["fail_cutoff"]),
+            "question_cutoff": QUESTION_CUTOFF}
 
 
 def summary_key(history: str, evidence: str) -> str:
@@ -368,22 +378,26 @@ def patient_centric_candidates(tp, vectors, cohorts, cohort_vectors, k) -> tuple
     return pairs, pd.DataFrame(counts)
 
 
-def timepoint_lists(tp, pairs, counts) -> pd.DataFrame:
-    """Per timepoint: open cohorts and trials, and the trials of its reasonable and potentially eligible cohorts."""
-    def trials(mask):
-        return pairs[mask].groupby("timepoint_id").trial_id.agg(lambda s: sorted(set(s)))
+def question_matches(pairs: pd.DataFrame) -> pd.DataFrame:
+    """``pairs`` (scored, with ``reasonable``) with a ``<question>`` flag for each of ``QUESTIONS``."""
+    pairs = pairs.copy()
+    for q in QUESTIONS:
+        pairs[q] = pairs.reasonable.astype(bool) & (pairs[f"match_quality_{q}"].astype(float) >= QUESTION_CUTOFF)
+    return pairs
 
+
+def timepoint_lists(tp, pairs, counts) -> pd.DataFrame:
+    """Per timepoint: open cohorts and trials, and for each list (``LIST_KINDS`` present in ``pairs`` as a flag) its
+    trials, their number and the number of its cohorts."""
     out = tp[["patient_id", "timepoint_id", "timepoint_index", "timepoint_date", "summary_key"]].merge(
         counts, on="timepoint_date", how="left")
     out["candidates"] = out.timepoint_id.map(pairs.groupby("timepoint_id").size()).fillna(0).astype(int)
-    for name, mask in (("reasonable", pairs.reasonable), ("eligible", pairs.eligible)):
-        lists = trials(mask)
+    for name in (k for k in LIST_KINDS if k in pairs):
+        hits = pairs[pairs[name].fillna(False).astype(bool)]
+        lists = hits.groupby("timepoint_id").trial_id.agg(lambda s: sorted(set(s)))
         out[f"{name}_trials"] = out.timepoint_id.map(lists).map(lambda v: v if isinstance(v, list) else [])
         out[f"n_{name}_trials"] = out[f"{name}_trials"].map(len)
-    out["reasonable_cohorts"] = out.timepoint_id.map(pairs[pairs.reasonable].groupby("timepoint_id").size()) \
-        .fillna(0).astype(int)
-    out["eligible_cohorts"] = out.timepoint_id.map(pairs[pairs.eligible].groupby("timepoint_id").size()) \
-        .fillna(0).astype(int)
+        out[f"{name}_cohorts"] = out.timepoint_id.map(hits.groupby("timepoint_id").size()).fillna(0).astype(int)
     return out
 
 
@@ -603,14 +617,15 @@ def build_matching(root, *, device: str = "auto", trial_centric: str = "cutoff")
         check_pairs(pairs[pairs.reasonable], texts, cohorts, config, criteria_cache, "Patient-centric")
         pairs = criteria_cache.lookup(pairs)
         pairs["eligible"] = pairs.reasonable & pairs.criteria_fail.fillna(0).eq(0)
+        pairs = question_matches(pairs)
         write_parquet(pairs, out / "patient_centric_pairs.parquet")
         lists = timepoint_lists(tp, pairs, counts)
         write_parquet(lists, out / "timepoint_lists.parquet")
         result = {"timepoints": len(tp), "distinct_summaries": len(texts), "cohorts": len(cohorts),
                   "patient_centric_pairs": len(pairs), "reasonable_pairs": int(pairs.reasonable.sum()),
                   "eligible_pairs": int(pairs.eligible.sum()),
-                  "timepoints_with_reasonable_trial": int((lists.n_reasonable_trials > 0).sum()),
-                  "timepoints_with_eligible_trial": int((lists.n_eligible_trials > 0).sum())}
+                  **{f"timepoints_with_{k}_trial": int((lists[f"n_{k}_trials"] > 0).sum()) for k in LIST_KINDS},
+                  **{f"median_{k}_trials": float(lists[f"n_{k}_trials"].median()) for k in LIST_KINDS}}
         names = ["patient_centric_pairs.parquet", "timepoint_lists.parquet"]
 
         # Trial-centric

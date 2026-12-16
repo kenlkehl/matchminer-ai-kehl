@@ -43,6 +43,10 @@ from .common import (
 
 FACTORS = ["age_group", "sex", "race", "ethnicity", "language", "marital", "payer", "distance", "portal"]
 DENOMINATORS = {"all": None, "treatment_reasonable": "ntr", "new_treatment_started": "new_tx_30d"}
+#: A timepoint's trial lists (matching.LIST_KINDS) as the report names them.
+LIST_LABELS = {"reasonable": "Reasonable (MatchEval)", "eligible": "Potentially eligible (after criteria)",
+               "cancer_type": "Cancer type specific", "burden": "Burden specific",
+               "treatment_history": "Treatment history specific", "biomarker": "Biomarker specific"}
 
 
 # ------------------------------------------------------------------------------------------------- recodes
@@ -113,18 +117,21 @@ def analytic_table(root) -> pd.DataFrame:
 
     outcomes = pd.read_parquet(stage_dir(root, OUTCOMES) / "timepoint_outcomes.parquet")
     summaries = load_summaries(root)[["timepoint_id", "new_treatment_reasonable", "carried_forward"]]
-    lists = pd.read_parquet(stage_dir(root, MATCHING) / "timepoint_lists.parquet")[
-        ["timepoint_id", "open_cohorts", "open_trials", "candidates", "reasonable_trials", "eligible_trials",
-         "n_reasonable_trials", "n_eligible_trials"]]
+    lists = pd.read_parquet(stage_dir(root, MATCHING) / "timepoint_lists.parquet")
+    kinds = [k for k in LIST_LABELS if f"n_{k}_trials" in lists]
+    lists = lists[["timepoint_id", "open_cohorts", "open_trials", "candidates",
+                   *[f"{k}_trials" for k in kinds], *[f"n_{k}_trials" for k in kinds]]]
     frame = outcomes.merge(summaries, on="timepoint_id", how="inner").merge(lists, on="timepoint_id", how="left")
     frame["ntr"] = frame.new_treatment_reasonable.astype("boolean")
+    # Enrolled (within the window) on a trial on the timepoint's list, for each list.
     for days in (d.ENROLLMENT_DAYS, d.ENROLLMENT_SENSITIVITY_DAYS):
-        for name in ("reasonable", "eligible"):
+        for name in kinds:
             frame[f"enrolled_on_{name}_{days}d"] = [
                 bool(set(e) & set(t)) if isinstance(e, (list, np.ndarray)) and isinstance(t, (list, np.ndarray))
                 else False for e, t in zip(frame[f"enrolled_ncts_{days}d"], frame[f"{name}_trials"])]
-    frame["any_reasonable_trial"] = frame.n_reasonable_trials.fillna(0) > 0
-    frame["any_eligible_trial"] = frame.n_eligible_trials.fillna(0) > 0
+    for k in kinds:
+        frame[f"n_{k}_trials"] = frame[f"n_{k}_trials"].fillna(0).astype(int)
+        frame[f"any_{k}_trial"] = frame[f"n_{k}_trials"] > 0
     frame = pd.concat([frame, recode_demographics(frame)], axis=1)
     frame["year"] = pd.to_datetime(frame.timepoint_date).dt.year
     return frame
@@ -278,18 +285,31 @@ def treatment_analysis(frame) -> tuple[pd.DataFrame, dict, list[dict]]:
     return pd.concat(tables, ignore_index=True), summary, tests
 
 
+def list_sizes(data) -> dict:
+    """Per trial list: timepoints with at least one trial on it, and the number of its trials per timepoint."""
+    out = {}
+    for k in LIST_LABELS:
+        if f"n_{k}_trials" not in data:
+            continue
+        n = data[f"n_{k}_trials"]
+        out[k] = {"with_any": int((n > 0).sum()), "fraction_with_any": float((n > 0).mean()) if len(n) else None,
+                  "median": float(n.median()) if len(n) else None, "q1": float(n.quantile(.25)) if len(n) else None,
+                  "q3": float(n.quantile(.75)) if len(n) else None, "mean": float(n.mean()) if len(n) else None}
+    return out
+
+
 def enrollment_analysis(frame) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
     tables, rates, summary = [], [], {}
-    outcomes = [f"enrolled_any_{d.ENROLLMENT_DAYS}d", f"enrolled_on_reasonable_{d.ENROLLMENT_DAYS}d",
-                f"enrolled_on_eligible_{d.ENROLLMENT_DAYS}d", f"enrolled_any_{d.ENROLLMENT_SENSITIVITY_DAYS}d",
-                f"enrolled_on_reasonable_{d.ENROLLMENT_SENSITIVITY_DAYS}d",
-                f"enrolled_on_eligible_{d.ENROLLMENT_SENSITIVITY_DAYS}d"]
+    outcomes = [f"enrolled_{kind}_{days}d"
+                for days in (d.ENROLLMENT_DAYS, d.ENROLLMENT_SENSITIVITY_DAYS)
+                for kind in ["any", *[f"on_{k}" for k in LIST_LABELS]]
+                if f"enrolled_{kind}_{days}d" in frame]
     for name, column in DENOMINATORS.items():
         data = frame if column is None else frame[frame[column].fillna(False).astype(bool)]
         data = data.copy()
         summary[name] = {"timepoints": len(data), "patients": int(data.patient_id.nunique()),
                          "with_reasonable_trial": int(data.any_reasonable_trial.sum()),
-                         "with_eligible_trial": int(data.any_eligible_trial.sum())}
+                         "with_eligible_trial": int(data.any_eligible_trial.sum()), "lists": list_sizes(data)}
         factors = usable_factors(data, FACTORS)
         terms = " + ".join(_term(f) for f in factors)
         for outcome in outcomes:
@@ -411,9 +431,16 @@ def report(counts, treatment_summary, treatment_models, tests, enroll_summary, e
         lines += [f"| {t['factor']} | {t['terms']} | {_fmt(t.get('chi2'))} | {_fmt(t.get('p'))} |" for t in tests]
     lines += ["", "## Trial enrollment", ""]
     for name, s in enroll_summary.items():
-        lines += [f"### Denominator: {name}", "", f"Timepoints {s['timepoints']}, patients {s['patients']}; "
-                  f"with a reasonable trial {s['with_reasonable_trial']}, with a potentially eligible trial "
-                  f"{s['with_eligible_trial']}.", "", "| Outcome | Events | Rate |", "|---|---|---|"]
+        lines += [f"### Denominator: {name}", "", f"Timepoints {s['timepoints']}, patients {s['patients']}.", ""]
+        if s.get("lists"):
+            lines += ["Trials per timepoint among the top 30 open cohorts (the four specificity lists: reasonable "
+                      "cohorts that specifically require that dimension and that the patient meets):", "",
+                      "| Trial list | Timepoints with any | Median (IQR) trials | Mean |", "|---|---|---|---|"]
+            for k, v in s["lists"].items():
+                lines.append(f"| {LIST_LABELS[k]} | {v['with_any']} ({_fmt(v['fraction_with_any'], True)}) | "
+                             f"{_fmt(v['median'])} ({_fmt(v['q1'])}-{_fmt(v['q3'])}) | {_fmt(v['mean'])} |")
+            lines.append("")
+        lines += ["| Outcome | Events | Rate |", "|---|---|---|"]
         for k, v in s.items():
             if isinstance(v, dict) and "events" in v:
                 lines.append(f"| {k} | {v['events']} | {_fmt(v['rate'], True)} |")
@@ -445,7 +472,7 @@ def build_analysis(root) -> dict:
     upstream = {"outcomes": receipt_id(root, OUTCOMES), "summaries": receipt_id(root, SUMMARIES),
                 "matching": receipt_id(root, MATCHING)}
     identity = {"definitions": d.as_identity(), "factors": FACTORS, "reference": REFERENCE, "upstream": upstream,
-                "analysis": "v2"}
+                "analysis": "v4"}
     out = stage_dir(root, ANALYSIS)
 
     def work():

@@ -308,3 +308,51 @@ def test_recode_demographics_with_missing_values():
     assert list(out.payer) == ["Private", "Other/unknown", "Private"]
     assert list(out.age_group) == ["65-74", "Unknown", "<50"]
     assert list(out.portal) == ["Unknown", "Active", "Not active"]
+
+
+def test_question_lists_count_reasonable_specific_trials():
+    tps = _tp([("1", 1, "2024-01-10", "s1"), ("2", 1, "2024-01-10", "s2")])
+    pairs = pd.DataFrame({
+        "timepoint_id": ["1_0001"] * 3 + ["2_0001"], "trial_id": ["A", "A", "B", "A"],
+        "cohort_trial_id": ["A-0", "A-1", "B-0", "A-0"], "reasonable": [True, True, False, True],
+        "eligible": [True, False, False, False],
+        **{f"match_quality_{q}": [0.9, 0.2, 0.9, 0.4] for q in matching.QUESTIONS}})
+    counts = pd.DataFrame({"timepoint_date": pd.to_datetime(["2024-01-10"]), "open_cohorts": [3], "open_trials": [2]})
+    lists = matching.timepoint_lists(tps, matching.question_matches(pairs), counts).set_index("timepoint_id")
+    # B's biomarker answer is yes but B is not reasonable; A counts once though two of its cohorts are reasonable.
+    assert lists.loc["1_0001", "biomarker_trials"] == ["A"] and lists.loc["1_0001", "n_reasonable_trials"] == 1
+    assert lists.loc["1_0001", "reasonable_cohorts"] == 2 and lists.loc["2_0001", "n_cancer_type_trials"] == 0
+
+    from matchminer_ai.evaluation.grand_retro.analysis import list_sizes
+
+    sizes = list_sizes(pd.DataFrame({"n_reasonable_trials": [0, 2, 4], "n_biomarker_trials": [0, 0, 1]}))
+    assert sizes["reasonable"]["with_any"] == 2 and sizes["reasonable"]["median"] == 2.0
+    assert sizes["biomarker"]["with_any"] == 1 and "eligible" not in sizes
+
+
+def test_analytic_table_enrolled_on_each_list(tmp_path):
+    from matchminer_ai.evaluation.grand_retro.analysis import analytic_table
+
+    for name in ("cohort", "summaries", "outcomes", "matching"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "cohort" / "batches.json").write_text(json.dumps({"batches": ["b0000"]}))
+    ids = ["1_0001", "2_0001"]
+    pd.DataFrame({"timepoint_id": ids, "new_treatment_reasonable": [True, False],
+                  "carried_forward": [False, False]}).to_parquet(tmp_path / "summaries" / "b0000.parquet")
+    demo = {"age_at_timepoint": [60.0, 70.0], "gender_nm": ["FEMALE", "MALE"], "sex_at_birth_nm": [None, None],
+            "derived_race_nm": ["White", "Asian"], "hispanic_ind": ["N", "N"], "prim_lang_nm": ["ENGLISH"] * 2,
+            "marital_status_nm": ["SINGLE"] * 2, "payer_at_dx": ["Medicare", None], "miles_from_longwood": [3.0, 30.0],
+            "patient_mychart_status": ["Activated", None]}
+    pd.DataFrame({"timepoint_id": ids, "patient_id": ["1", "2"], "timepoint_date": pd.to_datetime(["2024-02-01"] * 2),
+                  "enrolled_ncts_30d": [["NCT1"], []], "enrolled_ncts_90d": [["NCT1"], ["NCT2"]],
+                  **demo}).to_parquet(tmp_path / "outcomes" / "timepoint_outcomes.parquet")
+    lists = {"timepoint_id": ids, "open_cohorts": [5, 5], "open_trials": [4, 4], "candidates": [3, 3]}
+    for k, listed in (("reasonable", [["NCT1", "NCT3"], ["NCT2"]]), ("eligible", [["NCT1"], []]),
+                      ("cancer_type", [[], []]), ("burden", [["NCT1"], []]),
+                      ("treatment_history", [[], []]), ("biomarker", [["NCT3"], ["NCT2"]])):
+        lists[f"{k}_trials"], lists[f"n_{k}_trials"] = listed, [len(t) for t in listed]
+    pd.DataFrame(lists).to_parquet(tmp_path / "matching" / "timepoint_lists.parquet")
+    frame = analytic_table(tmp_path).set_index("timepoint_id")
+    assert frame.loc["1_0001", "enrolled_on_burden_30d"] and not frame.loc["1_0001", "enrolled_on_biomarker_30d"]
+    assert frame.loc["2_0001", "enrolled_on_biomarker_90d"] and not frame.loc["2_0001", "enrolled_on_eligible_90d"]
+    assert frame.loc["1_0001", "n_reasonable_trials"] == 2 and not frame.loc["2_0001", "any_eligible_trial"]
