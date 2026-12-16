@@ -55,6 +55,9 @@ def parse_args(argv=None):
     p.add_argument("--parallel-batches", type=int, default=1,
                    help="summary and extraction batches run at once (worker processes sharing --concurrency); "
                         "summaries then use continuous batching across batches")
+    p.add_argument("--llm-floor", type=float, default=0.125,
+                   help="under server pressure (vLLM /metrics) a client's limit falls to no less than this fraction "
+                        "of its own (1 turns the backoff off)")
     p.add_argument("--batch-concurrency", type=int,
                    help="summaries with --parallel-batches: requests one batch may have in flight (default "
                         "max(concurrency / parallel batches, concurrency / 4))")
@@ -120,13 +123,14 @@ def main(argv=None) -> int:
             from .summaries import build_summaries
 
             receipt = build_summaries(root, connection, concurrency=args.concurrency, timeout=args.timeout,
-                                      parallel=args.parallel_batches, batch_concurrency=args.batch_concurrency)
+                                      parallel=args.parallel_batches, batch_concurrency=args.batch_concurrency,
+                                      floor=args.llm_floor)
         elif name == EXTRACTION:
             from .extraction import build_extraction
 
             receipt = build_extraction(root, connection, levels=tuple(args.extraction_levels.split(",")),
                                        concurrency=args.concurrency, timeout=args.timeout,
-                                       parallel=args.parallel_batches)
+                                       parallel=args.parallel_batches, floor=args.llm_floor)
         elif name == OUTCOMES:
             from .outcomes import build_outcomes
 
@@ -138,7 +142,8 @@ def main(argv=None) -> int:
         elif name == TRIAL_COHORTS:
             from .trials import build_trial_cohorts
 
-            receipt = build_trial_cohorts(root, connection, concurrency=args.concurrency, timeout=args.timeout)
+            receipt = build_trial_cohorts(root, connection, concurrency=args.concurrency, timeout=args.timeout,
+                                          floor=args.llm_floor)
         elif name == MATCHING:
             from .matching import build_matching
 

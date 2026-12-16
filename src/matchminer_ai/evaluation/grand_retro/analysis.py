@@ -90,7 +90,7 @@ def recode_demographics(frame: pd.DataFrame) -> pd.DataFrame:
     out["payer"] = _select(
         [payer.str.contains("UNKNOWN", na=False), payer.str.contains("MEDICAID", na=False),
          payer.str.contains("MEDICARE", na=False), payer.str.startswith("NOT INSURED", na=False),
-         payer.str.startswith("PRIVATE INS", na=False) | payer.eq("INSURANCE, NOS")],
+         payer.str.startswith("PRIVATE INS", na=False) | payer.isin(["INSURANCE, NOS"])],
         ["Other/unknown", "Medicaid", "Medicare", "Uninsured", "Private"], "Other/unknown")
     miles = pd.to_numeric(frame.miles_from_longwood, errors="coerce")
     out["distance"] = pd.cut(miles, [-np.inf, 10, 25, 50, np.inf], right=False,

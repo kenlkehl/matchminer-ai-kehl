@@ -194,14 +194,17 @@ def ctgov_listings(path, nct_ids) -> pd.DataFrame:
     return frame.drop_duplicates("trial_id").sort_values("trial_id").reset_index(drop=True)
 
 
-def build_trial_cohorts(root, connection, *, concurrency: int = 64, timeout: float = 3600.0) -> dict:
+def build_trial_cohorts(root, connection, *, concurrency: int = 64, timeout: float = 3600.0,
+                        floor: float | None = None) -> dict:
     import hashlib
     import json
 
     from matchminer_ai.labeling.files import file_stamp
     from matchminer_ai.site import data_root
 
-    from .common import llm_identity, trial_config
+    from .common import DEFAULT_FLOOR, llm_identity, trial_config
+
+    floor = DEFAULT_FLOOR if floor is None else floor
 
     listings_path = data_root() / CTGOV_LISTINGS
     out = stage_dir(root, TRIAL_COHORTS)
@@ -223,7 +226,8 @@ def build_trial_cohorts(root, connection, *, concurrency: int = 64, timeout: flo
         digest = hashlib.sha256(json.dumps(identity, sort_keys=True, default=str).encode()).hexdigest()[:16]
         parts = out / "parts" / digest
         parts.mkdir(mode=0o700, parents=True, exist_ok=True)
-        config = trial_config(connection, concurrency=concurrency, timeout=timeout, cache_dir=out / "model_metadata")
+        config = trial_config(connection, concurrency=concurrency, timeout=timeout, cache_dir=out / "model_metadata",
+                              floor=floor)
         frames, decisions = [], []
         groups = [listings.iloc[i:i + EXTRACT_GROUP] for i in range(0, len(listings), EXTRACT_GROUP)]
         for k, group in enumerate(groups):

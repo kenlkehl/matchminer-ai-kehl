@@ -292,3 +292,19 @@ def test_run_elastic_admits_by_demand_and_collects_failures():
     assert out == [1, 2, 3, 4, 5]
     with pytest.raises(RuntimeError, match="1 batch"):
         run_elastic(int, ["1", "x", "3"], cap=1, target=lambda: 2, demand=lambda job: 0, max_workers=2, poll=0.2)
+
+
+def test_recode_demographics_with_missing_values():
+    from matchminer_ai.evaluation.grand_retro.analysis import recode_demographics
+
+    frame = pd.DataFrame({
+        "age_at_timepoint": [70.0, None, 40.0], "gender_nm": ["FEMALE", None, "MALE"], "sex_at_birth_nm": [None] * 3,
+        "derived_race_nm": ["White", None, "Asian"], "hispanic_ind": ["N", None, "Y"],
+        "prim_lang_nm": ["ENGLISH", None, "SPANISH"], "marital_status_nm": [None, "MARRIED/CIVIL UNION", "SINGLE"],
+        "payer_at_dx": ["Insurance, NOS", None, "Private Ins: HMO"], "miles_from_longwood": [5.0, None, 60.0],
+        "patient_mychart_status": [None, "Activated", "Inactivated"]})
+    frame = frame.astype({c: "string[pyarrow]" for c in frame.columns if frame[c].dtype == object})
+    out = recode_demographics(frame)
+    assert list(out.payer) == ["Private", "Other/unknown", "Private"]
+    assert list(out.age_group) == ["65-74", "Unknown", "<50"]
+    assert list(out.portal) == ["Unknown", "Active", "Not active"]

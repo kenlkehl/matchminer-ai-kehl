@@ -40,6 +40,9 @@ first. With `--parallel-batches` above 1, summaries run as continuous batching a
 - the next batch starts whenever the running batches' total demand falls below `--concurrency`.
 
 On a shared server, writing a number into `<root>/llm_concurrency.txt` changes that target while the run is going.
+Every LLM stage also reads the server's vLLM `/metrics` every 15 seconds. While the server queues requests, its
+KV cache is nearly full, or it preempts requests, each client halves its limit, down to an eighth of its
+starting value. Limits grow again only when nothing is waiting, so a run gives way to the server's other users.
 A later run can link the pilot's trial stages with `--reuse-trials-from`.
 
 ```bash

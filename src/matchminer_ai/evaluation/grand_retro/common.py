@@ -210,7 +210,15 @@ def llm_connection(endpoint: str, model: str | None = None, tokenizer: str | Non
     return connections.Connection(connections.LOCAL_BACKEND, model, endpoint, tokenizer or model, True)
 
 
-def _base_config(connection, *, concurrency: int, timeout: float, cache_dir):
+#: Seconds between reads of the server's /metrics. The package's adaptive concurrency then halves a client's limit
+#: while the server queues requests (or its KV cache is nearly full, or it preempts) and grows it only when nothing
+#: waits, so a run on a shared server gives way to the server's other users. Not part of any identity.
+METRICS_INTERVAL = 15.0
+#: The lowest a client's limit falls under server pressure, as a fraction of its starting limit (``--llm-floor``).
+DEFAULT_FLOOR = 0.125
+
+
+def _base_config(connection, *, concurrency: int, timeout: float, cache_dir, floor: float = DEFAULT_FLOOR):
     from matchminer_ai import load_default_preset
 
     config = load_default_preset()
@@ -218,37 +226,40 @@ def _base_config(connection, *, concurrency: int, timeout: float, cache_dir):
     config.model_metadata_cache_dir = str(cache_dir)
     config.remote.update(max_concurrent_requests=int(concurrency), request_timeout=float(timeout))
     config.remote["adaptive_concurrency"] = {**(config.remote.get("adaptive_concurrency") or {}),
-                                             "initial": int(concurrency)}
+                                             "enabled": True, "initial": int(concurrency),
+                                             "minimum": max(1, min(int(concurrency), int(concurrency * floor))),
+                                             "metrics_interval": METRICS_INTERVAL}
     return config
 
 
-def summary_config(connection, *, concurrency: int, timeout: float, cache_dir, prompt_workers: int | None = None):
+def summary_config(connection, *, concurrency: int, timeout: float, cache_dir, prompt_workers: int | None = None,
+                   floor: float = DEFAULT_FLOOR):
     """The ``patient`` section (serial summaries) on ``connection``, as the population review sets it.
     ``prompt_workers``: prompt-building processes (default ``min(16, concurrency)``; not part of the identity)."""
     from matchminer_ai.llm import connections
 
-    config = _base_config(connection, concurrency=concurrency, timeout=timeout, cache_dir=cache_dir)
+    config = _base_config(connection, concurrency=concurrency, timeout=timeout, cache_dir=cache_dir, floor=floor)
     connections.connect_patient_section(config, connection)
     config.patient["prompt_build_workers"] = max(1, int(prompt_workers or min(16, int(concurrency))))
     return config
 
 
-def extraction_config(connection, *, concurrency: int, timeout: float, cache_dir):
+def extraction_config(connection, *, concurrency: int, timeout: float, cache_dir, floor: float = DEFAULT_FLOOR):
     """The document and patient extraction sections on ``connection``."""
     from matchminer_ai.llm import connections
 
-    config = _base_config(connection, concurrency=concurrency, timeout=timeout, cache_dir=cache_dir)
+    config = _base_config(connection, concurrency=concurrency, timeout=timeout, cache_dir=cache_dir, floor=floor)
     connections.connect_remote(config, connection)
     for name in ("document_extraction", "patient_extraction"):
         connections.connect_section(getattr(config, name), name, connection)
     return config
 
 
-def trial_config(connection, *, concurrency: int, timeout: float, cache_dir):
+def trial_config(connection, *, concurrency: int, timeout: float, cache_dir, floor: float = DEFAULT_FLOOR):
     """The ``trial`` section (ctgov cohort extraction, merge and line tags) on ``connection``."""
     from matchminer_ai.llm import connections
 
-    config = _base_config(connection, concurrency=concurrency, timeout=timeout, cache_dir=cache_dir)
+    config = _base_config(connection, concurrency=concurrency, timeout=timeout, cache_dir=cache_dir, floor=floor)
     connections.connect_remote(config, connection)
     connections.connect_section(config.trial, "trial", connection)
     return config
