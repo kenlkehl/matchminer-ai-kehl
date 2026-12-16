@@ -2239,6 +2239,8 @@ first. With <code>--parallel-batches</code> above 1, summaries run as continuous
 Every LLM stage also reads the server's vLLM <code>/metrics</code> every 15 seconds. While the server queues requests, its
 KV cache is nearly full, or it preempts requests, each client halves its limit, down to an eighth of its
 starting value. Limits grow again only when nothing is waiting, so a run gives way to the server's other users.
+To stop a run, stop its main process. Its batch workers check for it every 5 seconds and exit once it is gone,
+so killing the main process doesn't leave workers sending requests.
 A later run can link the pilot's trial stages with <code>--reuse-trials-from</code>.</p>
 <div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>matchminer_ai.evaluation.grand_retro.run<span class="w"> </span>--root<span class="w"> </span>&lt;data<span class="w"> </span>root&gt;/phi/grand_retro_&lt;date&gt;/full<span class="w"> </span><span class="se">\</span>
 <span class="w">    </span>--stages<span class="w"> </span>cohort<span class="w"> </span>--batch-order<span class="w"> </span>longest_first
