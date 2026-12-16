@@ -14,7 +14,7 @@
         <link rel="prev" href="../training/oncoreasoning/">
       
       
-        <link rel="next" href="../apps/dashboard-overview/">
+        <link rel="next" href="grand-retrospective/">
       
       
         
@@ -25,7 +25,7 @@
     
     
       
-        <title>Evaluation - MatchMiner-AI</title>
+        <title>Overview - MatchMiner-AI</title>
       
     
     
@@ -104,7 +104,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Evaluation
+              Overview
             
           </span>
         </div>
@@ -898,16 +898,34 @@
   
   
   
-    <li class="md-nav__item md-nav__item--active">
+    
+    
       
-      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
-      
+        
+          
+        
       
         
       
+    
+    
+    
       
-        <label class="md-nav__link md-nav__link--active" for="__toc">
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
           
+          <div class="md-nav__link md-nav__container">
+            <a href="./" class="md-nav__link md-nav__link--active">
+              
   
   
   <span class="md-ellipsis">
@@ -921,17 +939,43 @@
   
   
 
-          <span class="md-nav__icon md-icon"></span>
-        </label>
-      
-      <a href="./" class="md-nav__link md-nav__link--active">
+            </a>
+            
+              
+              <label class="md-nav__link md-nav__link--active" for="__nav_5" id="__nav_5_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Evaluation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="grand-retrospective/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Evaluation
+    Grand retrospective
   
 
     
@@ -940,86 +984,13 @@
   
 
       </a>
-      
-        
+    </li>
+  
 
-<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
-  
-  
-  
-    
-  
-  
-    <label class="md-nav__title" for="__toc">
-      <span class="md-nav__icon md-icon"></span>
-      Table of contents
-    </label>
-    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
-      
-        <li class="md-nav__item">
-  <a href="#retrospective-fidelity" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Retrospective fidelity
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Retrospective fidelity">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#demographics" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Demographics
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#on-synthetic-data" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        On synthetic data
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#dual-judge" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Dual judge
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#caveats" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Caveats
-      
-    </span>
-  </a>
-  
-</li>
-      
-    </ul>
-  
-</nav>
+              
+            
+          </ul>
+        </nav>
       
     </li>
   
@@ -2185,6 +2156,10 @@ authorized, with LLM endpoints approved for it (the site config's <code>endpoint
 <tr>
 <td><code>evaluation.dual_judge</code></td>
 <td>Two frontier LLM judges (Claude Opus through a Databricks AI Gateway and Gemini on Vertex AI; GPT on Azure before 2026-11-23) grade cohort extraction, patient summaries and the decision questions; the user adjudicates disagreements on the dashboard's Benchmarking tab.</td>
+</tr>
+<tr>
+<td><code>evaluation.grand_retro</code></td>
+<td>Every patient with a clinical note in 2024-2025, at every note day: summaries and extraction records current at each timepoint, new treatment and trial enrollment in the next 30 days, DFCI trials open then (TrialSpace top 30, MatchEval, per-criterion screen), demographic models, and a per-trial, per-year view (<a href="grand-retrospective/">Grand retrospective</a>).</td>
 </tr>
 <tr>
 <td><code>evaluation.cohort_lineitems</code></td>

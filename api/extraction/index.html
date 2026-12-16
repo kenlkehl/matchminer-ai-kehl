@@ -896,9 +896,34 @@
   
   
   
-    <li class="md-nav__item">
-      <a href="../../evaluation/" class="md-nav__link">
+    
+    
+      
         
+          
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../evaluation/" class="md-nav__link ">
+              
   
   
   <span class="md-ellipsis">
@@ -912,7 +937,59 @@
   
   
 
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Evaluation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../evaluation/grand-retrospective/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Grand retrospective
+  
+
+    
+  </span>
+  
+  
+
       </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -4396,7 +4473,7 @@ row per item.</p>
 
 
 <a href="#matchminer_ai.patients.extraction.extract_patient_records" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">extract_patient_records</span><span class="p">(</span><span class="n">notes</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">MMAIConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">checkpoint_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">return_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">return_qc</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">progress_callback</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="nb">tuple</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">extract_patient_records</span><span class="p">(</span><span class="n">notes</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">MMAIConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">checkpoint_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">return_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">return_qc</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">progress_callback</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">segments</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="nb">tuple</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -4514,6 +4591,30 @@ first request and then every few seconds while requests run.</p>
                   <code>None</code>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>segments</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The name of an integer column of <code>notes</code> that splits each patient's
+notes, in date order, into consecutive segments (such as the notes up to
+each of a series of timepoints). Chunks then never span two segments, and
+after each segment's last chunk the record built so far is kept as that
+segment's snapshot: the record as of the segment's last note, built from
+the same requests as the final record (no extra requests beyond the
+chunk boundaries). Needs <code>patient_extraction.prompt_tokens</code> null. With
+<code>checkpoint_dir</code> the snapshots are saved as they are made (one JSON
+line each, beside the patient's checkpoint) and a rerun keeps them.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -4536,7 +4637,11 @@ first request and then every few seconds while requests run.</p>
                 <p>One row per patient: <code>patient_id</code>, <code>extraction_status</code>
 (<code>complete</code>, <code>partial</code> when a chunk failed or ungrounded items were
 dropped, or <code>failed</code>), <code>error</code>, <code>note_count</code>, <code>chunk_count</code>,
-<code>failed_chunks</code>, <code>item_count</code> and <code>record</code> (None when failed).</p>
+<code>failed_chunks</code>, <code>item_count</code> and <code>record</code> (None when failed).
+With <code>segments</code>, also <code>segment_records</code>: one dict per finished
+segment in order, <code>segment</code>, <code>chunk_index</code> (its last chunk) and
+<code>record</code> (the record through that segment's notes; a failed patient
+keeps the snapshots of the segments finished before the failure).</p>
               </div>
             </td>
           </tr>
@@ -4546,38 +4651,7 @@ dropped, or <code>failed</code>), <code>error</code>, <code>note_count</code>, <
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/patients/extraction/patient_records.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">388</span>
-<span class="normal">389</span>
-<span class="normal">390</span>
-<span class="normal">391</span>
-<span class="normal">392</span>
-<span class="normal">393</span>
-<span class="normal">394</span>
-<span class="normal">395</span>
-<span class="normal">396</span>
-<span class="normal">397</span>
-<span class="normal">398</span>
-<span class="normal">399</span>
-<span class="normal">400</span>
-<span class="normal">401</span>
-<span class="normal">402</span>
-<span class="normal">403</span>
-<span class="normal">404</span>
-<span class="normal">405</span>
-<span class="normal">406</span>
-<span class="normal">407</span>
-<span class="normal">408</span>
-<span class="normal">409</span>
-<span class="normal">410</span>
-<span class="normal">411</span>
-<span class="normal">412</span>
-<span class="normal">413</span>
-<span class="normal">414</span>
-<span class="normal">415</span>
-<span class="normal">416</span>
-<span class="normal">417</span>
-<span class="normal">418</span>
-<span class="normal">419</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">419</span>
 <span class="normal">420</span>
 <span class="normal">421</span>
 <span class="normal">422</span>
@@ -4929,7 +5003,109 @@ dropped, or <code>failed</code>), <code>error</code>, <code>note_count</code>, <
 <span class="normal">768</span>
 <span class="normal">769</span>
 <span class="normal">770</span>
-<span class="normal">771</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">extract_patient_records</span><span class="p">(</span>
+<span class="normal">771</span>
+<span class="normal">772</span>
+<span class="normal">773</span>
+<span class="normal">774</span>
+<span class="normal">775</span>
+<span class="normal">776</span>
+<span class="normal">777</span>
+<span class="normal">778</span>
+<span class="normal">779</span>
+<span class="normal">780</span>
+<span class="normal">781</span>
+<span class="normal">782</span>
+<span class="normal">783</span>
+<span class="normal">784</span>
+<span class="normal">785</span>
+<span class="normal">786</span>
+<span class="normal">787</span>
+<span class="normal">788</span>
+<span class="normal">789</span>
+<span class="normal">790</span>
+<span class="normal">791</span>
+<span class="normal">792</span>
+<span class="normal">793</span>
+<span class="normal">794</span>
+<span class="normal">795</span>
+<span class="normal">796</span>
+<span class="normal">797</span>
+<span class="normal">798</span>
+<span class="normal">799</span>
+<span class="normal">800</span>
+<span class="normal">801</span>
+<span class="normal">802</span>
+<span class="normal">803</span>
+<span class="normal">804</span>
+<span class="normal">805</span>
+<span class="normal">806</span>
+<span class="normal">807</span>
+<span class="normal">808</span>
+<span class="normal">809</span>
+<span class="normal">810</span>
+<span class="normal">811</span>
+<span class="normal">812</span>
+<span class="normal">813</span>
+<span class="normal">814</span>
+<span class="normal">815</span>
+<span class="normal">816</span>
+<span class="normal">817</span>
+<span class="normal">818</span>
+<span class="normal">819</span>
+<span class="normal">820</span>
+<span class="normal">821</span>
+<span class="normal">822</span>
+<span class="normal">823</span>
+<span class="normal">824</span>
+<span class="normal">825</span>
+<span class="normal">826</span>
+<span class="normal">827</span>
+<span class="normal">828</span>
+<span class="normal">829</span>
+<span class="normal">830</span>
+<span class="normal">831</span>
+<span class="normal">832</span>
+<span class="normal">833</span>
+<span class="normal">834</span>
+<span class="normal">835</span>
+<span class="normal">836</span>
+<span class="normal">837</span>
+<span class="normal">838</span>
+<span class="normal">839</span>
+<span class="normal">840</span>
+<span class="normal">841</span>
+<span class="normal">842</span>
+<span class="normal">843</span>
+<span class="normal">844</span>
+<span class="normal">845</span>
+<span class="normal">846</span>
+<span class="normal">847</span>
+<span class="normal">848</span>
+<span class="normal">849</span>
+<span class="normal">850</span>
+<span class="normal">851</span>
+<span class="normal">852</span>
+<span class="normal">853</span>
+<span class="normal">854</span>
+<span class="normal">855</span>
+<span class="normal">856</span>
+<span class="normal">857</span>
+<span class="normal">858</span>
+<span class="normal">859</span>
+<span class="normal">860</span>
+<span class="normal">861</span>
+<span class="normal">862</span>
+<span class="normal">863</span>
+<span class="normal">864</span>
+<span class="normal">865</span>
+<span class="normal">866</span>
+<span class="normal">867</span>
+<span class="normal">868</span>
+<span class="normal">869</span>
+<span class="normal">870</span>
+<span class="normal">871</span>
+<span class="normal">872</span>
+<span class="normal">873</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">extract_patient_records</span><span class="p">(</span>
     <span class="n">notes</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">config</span><span class="p">:</span> <span class="n">MMAIConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -4937,6 +5113,7 @@ dropped, or <code>failed</code>), <code>error</code>, <code>note_count</code>, <
     <span class="n">return_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">return_qc</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">progress_callback</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">segments</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Extract one structured record per patient from all of their notes.</span>
 
@@ -4970,6 +5147,16 @@ dropped, or <code>failed</code>), <code>error</code>, <code>note_count</code>, <
 <span class="sd">    progress_callback : callable, optional</span>
 <span class="sd">        Called as ``progress_callback(finished_chunks, total_chunks)`` before the</span>
 <span class="sd">        first request and then every few seconds while requests run.</span>
+<span class="sd">    segments : str, optional</span>
+<span class="sd">        The name of an integer column of ``notes`` that splits each patient's</span>
+<span class="sd">        notes, in date order, into consecutive segments (such as the notes up to</span>
+<span class="sd">        each of a series of timepoints). Chunks then never span two segments, and</span>
+<span class="sd">        after each segment's last chunk the record built so far is kept as that</span>
+<span class="sd">        segment's snapshot: the record as of the segment's last note, built from</span>
+<span class="sd">        the same requests as the final record (no extra requests beyond the</span>
+<span class="sd">        chunk boundaries). Needs ``patient_extraction.prompt_tokens`` null. With</span>
+<span class="sd">        ``checkpoint_dir`` the snapshots are saved as they are made (one JSON</span>
+<span class="sd">        line each, beside the patient's checkpoint) and a rerun keeps them.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
@@ -4978,6 +5165,10 @@ dropped, or <code>failed</code>), <code>error</code>, <code>note_count</code>, <
 <span class="sd">        (``complete``, ``partial`` when a chunk failed or ungrounded items were</span>
 <span class="sd">        dropped, or ``failed``), ``error``, ``note_count``, ``chunk_count``,</span>
 <span class="sd">        ``failed_chunks``, ``item_count`` and ``record`` (None when failed).</span>
+<span class="sd">        With ``segments``, also ``segment_records``: one dict per finished</span>
+<span class="sd">        segment in order, ``segment``, ``chunk_index`` (its last chunk) and</span>
+<span class="sd">        ``record`` (the record through that segment's notes; a failed patient</span>
+<span class="sd">        keeps the snapshots of the segments finished before the failure).</span>
 <span class="sd">    """</span>
     <span class="n">resolved</span> <span class="o">=</span> <span class="n">config</span> <span class="ow">or</span> <span class="n">load_default_preset</span><span class="p">()</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">resolved</span><span class="p">,</span> <span class="n">MMAIConfig</span><span class="p">):</span>
@@ -4989,6 +5180,9 @@ dropped, or <code>failed</code>), <code>error</code>, <code>note_count</code>, <
     <span class="n">frame</span><span class="p">,</span> <span class="n">counts</span> <span class="o">=</span> <span class="n">normalize_notes</span><span class="p">(</span><span class="n">notes</span><span class="p">)</span>
     <span class="n">debug</span> <span class="o">=</span> <span class="n">resolved</span><span class="o">.</span><span class="n">debug_mode</span>
     <span class="n">folder</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">checkpoint_dir</span><span class="p">)</span> <span class="o">/</span> <span class="n">CHECKPOINT_SUBDIR</span> <span class="k">if</span> <span class="n">checkpoint_dir</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">segments</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">budget</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"segments needs </span><span class="si">{</span><span class="n">SECTION</span><span class="si">}</span><span class="s2">.prompt_tokens null (chunks are packed within each segment)"</span><span class="p">)</span>
+    <span class="n">note_segments</span> <span class="o">=</span> <span class="n">_segment_map</span><span class="p">(</span><span class="n">frame</span><span class="p">,</span> <span class="n">segments</span><span class="p">)</span> <span class="k">if</span> <span class="n">segments</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">{}</span>
 
     <span class="n">patients</span> <span class="o">=</span> <span class="p">{</span>
         <span class="nb">str</span><span class="p">(</span><span class="n">pid</span><span class="p">):</span> <span class="n">patient_note_list</span><span class="p">(</span><span class="n">group</span><span class="p">)</span>
@@ -4999,9 +5193,17 @@ dropped, or <code>failed</code>), <code>error</code>, <code>note_count</code>, <
             <span class="s2">"notes"</span><span class="p">:</span> <span class="p">[[</span><span class="n">n</span><span class="p">[</span><span class="s2">"note_id"</span><span class="p">],</span> <span class="n">n</span><span class="p">[</span><span class="s2">"note_date"</span><span class="p">],</span> <span class="n">n</span><span class="p">[</span><span class="s2">"note_type"</span><span class="p">],</span> <span class="n">digest</span><span class="p">(</span><span class="n">n</span><span class="p">[</span><span class="s2">"text"</span><span class="p">])]</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">ns</span><span class="p">],</span>
             <span class="s2">"chunk_tokens"</span><span class="p">:</span> <span class="n">chunk_tokens</span><span class="p">,</span> <span class="s2">"overlap"</span><span class="p">:</span> <span class="n">overlap</span><span class="p">,</span> <span class="s2">"tokenizer"</span><span class="p">:</span> <span class="n">tokenizer_name</span><span class="p">,</span>
             <span class="o">**</span><span class="p">({</span><span class="s2">"prompt_budget"</span><span class="p">:</span> <span class="n">budget</span><span class="p">,</span> <span class="s2">"fragment_tokens"</span><span class="p">:</span> <span class="n">fragment_size</span><span class="p">}</span> <span class="k">if</span> <span class="n">budget</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">{}),</span>
+            <span class="o">**</span><span class="p">({</span><span class="s2">"segments"</span><span class="p">:</span> <span class="p">[</span><span class="n">note_segments</span><span class="p">[</span><span class="n">pid</span><span class="p">][</span><span class="n">n</span><span class="p">[</span><span class="s2">"note_number"</span><span class="p">]]</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">ns</span><span class="p">]}</span> <span class="k">if</span> <span class="n">segments</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">{}),</span>
         <span class="p">})</span>
         <span class="k">for</span> <span class="n">pid</span><span class="p">,</span> <span class="n">ns</span> <span class="ow">in</span> <span class="n">patients</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
     <span class="p">}</span>
+    <span class="c1"># With segments: each patient's snapshots so far, and the chunk index that ends each segment.</span>
+    <span class="n">snapshots</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="n">pid</span><span class="p">:</span> <span class="p">[]</span> <span class="k">for</span> <span class="n">pid</span> <span class="ow">in</span> <span class="n">patients</span><span class="p">}</span> <span class="k">if</span> <span class="n">segments</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">{}</span>
+    <span class="n">segment_ends</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">snapshot_path</span><span class="p">(</span><span class="n">pid</span><span class="p">):</span>
+        <span class="n">path</span> <span class="o">=</span> <span class="n">paths</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">pid</span><span class="p">)</span>
+        <span class="k">return</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">path</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">path</span><span class="o">.</span><span class="n">with_name</span><span class="p">(</span><span class="n">path</span><span class="o">.</span><span class="n">stem</span> <span class="o">+</span> <span class="s2">".segments.jsonl"</span><span class="p">)</span>
     <span class="n">states</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="n">reused</span> <span class="o">=</span> <span class="mi">0</span>
     <span class="n">paths</span> <span class="o">=</span> <span class="p">{</span><span class="n">pid</span><span class="p">:</span> <span class="n">folder</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">digest</span><span class="p">(</span><span class="n">pid</span><span class="p">)[:</span><span class="mi">32</span><span class="p">]</span><span class="si">}</span><span class="s2">.json"</span> <span class="k">for</span> <span class="n">pid</span> <span class="ow">in</span> <span class="n">patients</span><span class="p">}</span> <span class="k">if</span> <span class="n">folder</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">{}</span>
@@ -5033,6 +5235,12 @@ dropped, or <code>failed</code>), <code>error</code>, <code>note_count</code>, <
                 <span class="s2">"failed_chunks"</span><span class="p">:</span> <span class="p">[],</span> <span class="s2">"dropped"</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="s2">"attempts"</span><span class="p">:</span> <span class="p">{},</span> <span class="s2">"status"</span><span class="p">:</span> <span class="s2">"running"</span><span class="p">,</span>
                 <span class="s2">"error"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">"path"</span><span class="p">:</span> <span class="n">path</span><span class="p">,</span> <span class="s2">"next_fragment"</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="s2">"over_budget"</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span>
             <span class="p">}</span>
+        <span class="k">if</span> <span class="n">segments</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">spath</span> <span class="o">=</span> <span class="n">snapshot_path</span><span class="p">(</span><span class="n">pid</span><span class="p">)</span>
+            <span class="n">snapshots</span><span class="p">[</span><span class="n">pid</span><span class="p">]</span> <span class="o">=</span> <span class="n">_read_snapshots</span><span class="p">(</span><span class="n">spath</span><span class="p">,</span> <span class="n">states</span><span class="p">[</span><span class="n">pid</span><span class="p">][</span><span class="s2">"next_chunk"</span><span class="p">])</span> <span class="k">if</span> <span class="n">saved</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">[]</span>
+            <span class="k">if</span> <span class="n">spath</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="p">(</span><span class="n">spath</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="ow">or</span> <span class="n">snapshots</span><span class="p">[</span><span class="n">pid</span><span class="p">]):</span>
+                <span class="c1"># Rewritten with the kept lines only, so later appends follow the checkpoint's chunk.</span>
+                <span class="n">atomic_text</span><span class="p">(</span><span class="n">spath</span><span class="p">,</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">e</span><span class="p">,</span> <span class="n">ensure_ascii</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span> <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">snapshots</span><span class="p">[</span><span class="n">pid</span><span class="p">]))</span>
     <span class="n">pending</span> <span class="o">=</span> <span class="p">[</span><span class="n">pid</span> <span class="k">for</span> <span class="n">pid</span><span class="p">,</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">states</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">s</span><span class="p">[</span><span class="s2">"status"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"running"</span><span class="p">]</span>
     <span class="n">chunks</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="c1"># With a prompt budget: each patient's fragments, and the chunk of the request in flight.</span>
@@ -5045,7 +5253,19 @@ dropped, or <code>failed</code>), <code>error</code>, <code>note_count</code>, <
         <span class="n">tokenizer</span> <span class="o">=</span> <span class="n">load_tokenizer</span><span class="p">(</span><span class="n">tokenizer_name</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">prepared</span><span class="p">(</span><span class="n">pid</span><span class="p">,</span> <span class="n">pieces</span><span class="p">):</span>
-        <span class="k">if</span> <span class="n">budget</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">segments</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="c1"># Chunks are packed within each segment, so a segment's notes end with a chunk.</span>
+            <span class="n">by_note</span> <span class="o">=</span> <span class="n">note_segments</span><span class="p">[</span><span class="n">pid</span><span class="p">]</span>
+            <span class="n">chunks</span><span class="p">[</span><span class="n">pid</span><span class="p">],</span> <span class="n">segment_ends</span><span class="p">[</span><span class="n">pid</span><span class="p">]</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">{}</span>
+            <span class="n">run</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+            <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">piece</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">pieces</span><span class="p">):</span>
+                <span class="n">run</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">piece</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">i</span> <span class="o">+</span> <span class="mi">1</span> <span class="o">==</span> <span class="nb">len</span><span class="p">(</span><span class="n">pieces</span><span class="p">)</span> <span class="ow">or</span> <span class="n">by_note</span><span class="p">[</span><span class="n">pieces</span><span class="p">[</span><span class="n">i</span> <span class="o">+</span> <span class="mi">1</span><span class="p">][</span><span class="s2">"note_number"</span><span class="p">]]</span> <span class="o">!=</span> <span class="n">by_note</span><span class="p">[</span><span class="n">piece</span><span class="p">[</span><span class="s2">"note_number"</span><span class="p">]]:</span>
+                    <span class="n">chunks</span><span class="p">[</span><span class="n">pid</span><span class="p">]</span> <span class="o">+=</span> <span class="n">pack_fragments</span><span class="p">(</span><span class="n">run</span><span class="p">,</span> <span class="n">chunk_tokens</span><span class="p">)</span>
+                    <span class="n">segment_ends</span><span class="p">[</span><span class="n">pid</span><span class="p">][</span><span class="nb">len</span><span class="p">(</span><span class="n">chunks</span><span class="p">[</span><span class="n">pid</span><span class="p">])</span> <span class="o">-</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">by_note</span><span class="p">[</span><span class="n">piece</span><span class="p">[</span><span class="s2">"note_number"</span><span class="p">]]</span>
+                    <span class="n">run</span> <span class="o">=</span> <span class="p">[]</span>
+            <span class="n">states</span><span class="p">[</span><span class="n">pid</span><span class="p">][</span><span class="s2">"chunk_count"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">chunks</span><span class="p">[</span><span class="n">pid</span><span class="p">])</span>
+        <span class="k">elif</span> <span class="n">budget</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">chunks</span><span class="p">[</span><span class="n">pid</span><span class="p">]</span> <span class="o">=</span> <span class="n">pack_fragments</span><span class="p">(</span><span class="n">pieces</span><span class="p">,</span> <span class="n">chunk_tokens</span><span class="p">)</span>
             <span class="n">states</span><span class="p">[</span><span class="n">pid</span><span class="p">][</span><span class="s2">"chunk_count"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">chunks</span><span class="p">[</span><span class="n">pid</span><span class="p">])</span>
         <span class="k">else</span><span class="p">:</span>
@@ -5131,6 +5351,30 @@ dropped, or <code>failed</code>), <code>error</code>, <code>note_count</code>, <
         <span class="n">s</span><span class="p">[</span><span class="s2">"status"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"partial"</span> <span class="k">if</span> <span class="n">s</span><span class="p">[</span><span class="s2">"failed_chunks"</span><span class="p">]</span> <span class="ow">or</span> <span class="n">s</span><span class="p">[</span><span class="s2">"dropped"</span><span class="p">]</span> <span class="k">else</span> <span class="s2">"complete"</span>
         <span class="n">save</span><span class="p">(</span><span class="n">pid</span><span class="p">)</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">take_snapshot</span><span class="p">(</span><span class="n">pid</span><span class="p">,</span> <span class="n">index</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""After chunk ``index``, the record so far, kept when the chunk ends a segment."""</span>
+        <span class="n">segment</span> <span class="o">=</span> <span class="n">segment_ends</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">pid</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">index</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">segment</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="n">s</span> <span class="o">=</span> <span class="n">states</span><span class="p">[</span><span class="n">pid</span><span class="p">]</span>
+        <span class="n">through</span> <span class="o">=</span> <span class="p">[</span><span class="n">n</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">patients</span><span class="p">[</span><span class="n">pid</span><span class="p">]</span> <span class="k">if</span> <span class="n">note_segments</span><span class="p">[</span><span class="n">pid</span><span class="p">][</span><span class="n">n</span><span class="p">[</span><span class="s2">"note_number"</span><span class="p">]]</span> <span class="o">&lt;=</span> <span class="n">segment</span><span class="p">]</span>
+        <span class="n">built</span> <span class="o">=</span> <span class="n">build_patient_record</span><span class="p">(</span>
+            <span class="n">pid</span><span class="p">,</span> <span class="n">s</span><span class="p">[</span><span class="s2">"state"</span><span class="p">],</span> <span class="n">through</span><span class="p">,</span> <span class="n">chunk_count</span><span class="o">=</span><span class="n">index</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span>
+            <span class="n">failed_chunks</span><span class="o">=</span><span class="p">[</span><span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">s</span><span class="p">[</span><span class="s2">"failed_chunks"</span><span class="p">]</span> <span class="k">if</span> <span class="n">c</span> <span class="o">&lt;=</span> <span class="n">index</span><span class="p">],</span> <span class="n">extensions</span><span class="o">=</span><span class="n">extensions</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">settings</span><span class="o">.</span><span class="n">ncit_agent_codes</span><span class="p">:</span>
+            <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">built</span><span class="p">[</span><span class="s2">"items"</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"treatments"</span><span class="p">,</span> <span class="p">[]):</span>
+                <span class="n">item</span><span class="p">[</span><span class="s2">"agents_ncit"</span><span class="p">]</span> <span class="o">=</span> <span class="n">ncit_agent_codes</span><span class="p">(</span><span class="n">item</span><span class="p">[</span><span class="s2">"agents"</span><span class="p">],</span> <span class="n">ncit_resource</span><span class="p">)</span>
+        <span class="n">entry</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"segment"</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="n">segment</span><span class="p">),</span> <span class="s2">"chunk_index"</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="n">index</span><span class="p">),</span> <span class="s2">"record"</span><span class="p">:</span> <span class="n">built</span><span class="p">}</span>
+        <span class="n">snapshots</span><span class="p">[</span><span class="n">pid</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span>
+        <span class="n">spath</span> <span class="o">=</span> <span class="n">snapshot_path</span><span class="p">(</span><span class="n">pid</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">spath</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="c1"># Appended before the checkpoint that records this chunk is saved; a line ahead of the checkpoint is</span>
+            <span class="c1"># dropped on resume (_read_snapshots), and that chunk runs again.</span>
+            <span class="n">spath</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="k">with</span> <span class="n">spath</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span> <span class="k">as</span> <span class="n">stream</span><span class="p">:</span>
+                <span class="n">stream</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">entry</span><span class="p">,</span> <span class="n">ensure_ascii</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+
     <span class="n">model_metadata</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="k">if</span> <span class="n">pending</span><span class="p">:</span>
         <span class="n">chunk_size</span><span class="p">,</span> <span class="n">chunks_in_flight</span> <span class="o">=</span> <span class="n">settings</span><span class="o">.</span><span class="n">queue_shape</span>
@@ -5196,6 +5440,8 @@ dropped, or <code>failed</code>), <code>error</code>, <code>note_count</code>, <
             <span class="n">s</span><span class="p">[</span><span class="s2">"next_chunk"</span><span class="p">]</span> <span class="o">=</span> <span class="n">index</span> <span class="o">+</span> <span class="mi">1</span>
             <span class="k">if</span> <span class="n">budget</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="n">s</span><span class="p">[</span><span class="s2">"next_fragment"</span><span class="p">]</span> <span class="o">+=</span> <span class="nb">len</span><span class="p">(</span><span class="n">current</span><span class="p">[</span><span class="n">pid</span><span class="p">])</span>
+            <span class="k">if</span> <span class="n">segments</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">take_snapshot</span><span class="p">(</span><span class="n">pid</span><span class="p">,</span> <span class="n">index</span><span class="p">)</span>
             <span class="n">save</span><span class="p">(</span><span class="n">pid</span><span class="p">)</span>
             <span class="n">start</span><span class="p">(</span><span class="n">pid</span><span class="p">)</span>
 
@@ -5272,8 +5518,9 @@ dropped, or <code>failed</code>), <code>error</code>, <code>note_count</code>, <
             <span class="s2">"failed_chunks"</span><span class="p">:</span> <span class="nb">list</span><span class="p">(</span><span class="n">s</span><span class="p">[</span><span class="s2">"failed_chunks"</span><span class="p">]),</span>
             <span class="s2">"item_count"</span><span class="p">:</span> <span class="nb">sum</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">len</span><span class="p">,</span> <span class="n">built</span><span class="p">[</span><span class="s2">"items"</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">()))</span> <span class="k">if</span> <span class="n">built</span> <span class="k">else</span> <span class="mi">0</span><span class="p">,</span>
             <span class="s2">"record"</span><span class="p">:</span> <span class="n">built</span><span class="p">,</span>
+            <span class="o">**</span><span class="p">({</span><span class="s2">"segment_records"</span><span class="p">:</span> <span class="nb">list</span><span class="p">(</span><span class="n">snapshots</span><span class="p">[</span><span class="n">pid</span><span class="p">])}</span> <span class="k">if</span> <span class="n">segments</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">{}),</span>
         <span class="p">})</span>
-    <span class="n">result</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="n">PATIENT_COLUMNS</span><span class="p">)</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="n">PATIENT_COLUMNS</span> <span class="o">+</span> <span class="p">([</span><span class="s2">"segment_records"</span><span class="p">]</span> <span class="k">if</span> <span class="n">segments</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">[]))</span>
     <span class="n">statuses</span> <span class="o">=</span> <span class="p">{</span><span class="n">pid</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="s2">"status"</span><span class="p">]</span> <span class="k">for</span> <span class="n">pid</span><span class="p">,</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">states</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
     <span class="n">metadata</span> <span class="o">=</span> <span class="p">{</span>
         <span class="s2">"package"</span><span class="p">:</span> <span class="n">package_metadata</span><span class="p">(),</span>
