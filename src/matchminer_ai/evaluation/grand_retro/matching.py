@@ -47,8 +47,10 @@ from .common import (
     SUMMARIES,
     TRIAL_COHORTS,
     TRIALS,
+    lists_for,
     log,
     receipt_id,
+    sorted_sets,
     stage,
     stage_dir,
     write_json,
@@ -394,8 +396,7 @@ def timepoint_lists(tp, pairs, counts) -> pd.DataFrame:
     out["candidates"] = out.timepoint_id.map(pairs.groupby("timepoint_id").size()).fillna(0).astype(int)
     for name in (k for k in LIST_KINDS if k in pairs):
         hits = pairs[pairs[name].fillna(False).astype(bool)]
-        lists = hits.groupby("timepoint_id").trial_id.agg(lambda s: sorted(set(s)))
-        out[f"{name}_trials"] = out.timepoint_id.map(lists).map(lambda v: v if isinstance(v, list) else [])
+        out[f"{name}_trials"] = lists_for(out.timepoint_id, sorted_sets(hits, "timepoint_id", "trial_id"))
         out[f"n_{name}_trials"] = out[f"{name}_trials"].map(len)
         out[f"{name}_cohorts"] = out.timepoint_id.map(hits.groupby("timepoint_id").size()).fillna(0).astype(int)
     return out

@@ -103,6 +103,17 @@ def write_json(obj, path) -> Path:
     return path
 
 
+def sorted_sets(frame: pd.DataFrame, key: str, column: str) -> dict:
+    """``{key value: sorted distinct str values of column}``, as plain Python lists. (pandas 3 aggregates a
+    nullable ``string`` column into pyarrow list values, not lists, so ``groupby().agg(list-maker)`` is avoided.)"""
+    return {k: sorted({str(v) for v in group if not pd.isna(v)}) for k, group in frame.groupby(key)[column]}
+
+
+def lists_for(keys: pd.Series, sets: dict) -> pd.Series:
+    """Each key's list from ``sorted_sets`` (empty when absent), aligned with ``keys``."""
+    return pd.Series([list(sets.get(k, [])) for k in keys], index=keys.index, dtype=object)
+
+
 def batch_done(path, token: str) -> bool:
     """A batch output written under the stage settings ``token`` (its ``.done`` sidecar holds the token)."""
     path = Path(path)

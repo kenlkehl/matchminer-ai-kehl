@@ -179,10 +179,10 @@ def fit_logit(frame, formula, cluster="patient_id") -> dict:
             groups = pd.factorize(data[cluster])[0]
             model = smf.glm(formula, data=data, family=Binomial())
             fit = model.fit(cov_type="cluster", cov_kwds={"groups": groups})
-        ci = fit.conf_int()
-        table = pd.DataFrame({"term": fit.params.index, "coef": fit.params.values, "se": fit.bse.values,
-                              "odds_ratio": np.exp(fit.params.values), "ci_low": np.exp(ci[0].values),
-                              "ci_high": np.exp(ci[1].values), "p": fit.pvalues.values})
+            ci = fit.conf_int()  # exp() of a separated model's bounds overflows to inf (shown as >1000)
+            table = pd.DataFrame({"term": fit.params.index, "coef": fit.params.values, "se": fit.bse.values,
+                                  "odds_ratio": np.exp(fit.params.values), "ci_low": np.exp(ci[0].values),
+                                  "ci_high": np.exp(ci[1].values), "p": fit.pvalues.values})
         return {"ok": True, "formula": formula, "n": int(fit.nobs), "patients": len(set(groups)),
                 "table": table, "fit": fit, **fit_diagnostics(fit, groups)}
     except Exception as exc:  # separation, singular matrices and the like in small samples
@@ -396,7 +396,7 @@ def _pretty(term: str) -> str:
 
 
 def _or(v) -> str:
-    if v is None or not np.isfinite(v):
+    if v is None or np.isnan(v):
         return "-"
     return ">1000" if v > 1000 else ("<0.001" if v < 0.001 else f"{v:.2f}")
 
@@ -453,7 +453,7 @@ def report(counts, treatment_summary, treatment_models, tests, enroll_summary, e
             caveat = "" if bool(m.stable.iloc[0]) else f" Unstable ({m.unstable_because.iloc[0]}); not interpretable."
             lines += [f"Demographic factors and {primary} (multivariable, patient-clustered).{caveat}", "",
                       "| Term | OR (95% CI) | p |", "|---|---|---|"]
-            lines += [f"| {_pretty(r.term)} | {_or(r.odds_ratio)} ({_or(r.ci_low)}-{_or(r.ci_high)}) | {_fmt(r.p)} |"
+            lines += [f"| {_pretty(r.term)} | {_or(r.odds_ratio)} ({_or(r.ci_low)} to {_or(r.ci_high)}) | {_fmt(r.p)} |"
                       for r in m.itertuples()]
             lines.append("")
     if len(trial_table):

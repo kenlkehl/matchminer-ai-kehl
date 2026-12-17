@@ -187,6 +187,34 @@ def test_outcome_window_is_after_the_timepoint():
     assert list(hits.event_dt.dt.strftime("%m-%d")) == ["02-09"]
 
 
+def test_enrolled_nct_lists_survive_nullable_strings(tmp_path):
+    # The real enrollment table's nct_id is pandas' nullable "string" dtype, which groupby().agg() turns into pyarrow
+    # list values; revision 1 of the outcomes stage then wrote every timepoint's enrolled NCT list empty.
+    tp = pd.DataFrame({"timepoint_id": ["1_0001", "1_0002", "2_0001"], "patient_id": ["1", "1", "2"],
+                       "timepoint_index": [1, 2, 1], "timepoint_date": ["2024-01-10", "2024-06-01", "2024-01-10"],
+                       "batch": ["b0000"] * 3})
+    enroll = pd.DataFrame({"dfci_mrn": [1, 1, 1, 2], "enroll_dt": pd.to_datetime(
+        ["2024-01-20", "2024-01-25", "2024-03-01", "2024-01-15"]),
+        "nct_id": pd.array(["N2", "N1", "N3", pd.NA], dtype="string")})
+    none = pd.DataFrame({"dfci_mrn": pd.Series(dtype="int64"), "event_dt": pd.Series(dtype="datetime64[ns]"),
+                         "kind": pd.Series(dtype=object)})
+    demo = pd.DataFrame({"dfci_mrn": [1, 2], "birth_dt": pd.to_datetime(["1960-01-01"] * 2),
+                         "death_dt": pd.to_datetime([None, None])})
+    payer = pd.DataFrame({"dfci_mrn": pd.Series(dtype="int64"), "diagnosis_dt": pd.Series(dtype="datetime64[ns]"),
+                          "payer_at_dx": pd.Series(dtype=object)})
+    agents = pd.DataFrame({"dfci_mrn": pd.Series(dtype="int64"), "first_start": pd.Series(dtype="datetime64[ns]")})
+    out = outcomes.timepoint_outcomes(tp, demo, payer, agents, none, enroll).set_index("timepoint_id")
+    assert out.loc["1_0001", "enrolled_ncts_30d"] == ["N1", "N2"]
+    assert out.loc["1_0001", "enrolled_ncts_90d"] == ["N1", "N2", "N3"]
+    assert out.loc["1_0002", "enrolled_ncts_90d"] == []
+    # Patient 2's enrollment has no NCT ID: enrolled, unknown protocol, empty list.
+    assert out.loc["2_0001", "enrolled_any_30d"] and out.loc["2_0001", "enrolled_unknown_protocol_30d"]
+    assert out.loc["2_0001", "enrolled_ncts_30d"] == []
+    out.reset_index().to_parquet(tmp_path / "o.parquet")
+    back = pd.read_parquet(tmp_path / "o.parquet").set_index("timepoint_id")
+    assert list(back.loc["1_0001", "enrolled_ncts_90d"]) == ["N1", "N2", "N3"]
+
+
 def test_trial_windows_union():
     windows = pd.DataFrame({"nct_id": ["N1", "N1", "N2"], "protocol_number": ["a", "b", "c"],
                             "open_start": pd.to_datetime(["2023-01-01", "2024-01-01", "2024-05-01"]),

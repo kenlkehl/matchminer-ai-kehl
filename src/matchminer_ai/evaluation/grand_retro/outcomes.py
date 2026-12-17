@@ -23,13 +23,18 @@ from . import sources
 from .cohort import load_timepoints
 from .common import (
     OUTCOMES,
+    lists_for,
     log,
     receipt_id,
+    sorted_sets,
     stage,
     stage_dir,
     write_json,
     write_parquet,
 )
+
+# 2: enrolled NCT lists kept under pandas 3's nullable string dtype (revision 1 wrote them all empty).
+OUTCOMES_REVISION = 2
 
 
 def enrollment_events(regs: pd.DataFrame, plans: pd.DataFrame, protocols: pd.DataFrame) -> pd.DataFrame:
@@ -111,8 +116,8 @@ def timepoint_outcomes(tp, demo, payer, first_agents, tx_events, enroll) -> pd.D
     for days in (d.ENROLLMENT_DAYS, d.ENROLLMENT_SENSITIVITY_DAYS):
         got = _in_window(tp, enroll, "enroll_dt", days)
         out[f"enrolled_any_{days}d"] = _any(tp, got).to_numpy()
-        ncts = got[got.nct_id.notna()].groupby("timepoint_id").nct_id.agg(lambda s: sorted(set(s)))
-        out[f"enrolled_ncts_{days}d"] = out.timepoint_id.map(ncts).apply(lambda v: v if isinstance(v, list) else [])
+        out[f"enrolled_ncts_{days}d"] = lists_for(out.timepoint_id,
+                                                  sorted_sets(got[got.nct_id.notna()], "timepoint_id", "nct_id"))
         out[f"enrolled_unknown_protocol_{days}d"] = _any(tp, got[got.nct_id.isna()]).to_numpy()
 
     # State at T: earlier treatment and trial registrations.
@@ -140,7 +145,8 @@ def timepoint_outcomes(tp, demo, payer, first_agents, tx_events, enroll) -> pd.D
 
 
 def build_outcomes(root) -> dict:
-    identity = {"cohort": receipt_id(root, "cohort"), "definitions": d.as_identity(), "inputs": sources.stamps()}
+    identity = {"cohort": receipt_id(root, "cohort"), "definitions": d.as_identity(), "inputs": sources.stamps(),
+                "revision": OUTCOMES_REVISION}
     out = stage_dir(root, OUTCOMES)
 
     def work():
@@ -173,7 +179,9 @@ def build_outcomes(root) -> dict:
                   **{c: int(result[c].sum()) for c in result.columns
                      if c.endswith("d") and result[c].dtype == bool},
                   "enrollment_events_by_source": {str(k): int(v) for k, v in enroll.source.value_counts().items()},
-                  "enrollment_events_with_nct": int(enroll.nct_id.notna().sum())}
+                  "enrollment_events_with_nct": int(enroll.nct_id.notna().sum()),
+                  **{f"timepoints_with_enrolled_nct_{n}d": int(result[f"enrolled_ncts_{n}d"].map(len).gt(0).sum())
+                     for n in (d.ENROLLMENT_DAYS, d.ENROLLMENT_SENSITIVITY_DAYS)}}
         write_json(counts, out / "counts.json")
         log(f"Outcomes: {counts}")
         return (["timepoint_outcomes.parquet", "enrollment_events.parquet", "new_treatment_events.parquet",
