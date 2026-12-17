@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
-import { ChevronUpIcon, RotateCcwIcon, TableIcon, UploadIcon } from "lucide-react";
+import { ChevronUpIcon, FileTextIcon, RotateCcwIcon, TableIcon, UploadIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
 import { SearchInput } from "@/components/search-input";
@@ -113,6 +113,19 @@ export function PatientInput() {
           )}
         </Badge>
         <div className="ml-auto flex gap-2">
+          {hasSummary(s.summary) && (!s.inputOpen || s.input !== "summary") ? (
+            <Button
+              size="sm"
+              variant="outline"
+              title="Show the cancer history summary and other relevant history"
+              onClick={() => {
+                setPatient({ inputOpen: true, input: "summary" });
+              }}
+            >
+              <FileTextIcon />
+              View summary
+            </Button>
+          ) : null}
           <Button
             size="sm"
             variant="outline"
@@ -146,14 +159,15 @@ export function PatientInput() {
             setPatient({ input: value });
           }}
         >
+          {/* Every pane is read-only while a job runs, so its tabs stay open for reading. */}
           <TabsList variant="line" className="w-full justify-start border-b px-4">
-            <TabsTrigger value="corpus" className="flex-none" disabled={busy}>
+            <TabsTrigger value="corpus" className="flex-none">
               {noun === "patient" ? "Choose a patient" : "Synthetic patients"}
             </TabsTrigger>
-            <TabsTrigger value="summary" className="flex-none" disabled={busy}>
+            <TabsTrigger value="summary" className="flex-none">
               Patient summary
             </TabsTrigger>
-            <TabsTrigger value="notes" className="flex-none" disabled={busy}>
+            <TabsTrigger value="notes" className="flex-none">
               Clinical notes
             </TabsTrigger>
           </TabsList>
@@ -375,7 +389,7 @@ function SummaryPane() {
             <Textarea
               id={`${id}-summary`}
               value={s.summary}
-              disabled={busy}
+              readOnly={busy}
               spellCheck={false}
               maxLength={100_000}
               onChange={(e) => {
@@ -394,7 +408,7 @@ function SummaryPane() {
             <Textarea
               id={`${id}-other`}
               value={s.otherHistory}
-              disabled={busy}
+              readOnly={busy}
               spellCheck={false}
               placeholder="E.g. poor performance status, pneumonitis, active brain metastases."
               onChange={(e) => {
@@ -413,8 +427,12 @@ function SummaryPane() {
       ) : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600">
         <span>
-          {s.summaryNote ??
-            (s.fromCorpus ? "From the chosen patient · editable" : "Your summary stays editable")}
+          {busy
+            ? "Read-only while a job runs"
+            : (s.summaryNote ??
+              (s.fromCorpus
+                ? "From the chosen patient · editable"
+                : "Your summary stays editable"))}
         </span>
         <span>
           {count.toLocaleString()} {count === 1 ? "word" : "words"}

@@ -62,7 +62,7 @@ import { byScore, ExclusionLine, MatchBadge, Requirements } from "../../matching
 import { useLLMScoring } from "../../matching/use-llm-scoring";
 import { useScoring } from "../../matching/use-scoring";
 import { CatalogEvidenceDialog } from "../../overview/catalog-evidence-dialog";
-import { hasSummary, type PatientSearch, setPatient, usePatientValue } from "../store";
+import { foldPatientInput, hasSummary, type PatientSearch, usePatientValue } from "../store";
 import { GoodOptionButton, GoodOptionDialog } from "./good-option";
 import { type AiFilters, setAiState, useAiState } from "./store";
 import { TrialDialog } from "./trial-dialog";
@@ -118,7 +118,7 @@ function SearchBar() {
         searches: s.searches + 1,
         filters: { ...s.filters, excludeHigherThreshold: true },
       }));
-      setPatient({ inputOpen: false });
+      foldPatientInput();
     },
   });
   const submit = (slotsOnly = openSlotsOnly) => {

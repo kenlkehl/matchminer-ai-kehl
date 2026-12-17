@@ -208,6 +208,11 @@ export function usePatientValue<T>(select: (s: PatientState) => T): T {
 /** Whether a guideline job runs, or an upload or example is being read. */
 export const isBusy = (s: PatientState) => s.job !== null || s.loading;
 
+/** Fold the patient card after a search; Expand then opens on the summary that was searched, when there is one. */
+export function foldPatientInput(): void {
+  setPatient((s) => ({ inputOpen: false, input: hasSummary(s.summary) ? "summary" : s.input }));
+}
+
 export const usesExtraction = (method: WorkupMethod) =>
   method === "extractions" || method === "extraction_sql";
 

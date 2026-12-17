@@ -9,6 +9,7 @@ import { currentScorer } from "@/lib/llm-decisions";
 import { corpusNotes } from "./notes";
 import {
   CANCER_SUMMARY_SCAFFOLD,
+  foldPatientInput,
   getPatient,
   hasSummary,
   initialPatientState,
@@ -432,7 +433,8 @@ export function findGuidelineSpaces(confirm = false): boolean {
     );
     return false;
   }
-  setPatient({ ...noGuidelines(), inputOpen: false });
+  setPatient(noGuidelines());
+  foldPatientInput();
   startJob("retrieve", "/api/guidelines/retrieve", {
     summary: s.summary,
     catalogs: s.catalog ? [s.catalog] : [],
