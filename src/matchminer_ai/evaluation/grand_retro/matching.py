@@ -26,6 +26,12 @@ similarity. MatchEval then scores:
 Every qualifying timepoint of an enrolled patient is scored too. A patient is potentially eligible for the cohort in
 the year when any scored qualifying timepoint, or any patient-centric pair at a qualifying timepoint, is reasonable.
 
+**Enrolled trials' ranks.** For every timepoint followed by an enrollment within the sensitivity window (outcomes
+stage), where the trial enrolled on ranked that day in the same patient-centric ranking, over every open cohort (the
+trial at its best cohort), or why it was not ranked (no cohorts in the pool, or none open that day):
+``enrolled_trial_ranks.parquet``. The "enrolled on a listed trial" outcomes depend on the top-``TOP_K`` cut; these
+ranks show how much.
+
 Pair scores are cached by summary text and cohort (``scores/``), so repeated summaries (timepoints whose summary was
 carried forward) and reruns are scored once.
 """
@@ -56,6 +62,9 @@ from .common import (
     write_json,
     write_parquet,
 )
+
+# 2: enrolled_trial_ranks.parquet (where each enrolled trial ranked at the timepoints before enrollment).
+MATCHING_REVISION = 2
 
 MATCH_COLUMNS = ["match_quality_score", "match_quality_reasonableness", "match_quality_cancer_type",
                  "match_quality_burden", "match_quality_treatment_history", "match_quality_biomarker"]
@@ -380,6 +389,59 @@ def patient_centric_candidates(tp, vectors, cohorts, cohort_vectors, k) -> tuple
     return pairs, pd.DataFrame(counts)
 
 
+def enrolled_trials(outcomes: pd.DataFrame) -> pd.DataFrame:
+    """One row per timepoint and NCT ID the patient enrolled on within the sensitivity window after it (outcomes
+    stage), flagged when within the primary window too."""
+    wide, primary = (f"enrolled_ncts_{d.ENROLLMENT_SENSITIVITY_DAYS}d", f"enrolled_ncts_{d.ENROLLMENT_DAYS}d")
+    rows = [(t, str(n), str(n) in {str(x) for x in p})
+            for t, w, p in zip(outcomes.timepoint_id, outcomes[wide], outcomes[primary]) for n in w]
+    return pd.DataFrame(rows, columns=["timepoint_id", "trial_id", "within_primary"])
+
+
+ENROLLED_RANK_COLUMNS = ["timepoint_id", "patient_id", "timepoint_date", "trial_id", "within_primary", "status",
+                         "cohort_rank", "trial_rank", "open_cohorts", "open_trials", "in_candidates"]
+
+
+def enrolled_trial_ranks(tp, vectors, cohorts, cohort_vectors, enrolled, pairs) -> pd.DataFrame:
+    """Where each trial a patient enrolled on (``enrolled_trials``) ranked at the timepoint, among the cohorts open on
+    its date, by the patient-centric ranking (``generate_candidate_matches`` over every open cohort; the trial at its
+    best cohort). ``status``: ``ranked``; ``not_open`` (the trial has cohorts, none open that day); ``not_in_pool`` (no
+    cohort of the trial in the matching pool). ``cohort_rank`` is among open cohorts (the patient-centric list is the
+    top ``TOP_K``), ``trial_rank`` among open trials, and ``in_candidates`` whether the trial is in ``pairs``."""
+    from matchminer_ai.matching import generate_candidate_matches
+
+    frame = enrolled.merge(tp[["timepoint_id", "patient_id", "timepoint_date", "summary_key"]], on="timepoint_id")
+    listed = set(zip(pairs.timepoint_id, pairs.trial_id))
+    pool = set(cohorts.trial_id)
+    rows = []
+    for day, group in frame.groupby("timepoint_date", sort=True):
+        open_ = cohorts[open_cohorts_on(cohorts, day)]
+        ranked = pd.DataFrame({"summary_key": [], "trial_id": [], "rank": pd.Series(dtype="int64")})
+        if len(open_):
+            keys = group.summary_key.unique()
+            ranked = generate_candidate_matches(
+                pd.DataFrame({"patient_id": keys, "embedding": [vectors[x] for x in keys]}),
+                pd.DataFrame({"cohort_trial_id": open_.cohort_trial_id.values,
+                              "embedding": [cohort_vectors[c] for c in open_.cohort_trial_id]}),
+                k=None).rename(columns={"patient_id": "summary_key"})
+            ranked = ranked.merge(open_[["cohort_trial_id", "trial_id"]], on="cohort_trial_id")
+        best = ranked.groupby(["summary_key", "trial_id"])["rank"].min().rename("cohort_rank").reset_index()
+        best["trial_rank"] = best.groupby("summary_key").cohort_rank.rank(method="min")
+        found = {(s, t): (int(c), int(tr)) for s, t, c, tr in
+                 zip(best.summary_key, best.trial_id, best.cohort_rank, best.trial_rank)}
+        for r in group.itertuples(index=False):
+            cohort_rank, trial_rank = found.get((r.summary_key, r.trial_id), (None, None))
+            rows.append({"timepoint_id": r.timepoint_id, "patient_id": r.patient_id, "timepoint_date": day,
+                         "trial_id": r.trial_id, "within_primary": bool(r.within_primary),
+                         "status": ("ranked" if cohort_rank is not None else
+                                    "not_open" if r.trial_id in pool else "not_in_pool"),
+                         "cohort_rank": cohort_rank, "trial_rank": trial_rank,
+                         "open_cohorts": len(open_), "open_trials": int(open_.trial_id.nunique()),
+                         "in_candidates": (r.timepoint_id, r.trial_id) in listed})
+    out = pd.DataFrame(rows, columns=ENROLLED_RANK_COLUMNS)
+    return out.astype({"cohort_rank": "Int64", "trial_rank": "Int64"})
+
+
 def question_matches(pairs: pd.DataFrame) -> pd.DataFrame:
     """``pairs`` (scored, with ``reasonable``) with a ``<question>`` flag for each of ``QUESTIONS``."""
     pairs = pairs.copy()
@@ -592,7 +654,7 @@ def build_matching(root, *, device: str = "auto", trial_centric: str = "cutoff")
     if has_extracted:
         upstream["trial_cohorts"] = receipt_id(root, TRIAL_COHORTS)
     identity = {"models": models_identity(config), "top_k": d.TOP_K, "trial_centric": trial_centric,
-                "lookback_days": TRIAL_CENTRIC_LOOKBACK_DAYS, "upstream": upstream}
+                "lookback_days": TRIAL_CENTRIC_LOOKBACK_DAYS, "upstream": upstream, "revision": MATCHING_REVISION}
 
     def work():
         tp = timepoint_summaries(root)
@@ -628,6 +690,16 @@ def build_matching(root, *, device: str = "auto", trial_centric: str = "cutoff")
                   **{f"timepoints_with_{k}_trial": int((lists[f"n_{k}_trials"] > 0).sum()) for k in LIST_KINDS},
                   **{f"median_{k}_trials": float(lists[f"n_{k}_trials"].median()) for k in LIST_KINDS}}
         names = ["patient_centric_pairs.parquet", "timepoint_lists.parquet"]
+
+        # Where the trials patients enrolled on ranked at each timepoint before enrolling.
+        outcomes = pd.read_parquet(stage_dir(root, OUTCOMES) / "timepoint_outcomes.parquet")
+        ranks = enrolled_trial_ranks(tp, vectors, cohorts, cohort_vectors, enrolled_trials(outcomes), pairs)
+        write_parquet(ranks, out / "enrolled_trial_ranks.parquet")
+        names.append("enrolled_trial_ranks.parquet")
+        top = ranks.cohort_rank.le(d.TOP_K).fillna(False).astype(bool)
+        result.update(enrolled_trial_rows=len(ranks), enrolled_trials_ranked=int(ranks.status.eq("ranked").sum()),
+                      enrolled_trials_in_candidates=int(ranks.in_candidates.sum()),
+                      enrolled_trial_rank_mismatches=int((top != ranks.in_candidates).sum()))
 
         # Trial-centric
         if trial_centric != "off":

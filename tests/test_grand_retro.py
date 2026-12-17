@@ -97,6 +97,42 @@ def test_patient_centric_candidates_respect_open_windows():
     assert lists.loc["1_0002", "reasonable_trials"] == ["A"] and lists.loc["1_0002", "n_eligible_trials"] == 0
 
 
+def test_enrolled_trial_ranks_statuses_and_ranks():
+    tps = _tp([("1", 1, "2024-06-10", "s1"), ("2", 1, "2024-06-10", "s2")])
+    # Trial A has two open cohorts, B one, C one closed on the day; D is not in the pool. The query points along
+    # axis 0; cohort similarity falls A-1 > B-0 > A-0.
+    cohorts = pd.DataFrame({"cohort_trial_id": ["A-0", "A-1", "B-0", "C-0"], "trial_id": ["A", "A", "B", "C"],
+                            "open_start": pd.to_datetime(["2024-01-01"] * 3 + ["2025-01-01"]),
+                            "open_end": pd.to_datetime(["2024-12-31"] * 3 + ["2025-12-31"])})
+    unit = lambda *v: np.array(v, dtype=np.float32) / np.linalg.norm(v)
+    cvec = {"A-0": unit(0.1, 1, 0), "A-1": unit(1, 0.1, 0), "B-0": unit(1, 0.5, 0), "C-0": unit(1, 0, 0)}
+    vectors = {"s1": unit(1, 0, 0), "s2": unit(0, 1, 0)}
+    outcomes_ = pd.DataFrame({"timepoint_id": ["1_0001", "2_0001"],
+                              "enrolled_ncts_30d": [["B"], []], "enrolled_ncts_90d": [["B", "C", "D"], ["A"]]})
+    enrolled = matching.enrolled_trials(outcomes_)
+    assert sorted(map(tuple, enrolled.values.tolist())) == [
+        ("1_0001", "B", True), ("1_0001", "C", False), ("1_0001", "D", False), ("2_0001", "A", False)]
+    pairs = pd.DataFrame({"timepoint_id": ["1_0001"], "trial_id": ["B"]})
+    ranks = matching.enrolled_trial_ranks(tps, vectors, cohorts, cvec, enrolled, pairs).set_index(
+        ["timepoint_id", "trial_id"])
+    b = ranks.loc[("1_0001", "B")]
+    assert b.status == "ranked" and b.cohort_rank == 2 and b.trial_rank == 2 and b.in_candidates
+    assert b.open_cohorts == 3 and b.open_trials == 2
+    assert ranks.loc[("1_0001", "C"), "status"] == "not_open" and pd.isna(ranks.loc[("1_0001", "C"), "cohort_rank"])
+    assert ranks.loc[("1_0001", "D"), "status"] == "not_in_pool"
+    a = ranks.loc[("2_0001", "A")]          # s2 is nearest A-0: rank 1 among cohorts and trials
+    assert a.cohort_rank == 1 and a.trial_rank == 1 and not a.in_candidates
+
+    frame = pd.DataFrame({"timepoint_id": ["1_0001", "2_0001"], "patient_id": ["1", "2"],
+                          "ntr": [True, False], "new_tx_30d": [False, False]})
+    summary = analysis.enrolled_rank_summary(ranks.reset_index(), frame)
+    primary, wide = summary["all"]["30d"], summary["all"]["90d"]
+    assert (primary["pairs"], primary["ranked"], primary["top_30"]) == (1, 1, 1)
+    assert (wide["pairs"], wide["patients"], wide["not_open"], wide["not_in_pool"], wide["ranked"]) == (4, 2, 1, 1, 2)
+    assert wide["median_cohort_rank"] == 1.5
+    assert summary["treatment_reasonable"]["90d"]["pairs"] == 3 and summary["new_treatment_started"]["90d"]["pairs"] == 0
+
+
 def test_trial_centric_rows_representatives_and_enrollees():
     # Patient 1: two 2024 timepoints; patient 2: enrolled on trial A on 2024-06-01 (lookback 90 days).
     tps = _tp([("1", 1, "2024-02-01", "p1a"), ("1", 2, "2024-05-01", "p1b"),

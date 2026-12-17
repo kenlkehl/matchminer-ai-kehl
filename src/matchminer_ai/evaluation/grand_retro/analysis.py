@@ -332,6 +332,40 @@ def enrollment_analysis(frame) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
             pd.concat(rates, ignore_index=True) if rates else pd.DataFrame(), summary)
 
 
+RANK_THRESHOLDS = tuple(sorted({d.TOP_K, 100, 300}))
+
+
+def load_enrolled_ranks(root) -> pd.DataFrame | None:
+    path = stage_dir(root, MATCHING) / "enrolled_trial_ranks.parquet"
+    return pd.read_parquet(path) if path.exists() else None
+
+
+def enrolled_rank_summary(ranks: pd.DataFrame, frame: pd.DataFrame) -> dict:
+    """Per denominator and enrollment window: where the trials enrolled on ranked at the timepoints before (matching
+    stage's ``enrolled_trial_ranks``): pairs of timepoint and trial, why unranked ones were not ranked, and the
+    ranked ones within each of ``RANK_THRESHOLDS`` among open cohorts."""
+    out = {}
+    for name, column in DENOMINATORS.items():
+        data = frame if column is None else frame[frame[column].fillna(False).astype(bool)]
+        mine = ranks[ranks.timepoint_id.isin(set(data.timepoint_id))]
+        out[name] = {}
+        for days, rows in ((d.ENROLLMENT_DAYS, mine[mine.within_primary]), (d.ENROLLMENT_SENSITIVITY_DAYS, mine)):
+            ranked = rows[rows.status.eq("ranked")]
+            rank = ranked.cohort_rank.astype(float)
+            q = (lambda x: float(rank.quantile(x)) if len(rank) else None)
+            out[name][f"{days}d"] = {
+                "pairs": len(rows), "timepoints": int(rows.timepoint_id.nunique()),
+                "patients": int(rows.patient_id.nunique()), "trials": int(rows.trial_id.nunique()),
+                "not_in_pool": int(rows.status.eq("not_in_pool").sum()), "not_open": int(rows.status.eq("not_open").sum()),
+                "ranked": len(ranked), "in_candidates": int(rows.in_candidates.sum()),
+                **{f"top_{t}": int((rank <= t).sum()) for t in RANK_THRESHOLDS},
+                "median_cohort_rank": q(.5), "q1_cohort_rank": q(.25), "q3_cohort_rank": q(.75),
+                "median_trial_rank": float(ranked.trial_rank.astype(float).median()) if len(ranked) else None,
+                "median_open_cohorts": float(ranked.open_cohorts.median()) if len(ranked) else None,
+                "median_open_trials": float(ranked.open_trials.median()) if len(ranked) else None}
+    return out
+
+
 def trial_centric_table(root) -> pd.DataFrame:
     """Per trial and year: patients ranked, flagged, enrolled, and enrolled with and without being flagged."""
     out = stage_dir(root, MATCHING)
@@ -445,6 +479,24 @@ def report(counts, treatment_summary, treatment_models, tests, enroll_summary, e
             if isinstance(v, dict) and "events" in v:
                 lines.append(f"| {k} | {v['events']} | {_fmt(v['rate'], True)} |")
         lines.append("")
+        if s.get("enrolled_trial_ranks"):
+            heads = " | ".join(f"Top {t}" for t in RANK_THRESHOLDS)
+            lines += ["Where the enrolled trial ranked at the timepoint, among the cohorts open that day (TrialSpace; "
+                      f"the trial at its best cohort; the lists above use the top {d.TOP_K}). Pairs are timepoints "
+                      "and the trials enrolled on after them:", "",
+                      f"| Window | Pairs (patients, trials) | Not in pool | Not open | Ranked | {heads} | "
+                      "Median (IQR) cohort rank | Median trial rank | Median open cohorts (trials) |",
+                      "|---|---|---|---|---|" + "---|" * len(RANK_THRESHOLDS) + "---|---|---|"]
+            for window, v in s["enrolled_trial_ranks"].items():
+                tops = " | ".join(f"{v[f'top_{t}']}" for t in RANK_THRESHOLDS)
+                rank = "-" if v["median_cohort_rank"] is None else (
+                    f"{_fmt(v['median_cohort_rank'])} ({_fmt(v['q1_cohort_rank'])}-{_fmt(v['q3_cohort_rank'])})")
+                opened = "-" if v["median_open_cohorts"] is None else (
+                    f"{v['median_open_cohorts']:,.0f} ({v['median_open_trials']:,.0f})")
+                lines.append(f"| {window} | {v['pairs']} ({v['patients']}, {v['trials']}) | {v['not_in_pool']} | "
+                             f"{v['not_open']} | {v['ranked']} | {tops} | {rank} | {_fmt(v['median_trial_rank'])} | "
+                             f"{opened} |")
+            lines.append("")
         primary = f"enrolled_any_{d.ENROLLMENT_DAYS}d"
         m = enroll_models[(enroll_models.denominator == name) & (enroll_models.outcome == primary)] \
             if len(enroll_models) else enroll_models
@@ -472,7 +524,7 @@ def build_analysis(root) -> dict:
     upstream = {"outcomes": receipt_id(root, OUTCOMES), "summaries": receipt_id(root, SUMMARIES),
                 "matching": receipt_id(root, MATCHING)}
     identity = {"definitions": d.as_identity(), "factors": FACTORS, "reference": REFERENCE, "upstream": upstream,
-                "analysis": "v4"}
+                "analysis": "v5"}
     out = stage_dir(root, ANALYSIS)
 
     def work():
@@ -483,6 +535,10 @@ def build_analysis(root) -> dict:
                                  errors="ignore"), out / "analytic_table.parquet")
         t_models, t_summary, tests = treatment_analysis(frame)
         e_models, e_rates, e_summary = enrollment_analysis(frame)
+        ranks = load_enrolled_ranks(root)
+        if ranks is not None:
+            for name, v in enrolled_rank_summary(ranks, frame).items():
+                e_summary[name]["enrolled_trial_ranks"] = v
         trial_table = trial_centric_table(root)
         write_parquet(t_models.astype({c: str for c in ("level",) if c in t_models}), out / "treatment_models.parquet")
         write_parquet(e_models, out / "enrollment_models.parquet")
