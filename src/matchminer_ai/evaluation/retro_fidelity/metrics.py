@@ -521,11 +521,12 @@ def main(argv=None):
     p.add_argument('--lists-ab', required=True)
     p.add_argument('--retrieval', required=True)
     p.add_argument('--match-labels', nargs='+', required=True)
-    p.add_argument('--boilerplate-labels', nargs='+', required=True)
+    p.add_argument('--boilerplate-labels', nargs='*', default=[],
+                   help='Boilerplate label directories (none: a corpus without boilerplate criteria, e.g. guideline spaces)')
     p.add_argument('--criteria-labels', nargs='+', default=[], help='Per-criterion label directories (none: no '
                    'per-criterion rows; give with --decide-criteria)')
     p.add_argument('--decide-match', required=True)
-    p.add_argument('--decide-boilerplate', required=True)
+    p.add_argument('--decide-boilerplate', help='decide.py boilerplate stage (with --boilerplate-labels)')
     p.add_argument('--decide-criteria', help='decide.py criteria stage directory (with --criteria-labels)')
     p.add_argument('--criteria-sample', help='The lists stage that drew the sampled lines (its criteria_sample.json '
                    'design goes into metrics.json and the report; with --criteria-labels)')
@@ -538,12 +539,18 @@ def main(argv=None):
     criteria = bool(args.criteria_labels)
     if criteria != bool(args.decide_criteria):
         p.error('give --criteria-labels and --decide-criteria together (or neither: no per-criterion rows)')
+    boilerplate = args.decide_boilerplate is not None
+    if boilerplate != bool(args.boilerplate_labels):
+        p.error('give --boilerplate-labels and --decide-boilerplate together (or neither: no boilerplate rows)')
     if args.criteria_sample and not criteria:
         p.error('--criteria-sample needs --criteria-labels and --decide-criteria')
     private()
     sources = dict(corpus=args.corpus, lists=args.lists, lists_ab=args.lists_ab, retrieval=args.retrieval,
-                   decide_match=args.decide_match, decide_boilerplate=args.decide_boilerplate)
-    labels = [('match', args.match_labels), ('boilerplate', args.boilerplate_labels)]
+                   decide_match=args.decide_match)
+    labels = [('match', args.match_labels)]
+    if boilerplate:  # the identity of a run with boilerplate is unchanged (same keys, same order)
+        sources['decide_boilerplate'] = args.decide_boilerplate
+        labels.append(('boilerplate', args.boilerplate_labels))
     if criteria:  # the identity has no criteria inputs without them
         sources['decide_criteria'] = args.decide_criteria
         labels.append(('criteria', args.criteria_labels))
@@ -592,7 +599,8 @@ def main(argv=None):
                 if row['task'] == 'boilerplate':
                     bp_teacher[row['boilerplate_combination']] = dict(yes=boilerplate_yes(row['excluded']),
                                                                       person=persons[row['patient_id']])
-        bp = pd.read_parquet(Path(args.decide_boilerplate) / 'scores.parquet')
+        bp = (pd.read_parquet(Path(args.decide_boilerplate) / 'scores.parquet') if boilerplate else
+              pd.DataFrame(columns=['patient_id', 'cohort_id', 'combination', 'p_boilerplate']))
         lines, crit = [], None
         for directory in args.criteria_labels:
             for row in read_labels(directory, ('patient_id', 'cohort_id', 'number', 'criterion_type', 'criterion', 'task')):
@@ -649,13 +657,15 @@ def main(argv=None):
             tables = decision_tables(rows.drop_duplicates(['patient_id', 'cohort_id']), lambda k: query_of[k])
             w_bp = bp.merge(rows[['patient_id', 'cohort_id', 'query_id']], on=['patient_id', 'cohort_id'])
             w_bp = w_bp[w_bp.combination.isin(bp_teacher)].drop_duplicates('combination')
-            tables['boilerplate'] = boilerplate_table(w_bp, w_bp.query_id.to_numpy())
+            if boilerplate:
+                tables['boilerplate'] = boilerplate_table(w_bp, w_bp.query_id.to_numpy())
             return tables, query_of
 
         pooled = decision_tables(labeled, lambda k: persons[k[0]])
         combos = bp.drop_duplicates('combination')
         combos = combos[combos.combination.isin(bp_teacher)]
-        pooled['boilerplate'] = person_boilerplate_table(combos)
+        if boilerplate:
+            pooled['boilerplate'] = person_boilerplate_table(combos)
         if crit is not None:
             pooled.update(criterion_tables(crit, by_person))
         result['decision'] = dict(pooled=pooled)
@@ -685,7 +695,8 @@ def main(argv=None):
                                      boilerplate_combinations_scored=int(len(r_scored)),
                                      boilerplate_combinations_labeled=int(len(r_combos))))
             entry['pooled'] = decision_tables(r_labeled, lambda k: persons[k[0]])
-            entry['pooled']['boilerplate'] = person_boilerplate_table(r_combos)
+            if boilerplate:
+                entry['pooled']['boilerplate'] = person_boilerplate_table(r_combos)
             r_crit = None if crit is None else crit[crit.stratum.str.endswith('/' + ranker)]
             if r_crit is not None and len(r_crit):
                 entry['pooled'].update(criterion_tables(r_crit, by_person))

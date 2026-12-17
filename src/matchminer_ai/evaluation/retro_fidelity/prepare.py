@@ -188,6 +188,55 @@ def synthetic_cohorts(args):
                      check=args.check)
 
 
+def guideline_rows(frame):
+    """Corpus rows for guideline spaces framed as trial cohorts (``load_guideline_catalog``): the space's cohort-style
+    key criteria as the cohort text, its typed key-criteria lines as the items, its guideline edition
+    (``guideline:<disease>:<version>``) as the trial, and no boilerplate unless the space states general exclusions."""
+    rows = []
+    for row in frame.itertuples(index=False):
+        text = (row.cohort_key_criteria or '').strip() if isinstance(row.cohort_key_criteria, str) else ''
+        if not text:
+            continue
+        general = row.general_exclusion_criteria if isinstance(row.general_exclusion_criteria, str) else ''
+        items = [dict(number=n, heading='', text=item.get('text') or '', criterion_type=item.get('type'),
+                      boilerplate=False) for n, item in enumerate(row.key_criteria_items or [], 1)]
+        rows.append(dict(id=row.space_trial_id, trial_id=row.trial_id, source='guideline', text=text,
+                         boilerplate='' if general.strip().upper() in ('', 'NA', 'N/A') else general.strip(),
+                         items=items, split=SPLIT, cohort_name=row.name if isinstance(row.name, str) else None))
+    rows.sort(key=lambda r: (r['trial_id'], r['id']))
+    return rows
+
+
+def guideline_cohorts(args):
+    """Guideline spaces as the cohort table (user, 2026-12-16: distillation fidelity for NCCN guideline space
+    matches): the latest complete, audited catalog of each disease under ``--catalogs``."""
+    from matchminer_ai.trials import latest_guideline_catalogs, load_guideline_catalog
+    catalogs = latest_guideline_catalogs(args.catalogs)
+    if not catalogs:
+        raise ValueError(f'No complete guideline catalog under {args.catalogs}')
+    frame, metadata = load_guideline_catalog([c['path'] for c in catalogs], return_metadata=True)
+    identity = dict(version=VERSION, stage='guideline_cohorts', split=SPLIT, catalog_sha256=metadata['catalog_sha256'],
+                    catalogs=sorted(f"{c['disease']}:{c['version']}" for c in catalogs))
+
+    def work():
+        rows = guideline_rows(frame)
+        write_jsonl(Path(args.output) / 'cohorts.jsonl', rows)
+        summary = dict(cohorts=len(rows), trials=len({r['trial_id'] for r in rows}), catalogs=len(catalogs),
+                       catalog_sha256=metadata['catalog_sha256'], dropped_without_key_criteria=len(frame) - len(rows),
+                       without_boilerplate=sum(not r['boilerplate'] for r in rows),
+                       criteria_lines=sum(len(r['items']) for r in rows),
+                       exclusion_lines=sum(i.get('criterion_type') == 'exclusion' for r in rows for i in r['items']),
+                       untyped_lines=sum(i.get('criterion_type') not in ('inclusion', 'exclusion')
+                                         for r in rows for i in r['items']),
+                       cohort_sha256=digest(rows))
+        write_json(Path(args.output) / 'cohorts.json', summary)
+        log(f'guideline cohorts: {summary["cohorts"]} spaces of {summary["catalogs"]} catalogs')
+        return summary
+
+    return run_stage(args.output, 'retro-cohorts', identity, ['cohorts.jsonl', 'cohorts.json'], work,
+                     check=args.check)
+
+
 def draw(ids, count, seed, name):
     if count > len(ids):
         raise ValueError(f'Cannot draw {count} {name} from {len(ids)}')
@@ -302,6 +351,9 @@ def main(argv=None):
     d.add_argument('--split', default='test', help="The generator split (patients.jsonl source_split)")
     f = sub.add_parser('synthetic-cohorts')
     f.add_argument('--corpus', required=True, help="The n=5000 run's trialspace_corpus directory")
+    g = sub.add_parser('guideline-cohorts')
+    g.add_argument('--catalogs', required=True, help='Guideline catalog root (latest_guideline_catalogs): its spaces, '
+                   'framed as trial cohorts, are the cohort table')
     c = sub.add_parser('corpus')
     c.add_argument('--patients', required=True)
     c.add_argument('--cohorts', required=True)
@@ -318,13 +370,13 @@ def main(argv=None):
                    'query too (no comparison subset)')
     c.add_argument('--comparison-from', help='With --all-queries: an earlier corpus directory whose comparison samples '
                    'are kept (without the IDs this corpus lacks) instead of drawn, so its labels stay comparable')
-    for q in (a, b, c, d, f):
+    for q in (a, b, c, d, f, g):
         q.add_argument('--output', required=True)
         stage.add_check_arg(q)
     args = p.parse_args(argv)
     private()
     dict(patients=patients, cohorts=cohorts, corpus=corpus, **{'synthetic-patients': synthetic_patients,
-         'synthetic-cohorts': synthetic_cohorts})[args.command](args)
+         'synthetic-cohorts': synthetic_cohorts, 'guideline-cohorts': guideline_cohorts})[args.command](args)
 
 
 if __name__ == '__main__':

@@ -299,6 +299,20 @@ def test_full_denominator_lists_and_metrics_without_criteria(tmp_path, umask):
     assert not any(k.startswith('criterion') for k in result['decision']['pooled']) and 'criteria_lines' not in result['counts']
     assert 'decide_criteria' not in stage.read_receipt(out)['identity']['inputs']
     assert 'Full pipeline over every query' in (out / 'report.md').read_text()
+    # A corpus without boilerplate criteria (guideline spaces): no boilerplate inputs, no boilerplate rows.
+    plain = tmp_path / 'metrics_no_boilerplate'
+    rf_metrics.main(['--corpus', corpus, '--lists', str(tmp_path / 'lists_d'), '--lists-ab', str(tmp_path / 'lists_ab'),
+                     '--retrieval', retrieval, '--match-labels', *match, '--decide-match', decide, '--draws', '20',
+                     '--output', str(plain)])
+    without = json.loads((plain / 'metrics.json').read_text())
+    assert 'boilerplate' not in without['decision']['pooled']
+    assert without['decision']['pooled']['reasonableness'] == result['decision']['pooled']['reasonableness']
+    assert all('boilerplate' not in entry['pooled'] for entry in without['decision']['by_ranker'].values())
+    assert 'decide_boilerplate' not in stage.read_receipt(plain)['identity']['inputs']
+    with pytest.raises(SystemExit):
+        rf_metrics.main(['--corpus', corpus, '--lists', str(tmp_path / 'lists_d'), '--lists-ab', str(tmp_path / 'lists_ab'),
+                         '--retrieval', retrieval, '--match-labels', *match, '--decide-match', decide,
+                         '--decide-boilerplate', str(tmp_path / 'decide_bp'), '--output', str(tmp_path / 'x')])
     # each ranker's own lists: its pairs, its boilerplate combinations scored and labeled
     by_ranker = result['decision']['by_ranker']
     assert list(by_ranker) == list(rf_metrics.RANKERS)
@@ -374,3 +388,34 @@ def test_default_run_plan_ranks_and_labels_d_and_reuse_keeps_earlier_labels(tmp_
     assert 'label_boilerplate_d' not in reused and '--reuse-only' in reused['decide_boilerplate'].command
     command = reused['label_match_d'].command
     assert command[command.index('--skip-labeled') + 1] == 'm1'
+
+
+def test_guideline_spaces_become_cohorts_and_their_run_has_no_extraction_or_boilerplate(tmp_path, monkeypatch):
+    from matchminer_ai.evaluation.retro_fidelity import prepare as rf_prepare
+    from matchminer_ai.evaluation.retro_fidelity import run as rf_run
+    frame = pd.DataFrame([
+        dict(space_trial_id='nccn-x-1', trial_id='guideline:x:1.2026', name='Fabricated space', general_exclusion_criteria='NA',
+             cohort_key_criteria='Inclusion criteria:\nThe participant has cancer X.',
+             key_criteria_items=[dict(type='inclusion', text='The participant has cancer X.', fields=['cancer_type'])]),
+        dict(space_trial_id='nccn-x-2', trial_id='guideline:x:1.2026', name='Empty space', general_exclusion_criteria='NA',
+             cohort_key_criteria='  ', key_criteria_items=[])])
+    rows = rf_prepare.guideline_rows(frame)
+    assert rows == [dict(id='nccn-x-1', trial_id='guideline:x:1.2026', source='guideline',
+                         text='Inclusion criteria:\nThe participant has cancer X.', boilerplate='',
+                         items=[dict(number=1, heading='', text='The participant has cancer X.',
+                                     criterion_type='inclusion', boilerplate=False)],
+                         split=rf_prepare.SPLIT, cohort_name='Fabricated space')]
+
+    monkeypatch.setenv('MMAI_DATA_ROOT', str(tmp_path / 'data'))
+    root = tmp_path / 'run'
+    args = rf_run.parser().parse_args(['--root', str(root), '--guideline-catalogs', 'catalogs', '--summaries', 's',
+                                       '--denominator', 'd.csv', '--all-queries', '--compare-all', '--no-criteria'])
+    args.patient_queries, args.cohort_queries, args.criteria_lines = 500, 200, 0
+    jobs = rf_run.plan(args)
+    assert 'extraction' not in jobs and jobs['cohort_table'].command[3:6] == ['guideline-cohorts', '--catalogs', 'catalogs']
+    assert jobs['cohort_table'].deps == []
+    assert not [name for name in jobs if 'boilerplate' in name]
+    assert {'label_match_ab', 'label_match_c', 'label_match_d', 'decide_match'} <= set(jobs)
+    metrics = jobs['metrics'].command
+    assert '--boilerplate-labels' not in metrics and '--decide-boilerplate' not in metrics
+    assert 'decide_match' in jobs['metrics'].deps

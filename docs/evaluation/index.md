@@ -129,6 +129,24 @@ is done (such as builds whose manifests it names). TrialSpace round 2 was fine-t
 test split included, so its synthetic retrieval results are optimistic; the run's `design_notes.json` says so. The
 real-patient evaluation is the meaningful one.
 
+### Over guideline spaces
+
+`--guideline-catalogs <catalog root>` runs the same evaluation on real patients with guideline spaces in place of
+trials: the spaces of the latest complete, audited catalog of each disease, framed as trial cohorts. Each space's
+cohort-style key criteria are its cohort text (what TrialSpace and the decision model read), its typed key-criteria
+lines are its criteria items, and its guideline edition is its trial, which the trial-centric bootstrap clusters by.
+There is no extraction stage and no `--trials`. Guideline spaces state no general exclusions, so the run has no
+boilerplate labels, scores or tables (`metrics --boilerplate-labels/--decide-boilerplate` are optional for such a
+corpus). The patients come from the same `--summaries` and `--denominator` as a trial run, so they are the same
+index events:
+
+```bash
+python -m matchminer_ai.evaluation.retro_fidelity.run --root <phi>/<evaluation> \
+    --guideline-catalogs <data root>/no_phi/space_paradigms_nccn/<catalog run> \
+    --summaries <denominators>/summaries/soc/summaries --denominator <denominators>/processed_soc_treatments.csv \
+    --all-queries --compare-all --no-criteria
+```
+
 ## Dual judge
 
 ```bash

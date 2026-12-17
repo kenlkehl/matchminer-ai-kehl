@@ -86,6 +86,12 @@ def plan(args):
                                  args.synthetic_split, '--output', e('patients')], output=e('patients')),
                 Job('cohort_table', [*mod('prepare'), 'synthetic-cohorts', '--corpus', args.synthetic_corpus,
                                      '--output', e('cohort_table')], output=e('cohort_table'))]
+    elif args.guideline_catalogs:
+        # Guideline spaces framed as trial cohorts (user, 2026-12-16): no extraction; real patients as usual.
+        jobs = [Job('patients', [*mod('prepare'), 'patients', '--summaries', args.summaries, '--denominator',
+                                 args.denominator, '--output', e('patients')], output=e('patients')),
+                Job('cohort_table', [*mod('prepare'), 'guideline-cohorts', '--catalogs', args.guideline_catalogs,
+                                     '--output', e('cohort_table')], output=e('cohort_table'))]
     else:
         extraction = [*mod('cohorts'), '--trials', args.trials, '--servers', e('servers', 'extraction_servers.json'),
                       '--output', e('extraction'), '--holders', e('oa_pause', 'holders.json')]
@@ -124,6 +130,7 @@ def plan(args):
     gpu = ['--corpus', e('corpus'), '--gpu', args.gpu, '--min-free-gb', str(args.min_free_gb), '--wait',
            '--token-budget', str(args.token_budget), '--max-gpu-gb', str(args.max_gpu_gb)] + \
         (['--not-before', args.not_before] if args.not_before else [])
+    boilerplate = not args.guideline_catalogs  # guideline spaces state no general exclusions
     jobs += [Job('decide_match', decide + ['match', '--pairs', e('retrieval', 'decision_pairs.jsonl'), '--output',
                                            e('decide', 'match')] + gpu, ['retrieve'], 'gpu', e('decide', 'match')),
              Job('lists_c', [*mod('lists'), 'c', '--retrieval', e('retrieval'), '--corpus', e('corpus'),
@@ -134,14 +141,15 @@ def plan(args):
              Job('lists_d', [*mod('lists'), 'd', '--retrieval', e('retrieval'), '--corpus', e('corpus'),
                              '--decisions', e('decide', 'match'), '--lists-c', e('lists_c'), '--seed', str(args.seed),
                              '--output', e('lists_d')], ['lists_c'], output=e('lists_d')),
-             Job('decide_boilerplate', decide + ['boilerplate', '--pairs', e('lists_d', 'union.jsonl'), '--output',
-                                                 e('decide', 'boilerplate')] + gpu, ['lists_d'], 'gpu',
-                 e('decide', 'boilerplate')),
+             *([Job('decide_boilerplate', decide + ['boilerplate', '--pairs', e('lists_d', 'union.jsonl'), '--output',
+                                                   e('decide', 'boilerplate')] + gpu, ['lists_d'], 'gpu',
+                    e('decide', 'boilerplate'))] if boilerplate else []),
              *([] if args.no_criteria else [
                  Job('decide_criteria', decide + ['criteria', '--lines', e('lists_ab', 'criteria_lines.jsonl'),
                                                   e('lists_c', 'criteria_lines.jsonl'), '--output',
                                                   e('decide', 'criteria')] + gpu,
-                     ['lists_c', 'decide_boilerplate'], 'gpu', e('decide', 'criteria'))])]
+                     ['lists_c', *(['decide_boilerplate'] if boilerplate else ['decide_match'])], 'gpu',
+                     e('decide', 'criteria'))])]
     label = [*mod('label'), '--corpus', e('corpus'), '--server_urls_file',
              e('servers', 'teacher_servers.json'), '--teacher-model', MODEL, '--teacher-tokenizer', MODEL,
              '--teacher-context', '250000', '--max_concurrent_per_server', '1024', '--initial-concurrent-per-server', '96',
@@ -162,6 +170,8 @@ def plan(args):
              ('criteria_c', 'criteria', e('lists_c', 'criteria_lines.jsonl'), ['lists_c'], [])]
     if args.no_criteria:
         specs = [spec for spec in specs if spec[1] != 'criteria']
+    if not boilerplate:
+        specs = [spec for spec in specs if spec[1] != 'boilerplate']
     for name, task, candidates, deps, extra in specs:
         jobs.append(Job(f'label_{name}', label + ['--task', task, '--candidates', candidates, '--output',
                                                   e('labels', name), '--concurrency-control-file',
@@ -173,11 +183,13 @@ def plan(args):
     jobs.append(Job('metrics', [*mod('metrics'), '--corpus', e('corpus'), '--lists', e('lists_d'),
                                 '--lists-ab', e('lists_ab'), '--retrieval', e('retrieval'), '--match-labels',
                                 e('labels', 'match_ab'), e('labels', 'match_c'), e('labels', 'match_d'),
-                                '--boilerplate-labels', e('labels', 'boilerplate_ab'), e('labels', 'boilerplate_c'),
-                                e('labels', 'boilerplate_d'), *criteria,
-                                '--decide-match', e('decide', 'match'), '--decide-boilerplate',
-                                e('decide', 'boilerplate'), *decided, '--output', e('metrics')],
-                    [*labels, *([] if args.no_criteria else ['decide_criteria']), 'decide_boilerplate'],
+                                *(['--boilerplate-labels', e('labels', 'boilerplate_ab'), e('labels', 'boilerplate_c'),
+                                   e('labels', 'boilerplate_d')] if boilerplate else []), *criteria,
+                                '--decide-match', e('decide', 'match'),
+                                *(['--decide-boilerplate', e('decide', 'boilerplate')] if boilerplate else []),
+                                *decided, '--output', e('metrics')],
+                    [*labels, *([] if args.no_criteria else ['decide_criteria']),
+                     *(['decide_boilerplate'] if boilerplate else ['decide_match'])],
                     output=e('metrics')))
     jobs = {job.name: job for job in jobs}
     if args.reuse_run:
@@ -327,6 +339,15 @@ def trials_note(args) -> str:
             'none is a candidate or a query.')
 
 
+def guideline_note(args) -> str:
+    """A guideline run's "trials": the catalog's spaces framed as trial cohorts."""
+    return (f'Cohorts: the guideline spaces of the latest complete, audited catalog of each disease under '
+            f'{Path(args.guideline_catalogs).name} (cohort_table/cohorts.json), framed as trial cohorts: each space\'s '
+            'cohort-style key criteria are its cohort text (what TrialSpace and the decision model read) and its guideline '
+            'edition is its trial (the trial-centric bootstrap clusters by edition). No space states general exclusions, '
+            'so there are no boilerplate labels or scores. Neither model was trained on guideline spaces.')
+
+
 def teacher_note(args) -> str:
     where = ('the on-prem teacher server and its FP8 build on a second server' if not args.no_proxy else
              'the servers of servers/teacher_servers.json (the on-prem teacher server, and any replicas of the same '
@@ -388,6 +409,9 @@ def parser():
                    'cohorts are never in the corpus (default: <data root>/no_phi/'
                    'training_run_screened_sample5000_20261104/registry_sample_trials.csv)')
     p.add_argument('--synthetic-corpus', help="A synthetic run: the n=5000 run's trialspace_corpus directory")
+    p.add_argument('--guideline-catalogs', help='A real run over guideline spaces instead of trials: the guideline '
+                   'catalog root (latest_guideline_catalogs), whose spaces, framed as trial cohorts (their cohort-style '
+                   'key criteria), are the cohort table; with --summaries and --denominator, no --trials')
     p.add_argument('--synthetic-split', default='test', help='A synthetic run: the generator split of its patients')
     p.add_argument('--embed-device', default='cpu', help='Encoding device(s), comma-separated (cpu, cuda:0,cuda:1)')
     p.add_argument('--teacher-after', nargs='*', default=[], help='Files that must exist before label jobs start')
@@ -429,7 +453,12 @@ def parser():
 def main(argv=None):
     p = parser()
     args = p.parse_args(argv)
-    if not args.synthetic_corpus and not (args.trials and args.summaries and args.denominator):
+    if args.guideline_catalogs:
+        if args.synthetic_corpus or args.trials or args.reuse_run or args.training_trials:
+            p.error('--guideline-catalogs takes no --synthetic-corpus, --trials, --reuse-run or --training-trials')
+        if not (args.summaries and args.denominator):
+            p.error('--guideline-catalogs needs --summaries and --denominator (the real patients)')
+    elif not args.synthetic_corpus and not (args.trials and args.summaries and args.denominator):
         p.error('a real run needs --trials, --summaries and --denominator (or give --synthetic-corpus)')
     comparison = (args.comparison_patient_queries, args.comparison_cohort_queries)
     if args.all_queries:
@@ -461,7 +490,7 @@ def main(argv=None):
         p.error('--compare-all needs --all-queries')
     if args.no_new_boilerplate and not args.reuse_run:
         p.error('--no-new-boilerplate needs --reuse-run')
-    if not args.synthetic_corpus:
+    if not args.synthetic_corpus and not args.guideline_catalogs:
         from matchminer_ai.evaluation.retro_cohorts.sample_soc_trials import RUN
         from matchminer_ai.training.paths import no_phi
         args.training_trials = args.training_trials or no_phi(RUN, 'registry_sample_trials.csv')
@@ -503,7 +532,7 @@ def main(argv=None):
     else:
         write_json(root / 'design_notes.json', [
             patients_note(args),
-            trials_note(args),
+            guideline_note(args) if args.guideline_catalogs else trials_note(args),
             f'Rankers: (a) base google/embeddinggemma-2 @914f7f89 cosine top 20; (b) TrialSpace round 2 cosine top 20; '
             f'(c) TrialSpace top {args.k} reranked by the decision model\'s reasonableness P(yes), top 20; '
             f'(d) the same top {args.k} reranked by the composite match score (as in the app: P(reasonable) x (1 + '
