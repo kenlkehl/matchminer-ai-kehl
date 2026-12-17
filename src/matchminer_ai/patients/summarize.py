@@ -501,6 +501,14 @@ def _summarize_in_rounds(
     return model_metadata
 
 
+def _response_model(generation: Any) -> str | None:
+    """The model a pooled request ran on, from its response provenance (a server registry may give each server its
+    own build of the model), recorded in the chunk's journal row; None when the session reports none."""
+    responses = (getattr(generation, "model_metadata", None) or {}).get("responses") or []
+    last = responses[-1] if responses else None
+    return str(last["request_model"]) if isinstance(last, dict) and last.get("request_model") else None
+
+
 def _request_capacity(session: Any) -> int:
     capacity = getattr(session, "request_capacity", None)
     value = capacity() if callable(capacity) else getattr(session, "capacity", 1)
@@ -594,6 +602,9 @@ async def _summarize_continuously(
             generation.finish_reasons[0],
             attempts,
         )
+        model = _response_model(generation)
+        if model:
+            row["request_model"] = model
         if journal is not None:
             await loop.run_in_executor(writer, journal.append, [row])
         return patient_id

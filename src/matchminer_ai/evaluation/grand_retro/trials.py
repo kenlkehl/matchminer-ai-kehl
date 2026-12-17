@@ -195,7 +195,7 @@ def ctgov_listings(path, nct_ids) -> pd.DataFrame:
 
 
 def build_trial_cohorts(root, connection, *, concurrency: int = 64, timeout: float = 3600.0,
-                        floor: float | None = None) -> dict:
+                        floor: float | None = None, servers=None) -> dict:
     import hashlib
     import json
 
@@ -227,7 +227,7 @@ def build_trial_cohorts(root, connection, *, concurrency: int = 64, timeout: flo
         parts = out / "parts" / digest
         parts.mkdir(mode=0o700, parents=True, exist_ok=True)
         config = trial_config(connection, concurrency=concurrency, timeout=timeout, cache_dir=out / "model_metadata",
-                              floor=floor)
+                              floor=floor, servers=servers)
         frames, decisions = [], []
         groups = [listings.iloc[i:i + EXTRACT_GROUP] for i in range(0, len(listings), EXTRACT_GROUP)]
         for k, group in enumerate(groups):

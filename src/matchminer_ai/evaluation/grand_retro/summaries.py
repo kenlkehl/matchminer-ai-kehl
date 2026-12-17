@@ -43,6 +43,8 @@ from .common import (
     log,
     mark_batch,
     receipt_id,
+    registry_capacity,
+    registry_servers,
     run_batches,
     run_elastic,
     stage,
@@ -169,10 +171,10 @@ ELASTIC_PROMPT_WORKERS = 2
 
 
 def _summarize_job(job) -> dict:
-    root, batch, connection, concurrency, timeout, checkpoint_root, token, prompt_workers, floor = job
+    root, batch, connection, concurrency, timeout, checkpoint_root, token, prompt_workers, floor, servers = job
     config = summary_config(connection, concurrency=concurrency, timeout=timeout,
                             cache_dir=stage_dir(root, SUMMARIES) / "model_metadata", prompt_workers=prompt_workers,
-                            floor=floor)
+                            floor=floor, servers=servers)
     return summarize_batch(root, batch, config, checkpoint_root, token)
 
 
@@ -215,11 +217,12 @@ class ChainDemand:
 
 
 def build_summaries(root, connection, *, concurrency: int = 64, timeout: float = 3600.0, parallel: int = 1,
-                    batch_concurrency: int | None = None, floor: float = DEFAULT_FLOOR) -> dict:
+                    batch_concurrency: int | None = None, floor: float = DEFAULT_FLOOR, servers=None) -> dict:
     """One batch at a time (``parallel`` 1, with ``concurrency`` requests in flight), or continuous batching across
     up to ``parallel`` batches at once (each with at most ``batch_concurrency`` requests in flight, default
     ``max(concurrency / parallel, concurrency / 4)``) aiming for ``concurrency`` requests in flight in total. Under
-    server pressure a client's limit falls to no less than ``floor`` of its own."""
+    server pressure a client's limit falls to no less than ``floor`` of its own. ``servers``: a live server registry
+    (``common._use_servers``); a batch's requests then default to its servers' ``upstream_concurrency``, summed."""
     from matchminer_ai.population.prepare import summary_identity
 
     directory = stage_dir(root, SUMMARIES)
@@ -236,14 +239,18 @@ def build_summaries(root, connection, *, concurrency: int = 64, timeout: float =
         names = batches(root)
         if parallel <= 1 or len(names) <= 1:
             results = run_batches(_summarize_job, [(root, b, connection, concurrency, timeout, checkpoint_root,
-                                                    token, None, floor) for b in names], 1)
+                                                    token, None, floor, servers) for b in names], 1)
         else:
-            cap = int(batch_concurrency or max(-(-concurrency // parallel), concurrency // 4))
+            cap = int(batch_concurrency or (registry_capacity(servers) if servers else 0)
+                      or max(-(-concurrency // parallel), concurrency // 4))
+            if servers:
+                log(f"LLM server registry: {len(registry_servers(servers))} server(s), {registry_capacity(servers)} "
+                    f"requests per batch at most")
             todo = [b for b in names if not batch_done(directory / f"{b}.parquet", token)]
             log(f"Continuous batching: {len(todo)} of {len(names)} batches to run, up to {parallel} at once with "
                 f"up to {cap} requests each, aiming for {concurrency} in flight (or the number in <root>/llm_concurrency.txt)")
             results = run_elastic(_summarize_job, [(root, b, connection, cap, timeout, checkpoint_root, token,
-                                                    ELASTIC_PROMPT_WORKERS, floor) for b in todo],
+                                                    ELASTIC_PROMPT_WORKERS, floor, servers) for b in todo],
                                   cap=cap, target=llm_target(root, concurrency),
                                   demand=ChainDemand(checkpoint_root, unknown=cap), max_workers=parallel)
         names = [f"{b}.parquet" for b in batches(root)]

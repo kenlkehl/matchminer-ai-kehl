@@ -265,8 +265,31 @@ def _base_config(connection, *, concurrency: int, timeout: float, cache_dir, flo
     return config
 
 
+def registry_servers(servers) -> list[dict]:
+    """The rows of a live server registry file (the package's endpoint-pool format: ``{"servers": [{"url",
+    "upstream_concurrency", optional "model"}]}``)."""
+    data = json.loads(Path(servers).read_text())
+    rows = data.get("servers", data.get("server_urls", [])) if isinstance(data, dict) else data
+    return [{"url": r} if isinstance(r, str) else dict(r) for r in rows]
+
+
+def registry_capacity(servers) -> int:
+    """Requests one client may have in flight over a registry's servers: their ``upstream_concurrency``, summed."""
+    return sum(int(r.get("upstream_concurrency", 0)) for r in registry_servers(servers))
+
+
+def _use_servers(config, servers):
+    """Spread requests over a live server registry instead of the connection's one endpoint. The endpoint pool
+    rereads it every second, so servers can be added or dropped during a run; each server's
+    ``upstream_concurrency`` limits each client (one per batch worker). The connection still names the model (and
+    the stage identity); a row's ``model`` sends that server's requests to its own build. Not part of any identity."""
+    if servers:
+        config.remote["server_urls_file"] = str(Path(servers).resolve())
+    return config
+
+
 def summary_config(connection, *, concurrency: int, timeout: float, cache_dir, prompt_workers: int | None = None,
-                   floor: float = DEFAULT_FLOOR):
+                   floor: float = DEFAULT_FLOOR, servers=None):
     """The ``patient`` section (serial summaries) on ``connection``, as the population review sets it.
     ``prompt_workers``: prompt-building processes (default ``min(16, concurrency)``; not part of the identity)."""
     from matchminer_ai.llm import connections
@@ -274,10 +297,11 @@ def summary_config(connection, *, concurrency: int, timeout: float, cache_dir, p
     config = _base_config(connection, concurrency=concurrency, timeout=timeout, cache_dir=cache_dir, floor=floor)
     connections.connect_patient_section(config, connection)
     config.patient["prompt_build_workers"] = max(1, int(prompt_workers or min(16, int(concurrency))))
-    return config
+    return _use_servers(config, servers)
 
 
-def extraction_config(connection, *, concurrency: int, timeout: float, cache_dir, floor: float = DEFAULT_FLOOR):
+def extraction_config(connection, *, concurrency: int, timeout: float, cache_dir, floor: float = DEFAULT_FLOOR,
+                      servers=None):
     """The document and patient extraction sections on ``connection``."""
     from matchminer_ai.llm import connections
 
@@ -285,17 +309,18 @@ def extraction_config(connection, *, concurrency: int, timeout: float, cache_dir
     connections.connect_remote(config, connection)
     for name in ("document_extraction", "patient_extraction"):
         connections.connect_section(getattr(config, name), name, connection)
-    return config
+    return _use_servers(config, servers)
 
 
-def trial_config(connection, *, concurrency: int, timeout: float, cache_dir, floor: float = DEFAULT_FLOOR):
+def trial_config(connection, *, concurrency: int, timeout: float, cache_dir, floor: float = DEFAULT_FLOOR,
+                 servers=None):
     """The ``trial`` section (ctgov cohort extraction, merge and line tags) on ``connection``."""
     from matchminer_ai.llm import connections
 
     config = _base_config(connection, concurrency=concurrency, timeout=timeout, cache_dir=cache_dir, floor=floor)
     connections.connect_remote(config, connection)
     connections.connect_section(config.trial, "trial", connection)
-    return config
+    return _use_servers(config, servers)
 
 
 def llm_identity(connection) -> dict:

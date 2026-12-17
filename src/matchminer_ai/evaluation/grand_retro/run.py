@@ -49,6 +49,11 @@ def parse_args(argv=None):
     p.add_argument("--llm-url", help="OpenAI-compatible /v1 URL for summaries, extraction and trial cohorts")
     p.add_argument("--llm-model", help="the served model id (default: the server's first /v1/models entry)")
     p.add_argument("--llm-tokenizer", help="the local tokenizer for prompt budgets (default: the model id)")
+    p.add_argument("--llm-servers", help="a live server registry (JSON: {\"servers\": [{\"url\": ..., "
+                   "\"upstream_concurrency\": N, \"model\": optional}]}) to spread requests over instead of "
+                   "--llm-url alone; reread every second, so servers can be added or dropped during a run. Each "
+                   "server's upstream_concurrency limits each batch's requests to it. --llm-url still names the "
+                   "model the stages record; a row's model sends that server's requests to its own build")
     p.add_argument("--concurrency", type=int, default=256,
                    help="requests in flight to the LLM server (shared by --parallel-batches workers)")
     p.add_argument("--timeout", type=float, default=3600.0, help="seconds per LLM request")
@@ -124,13 +129,14 @@ def main(argv=None) -> int:
 
             receipt = build_summaries(root, connection, concurrency=args.concurrency, timeout=args.timeout,
                                       parallel=args.parallel_batches, batch_concurrency=args.batch_concurrency,
-                                      floor=args.llm_floor)
+                                      floor=args.llm_floor, servers=args.llm_servers)
         elif name == EXTRACTION:
             from .extraction import build_extraction
 
             receipt = build_extraction(root, connection, levels=tuple(args.extraction_levels.split(",")),
                                        concurrency=args.concurrency, timeout=args.timeout,
-                                       parallel=args.parallel_batches, floor=args.llm_floor)
+                                       parallel=args.parallel_batches, floor=args.llm_floor,
+                                       servers=args.llm_servers)
         elif name == OUTCOMES:
             from .outcomes import build_outcomes
 
@@ -143,7 +149,7 @@ def main(argv=None) -> int:
             from .trials import build_trial_cohorts
 
             receipt = build_trial_cohorts(root, connection, concurrency=args.concurrency, timeout=args.timeout,
-                                          floor=args.llm_floor)
+                                          floor=args.llm_floor, servers=args.llm_servers)
         elif name == MATCHING:
             from .matching import build_matching
 

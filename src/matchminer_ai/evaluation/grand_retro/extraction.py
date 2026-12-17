@@ -147,15 +147,16 @@ def extract_batch(root, batch: str, config, checkpoint_root, levels, token: str)
 
 
 def _extract_job(job) -> dict:
-    root, batch, connection, concurrency, timeout, checkpoint_root, levels, token, floor = job
+    root, batch, connection, concurrency, timeout, checkpoint_root, levels, token, floor, servers = job
     config = extraction_config(connection, concurrency=concurrency, timeout=timeout,
-                               cache_dir=stage_dir(root, EXTRACTION) / "model_metadata", floor=floor)
+                               cache_dir=stage_dir(root, EXTRACTION) / "model_metadata", floor=floor, servers=servers)
     return extract_batch(root, batch, config, checkpoint_root, levels, token)
 
 
 def build_extraction(root, connection, *, levels=LEVELS, concurrency: int = 64, timeout: float = 3600.0,
-                     parallel: int = 1, floor: float | None = None) -> dict:
-    """``parallel`` batches at a time, in worker processes, sharing ``concurrency`` requests in flight."""
+                     parallel: int = 1, floor: float | None = None, servers=None) -> dict:
+    """``parallel`` batches at a time, in worker processes, sharing ``concurrency`` requests in flight (``servers``:
+    a live server registry, ``common._use_servers``)."""
     from matchminer_ai._storage import digest
     from matchminer_ai.population.prepare import extraction_identity
 
@@ -176,7 +177,8 @@ def build_extraction(root, connection, *, levels=LEVELS, concurrency: int = 64, 
         names_ = batches(root)
         share = max(1, concurrency // max(1, min(parallel, len(names_))))
         results = run_batches(_extract_job, [(root, b, connection, share, timeout, checkpoint_root, levels, token,
-                                              DEFAULT_FLOOR if floor is None else floor) for b in names_], parallel)
+                                              DEFAULT_FLOOR if floor is None else floor, servers) for b in names_],
+                              parallel)
         names = [f"{level}_records/{b}.parquet" for b in names_ for level in levels]
         return names, {"batches": results}
 

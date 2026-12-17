@@ -30,6 +30,9 @@ CHECKPOINT_COLUMNS = (
     "patient_answer_text",
     "finish_reason",
 )
+#: Journal fields written when a row has them: the model a pooled request ran on (servers in a registry may serve
+#: different builds of a model). Readers ignore them.
+OPTIONAL_JOURNAL_COLUMNS = ("request_model",)
 logger = logging.getLogger(__name__)
 
 
@@ -184,6 +187,8 @@ class ChunkJournal:
                     "patient_id": str(row["patient_id"]),
                     "chunk_index": int(row["chunk_index"]),
                     **{column: row[column] for column in CHECKPOINT_COLUMNS[1:]},
+                    **{column: row[column] for column in OPTIONAL_JOURNAL_COLUMNS
+                       if row.get(column) is not None},
                 },
                 ensure_ascii=False,
             ).encode("utf-8")

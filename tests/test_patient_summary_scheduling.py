@@ -253,6 +253,35 @@ def test_continuous_scheduling_resumes_each_patient_from_saved_chunks(monkeypatc
     assert {(row["patient_id"], row["chunk_index"]) for row in journal_rows} >= set(saved) - done
 
 
+def test_journal_rows_record_the_model_each_pooled_request_ran_on(monkeypatch, tmp_path):
+    """A registry may route servers to different builds of a model; each chunk's row records the one it got."""
+
+    class _PooledSession(_Session):
+        async def generate(self, prompt, llm_config):
+            result = await super().generate(prompt, llm_config)
+            model = "model-fp8" if prompt.prompt_text.endswith("=>d") else "model-nvfp4"
+            return ModelResult(result.row_idx, result.reasoning, result.summary, result.finish_reason,
+                               {"endpoint": "http://server.invalid/v1", "request_model": model})
+
+    class _PooledBackend(_Backend):
+        def open_request_session(self, llm_config, model_metadata_cache_dir=None):
+            return _PooledSession(self)
+
+    chunks = {"P1": ["a", "b"], "P2": ["d", "e"]}
+    expected, _, _ = _run(monkeypatch, tmp_path / "plain", chunks, backend=_Backend())
+    result, _, _ = _run(monkeypatch, tmp_path / "pooled", chunks, backend=_PooledBackend())
+    rows = {(r["patient_id"], r["chunk_index"]): r for r in _journal(tmp_path / "pooled")}
+    assert rows["P2", 0]["request_model"] == "model-fp8"
+    assert {rows[k]["request_model"] for k in rows if k != ("P2", 0)} == {"model-nvfp4"}
+    assert all("request_model" not in r for r in _journal(tmp_path / "plain"))
+    cols = ["patient_id", "patient_summary"]
+    assert result[cols].equals(expected[cols])
+    # The rows resume like any other: nothing is asked again.
+    again = _Backend()
+    resumed, _, _ = _run(monkeypatch, tmp_path / "pooled", None, backend=again)
+    assert not again.asked and resumed[cols].equals(expected[cols])
+
+
 def test_a_failed_chunk_stops_only_that_patient_including_after_resuming(monkeypatch, tmp_path):
     chunks = {"P1": ["a", "b", "c"], "P2": ["x [error]", "y"]}
     backend = _Backend()
