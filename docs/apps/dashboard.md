@@ -17,6 +17,7 @@ come from and how the server is reached.
 | Populations | The population cache, a sample from a population DuckDB database, uploaded tables, cohort archives | A sample of the synthetic population, uploaded tables, cohort archives |
 | Benchmarking | Evaluation runs under `dashboard.real.benchmark_roots` | Runs under `dashboard.synthetic.benchmark_roots` (the tab is hidden without any) |
 | Serving | Loopback only (`127.0.0.1:8781`); a non-loopback `--host` is refused; the access token is always required | `0.0.0.0:8034` by default; any Host unless `--allowed-hosts` names them; a token only with `--require-token` |
+| [MCP](#connect-your-own-llm-mcp) (`/mcp`) | Off unless started with `--mcp`; loopback and the access token as above | On (`--no-mcp` turns it off) |
 | Data side | Writes never go to a `no_phi` folder | Never reads or writes a `phi` folder |
 
 TrialSpace, its rounds and the decision model come from the synthetic run in both modes. Real mode compares the
@@ -293,15 +294,113 @@ app's default connection. The page shows the conversation's requests and tokens.
 is never written to disk or logged; an ad-hoc criterion's compiled query is kept with the conversation only. Patient
 summaries and structured records go to the selected model connection, so use one authorized for the mode's data.
 
+## Connect your own LLM (MCP)
+
+The dashboard can serve an MCP server (Model Context Protocol) so that people bring their own LLM harness, such as
+Claude Code or ChatGPT, to MatchMiner-AI: like the [Assistant](#assistant), but the user's model drives the tools and
+does every LLM step itself. It is part of the app (`matchminer_ai.apps.dashboard.mcp_server`): the same process and
+port, Streamable HTTP at `/mcp`.
+
+**Modes.** Synthetic mode serves it by default (the Space and a synthetic dashboard on `0.0.0.0:8034`), so a client can
+reach it over the Space's https URL. Real mode serves it only on an explicit choice, and then still on loopback only
+and behind the access token.
+
+| Setting | Synthetic mode | Real mode |
+| --- | --- | --- |
+| Default | On | Off |
+| Turn on | (default) | `--mcp`, `MMAI_DASH_MCP=true` or the site config's `dashboard.real.mcp: true` |
+| Turn off | `--no-mcp`, `MMAI_DASH_MCP=false` or `dashboard.synthetic.mcp: false` | (default) |
+| Reach | Any Host, like the app; a token only with `--require-token` | `127.0.0.1` only (`ssh -L` from another machine); `Authorization: Bearer <access token>` always |
+
+The command line wins over `MMAI_DASH_MCP`, which wins over the site config. Data and models has a **Connect your own
+LLM (MCP)** panel with the endpoint's URL, whether it is on, and copy-paste setup for Claude Code and ChatGPT.
+
+**PHI.** In real mode the tool results that name a patient (summaries, records, notes in prompts) carry protected
+health information to whatever model the client's harness uses. The startup log and the panel say so. Connect only a
+model and harness approved for the data, as for any LLM connection the app makes. ChatGPT is not an option for real
+mode: it reaches connectors over the internet, and real mode serves on this machine only.
+
+**Tools.** Three kinds:
+
+| Tool | What it does |
+| --- | --- |
+| `overview` | Start here: the mode and its data (counts, centers, cancer-type filter keys, the record store, guideline catalogs), which tools are available, how to read the decision model's answers, the trial management file's state. Also the resource `matchminer://overview` |
+| `search_trials`, `match_trials`, `trial_details`, `search_patients`, `match_patients`, `patient_details`, `score_pairs`, `guideline_spaces` | The [Assistant's tools](#assistant), run the same way on the server: TrialSpace retrieval, the decision model (the only scorer here; the LLM scorer is the client's own model, below) and lookups. `match_trials`, `match_patients` and `score_pairs` take `requirements`, the [Match requirements](#match-requirements) (default: reasonable consideration and no likely common exclusion; `[]` for none) |
+| `screen_records` | Screen with structured data for a cohort's own criteria, on queries already compiled and cached by the dashboard (writing a query needs an LLM, so this server writes none); lines without a cached query are listed under `not_compiled` |
+| `llm_decision_prompt` | The LLM decision checks of one pair: the match-label request (five yes/no labels under their JSON schema, combined into the 0-6 score) and the common-exclusion request (an answer ending in Yes! or No!) |
+| `criteria_check_prompt` | The per-criterion LLM checks of one pair: one request per tagged criteria line (up to 10 per call) and the answer's JSON schema |
+| `extraction_prompt` | On-demand structured extraction of a patient's notes: the document-extraction request of up to 3 notes (default: the most recent) and the record's JSON schema |
+| `criteria_labels_prompt` | The classification request of a cohort's lines (default: its unclassified lines, after an edit) |
+| `trial_management` | One trial's units (merged cohorts, their original extracted cohorts, subcohorts) with slots, criteria lines and labels, edit and stale flags, revisions, the center's groups and recent changes |
+| `set_slots`, `edit_criteria`, `revert_criteria`, `keep_criteria_edit`, `create_subcohort`, `rename_subcohort`, `reset_subcohort_to_parent`, `delete_unit`, `pin_cohort`, `manage_group` | [Trial management](#trial-management) changes |
+
+**The prompt tools.** The tools named `*_prompt` cover what would call an LLM inside the app. Each returns the
+inference package's own requests (the builders the app's LLM features send: `llm_match_quality_messages`,
+`llm_exclusion_messages`, `criterion_teacher_messages`, `document_extraction_requests`,
+`build_deboilerplate_messages`), filled with the patient's and cohort's text, with the JSON schema of the answer, for
+the client's model to answer. The server never sends an LLM request (each tool runs under the package's
+`refuse_llm_calls`, so a backend would refuse) and accepts no answers back: nothing a client's model answers is stored
+or shown on the dashboard. Requests that share a long part give it once: a line's user message is `shared_prefix` +
+its `middle` + `shared_suffix`, exactly.
+
+**Answers.** Every result is a research screening signal for clinician review against the complete, current protocol,
+not an eligibility determination; the tool descriptions and the server's instructions say so. The decision model's
+yes/no polarity: reasonableness yes means potentially eligible (no: clearly ineligible); cancer type, burden,
+treatment history and biomarker yes mean the cohort specifically requires that dimension and the patient documentedly
+satisfies it; the common-exclusion question yes means potentially eligible; a per-criterion yes means the patient does
+not clearly fail the line (no: an inclusion line clearly not met, or an exclusion line clearly met).
+
+**Trial management** through MCP is the sidebar's, through the same service (`trial_management.TrialManager`): the
+same validation and limits, the shared file written at once, edits stamped with the AI version they were based on,
+revisions (pass a unit's `revision` and a change made by someone else since is refused), and the changed cohorts
+embedded again with TrialSpace. It has the web page's permissions in the mode: in synthetic mode anyone using the
+dashboard may change it. Two differences: lines an edit adds or changes are not classified by the app (that is an LLM
+step); give their `criterion_type` and `common` in `edit_criteria` (from `criteria_labels_prompt`), and they are
+recorded as labels the user gave (`manual`), or leave them unclassified. Resetting a trial, Clear all, Import and
+Export stay on the page.
+
+**Limits** are the Assistant's: at most 25 rows a result (with totals), 50 candidates a search, 20 pairs a scoring call.
+Results are compact JSON text.
+
+**Sessions and logs.** Each MCP session is its own owner (from its `Mcp-Session-Id`; no cookie), idle sessions end
+after 30 minutes and at most 500 are open. The server log has one line per tool call: the tool, its outcome and its
+time, never arguments or results.
+
+**Claude Code.** A synthetic dashboard, on this machine:
+
+```bash
+claude mcp add --transport http matchminer-ai http://127.0.0.1:8034/mcp
+```
+
+The Hugging Face Space (open its page first if it is asleep):
+
+```bash
+claude mcp add --transport http matchminer-ai https://ksg-dfci-matchminer-ai-1226.hf.space/mcp
+```
+
+Real mode, started with `--mcp` (the shell reads the access token, which Claude Code then keeps in its configuration):
+
+```bash
+claude mcp add --transport http matchminer-ai http://127.0.0.1:8781/mcp \
+  --header "Authorization: Bearer $(cat ~/.config/mmai-dashboard/access_token)"
+```
+
+Then ask, for example, "Which open trials fit patient X, and does she clearly fail any criterion?": Claude calls
+`overview`, `match_trials` and `criteria_check_prompt`, and answers the prompts itself.
+
+**ChatGPT** (synthetic mode only; it needs a public https URL, such as the Space's): in ChatGPT's settings, add a custom
+connector in developer mode with the MCP server URL `https://ksg-dfci-matchminer-ai-1226.hf.space/mcp` and no
+authentication.
+
 ## How this works
 
 The How this works tab shows a curated set of the documentation's pages. It opens on an
 [overview of the app](dashboard-overview.md), then how matching works at run time, training (TrialSpace, the
-decision model, the teacher labels), patient summaries, cohort extraction, structured extraction and criteria
-screening. The extraction data model page is generated from the schema's declarations (item types, fields,
+decision model, the teacher labels), patient summaries, cohort extraction, structured extraction, criteria
+screening, the local model server and connecting your own LLM (MCP, this page's section above). The extraction data model page is generated from the schema's declarations (item types, fields,
 vocabularies, versions), so it matches the code. From a source checkout the pages are read from `docs/`; the frontend
 build copies them into the package (`static/docs/`) for an installed one. Only the pages listed in
-`docs_pages.json` are served.
+`docs_pages.json` are served; an entry with a `section` serves that `##` section of its source as a page.
 
 ## Run
 

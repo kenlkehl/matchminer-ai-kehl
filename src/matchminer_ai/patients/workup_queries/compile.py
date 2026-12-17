@@ -199,6 +199,10 @@ def compile_workup_queries(
     )
 
 
+#: The error of a key without a cached query when ``compile_queries`` may send no request (``cache_only``).
+NOT_CACHED = "no cached query, and none was compiled (cache only: no LLM request is sent here)"
+
+
 def compile_queries(
     subjects: Sequence[dict],
     keys: Sequence[str],
@@ -216,10 +220,12 @@ def compile_queries(
     progress_callback: Callable[[int, int], None] | None = None,
     return_metadata: bool = False,
     label: str = "",
+    cache_only: bool = False,
 ) -> list[dict] | tuple[list[dict], dict]:
     """The compile loop of every query kind: one request per distinct key (``subjects[i]`` has ``keys[i]``),
     revalidated cache reuse, retries with the problems named, and the entries and metadata
-    :func:`compile_workup_queries` documents (the subject under ``subject``)."""
+    :func:`compile_workup_queries` documents (the subject under ``subject``). With ``cache_only`` no request is sent:
+    a key without a valid cached query is ``failed`` with the error :data:`NOT_CACHED`."""
     settings = section_settings(config, section, schema_name, schema)
     model = settings.runtime.get("model_name")
     progress = progress_callback or (lambda done, total: None)
@@ -238,6 +244,17 @@ def compile_queries(
         first_of.setdefault(key, text)
     pending = [(key, first_of[key]) for key in dict.fromkeys(keys) if key not in entries]
     total, done = len(set(keys)), len(entries)
+    if cache_only:
+        for key, text in pending:
+            context = context_sha256(text) if callable(context_sha256) else context_sha256
+            entries[key] = {
+                "cache_key": key, subject: text,
+                ("population_context_sha256" if subject == "requirement" else "context_sha256"): context,
+                "status": "failed", "query": None, "error": NOT_CACHED, "attempts": [], "attempt_count": 0,
+                "first_attempt_valid": False, "contract": contract, "model": None, "compiled_at": None,
+                "cached": False,
+            }
+        pending = []
     progress(done, total)
     model_metadata: dict[str, Any] = {}
     if pending:
@@ -330,6 +347,7 @@ def compile_queries(
 
 
 __all__ = [
+    "NOT_CACHED",
     "PROMPT_FILE",
     "SECTION",
     "compile_contract",

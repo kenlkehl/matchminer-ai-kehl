@@ -115,6 +115,7 @@ def compile_criteria_queries(
     extensions: Iterable[str] | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
     return_metadata: bool = False,
+    cache_only: bool = False,
 ) -> list[dict] | tuple[list[dict], dict]:
     """Compile each checkable criteria line into a validated criterion query.
 
@@ -122,7 +123,8 @@ def compile_criteria_queries(
     ``cohort_context`` is the cohort's key criteria, shown to the model for key lines. Returns one entry per line,
     in order: the ``line`` (with its ``number``), ``status`` (``compiled``, ``failed``, or ``unchecked`` for a line
     without a type), ``query``, ``cache_key``, ``error``, ``attempts``, ``cached``, ``model`` and the ``contract``.
-    No patient data is involved.
+    No patient data is involved. With ``cache_only`` no LLM request is sent: a line without a valid cached query is
+    ``failed`` (its checks report ``query_unavailable``).
     """
     resolved = config or load_default_preset()
     if not isinstance(resolved, MMAIConfig):
@@ -141,7 +143,7 @@ def compile_criteria_queries(
         validate=lambda query: validate_criterion_query(query, extensions), subject="line",
         context_sha256=lambda subject: digest(line_context(subject, cohort_context)),
         cache=cache, progress_callback=progress_callback, return_metadata=return_metadata,
-        label="criteria",
+        label="criteria", cache_only=cache_only,
     )
     results, metadata = compiled if return_metadata else (compiled, None)
     by_position = {n: entry for (n, _), entry in zip(numbered, results, strict=True)}

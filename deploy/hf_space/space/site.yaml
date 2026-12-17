@@ -51,6 +51,9 @@ dashboard:
     # No benchmark_roots: the Benchmarking tab stays hidden.
     # The Space page shows the app in a frame.
     frame_ancestors: [https://huggingface.co]
+    # The MCP endpoint (https://<space host>/mcp): a visitor's own LLM harness (Claude Code, ChatGPT) uses the app's
+    # tools, and its own model does the LLM steps. Synthetic mode's default, stated here so the Space keeps it.
+    mcp: true
     # No hosted OpenRouter connection (user, 2026-12-10): OpenRouter is offered only with each visitor's own API key.
     # Every LLM task uses the app's own model server on the Space's GPU, started once the decision model has loaded;
     # the only other model connection accepted is OpenRouter with a visitor's own API key (allow_openrouter: while

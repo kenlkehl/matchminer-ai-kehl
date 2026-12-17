@@ -101,7 +101,11 @@ extracted clinical facts. Start with [How matching works](../user-guide/patient-
 
 The data sources and models in use, background jobs, and the model connection for each LLM task in your browser
 session (summarizing notes, guideline checks, writing queries, the GoodOption check, LLM scoring, the assistant and
-labeling edited criteria).
+labeling edited criteria). **Connect your own LLM (MCP)** shows how to use the dashboard from your own LLM harness,
+such as Claude Code or ChatGPT: the dashboard runs retrieval, the decision model, structured-record screening and trial
+management, and returns its prompts for your model to answer (served by default in synthetic mode; in real mode only
+when started with `--mcp`, and its results then carry patient data to your model). See
+[Connect your own LLM (MCP)](dashboard.md#connect-your-own-llm-mcp).
 
 ## Decision model or LLM
 

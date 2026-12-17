@@ -16,6 +16,13 @@ while the local server loads, or on hardware without a suitable GPU. It needs no
 The lite Space runs the lite image on a T4: MedGemma 2 E4B on its GPU, and a visitor's own OpenRouter key besides.
 Neither Space offers a key of its own (since 2026-12-10, user).
 
+Both serve the dashboard's [MCP endpoint](dashboard.md#connect-your-own-llm-mcp) (synthetic mode's default; `site.yaml`
+says so with `mcp: true`), so a visitor's own LLM harness can use the Space:
+`https://ksg-dfci-matchminer-ai-1226.hf.space/mcp` for the public Space, with no authentication (Claude Code:
+`claude mcp add --transport http matchminer-ai <url>`; ChatGPT: a custom connector with that URL). Its tools run
+retrieval, the decision model and trial management on the Space and return prompts for the visitor's model; the
+Space's own model server is not used for them.
+
 ## Files
 
 The Space's files are `deploy/hf_space/space/` in this repository:
@@ -27,7 +34,7 @@ The Space's files are `deploy/hf_space/space/` in this repository:
 | `constraints.txt` | The pinned versions of the heavy dependencies both variants share (torch, transformers, sentence-transformers, huggingface_hub, ...), installed in their own layer before the package |
 | `constraints-engines.txt` | The full variant's: vLLM, flashinfer-python and the CUDA 13.0 compiler pins |
 | `no-engines.txt` | The lite variant's uv override that leaves the package's vLLM dependency out |
-| `site.yaml` | The Space's site config: the published data as `hf://` references at `${MMAI_DATASET_REVISION:-main}`, the local model server, OpenRouter with each visitor's own key, framing by the Space page |
+| `site.yaml` | The Space's site config: the published data as `hf://` references at `${MMAI_DATASET_REVISION:-main}`, the local model server, OpenRouter with each visitor's own key, framing by the Space page, the MCP endpoint |
 | `entrypoint.sh` | `mmai-dashboard --mode synthetic --port 7860 --allow-downloads serve`, with the data under `/data` when a storage bucket is mounted there; it logs the GPU, sets the tier (`tier.py`) and, with a local server, starts `prefetch.py` (both without the hosted OpenRouter key in their environment) |
 | `tier.py` | The tier by the GPU's memory: Super with vLLM from 90 GB (the full image), Bolt with llama.cpp from 40 GB, MedGemma 2 E4B with llama.cpp from 14 GB ([the lite Space](#the-lite-space)), else no local model server |
 | `prefetch.py` | Downloads the local model server's weights while the app starts (the files the server would download itself; for llama.cpp, the known model's recipe names the GGUF) |

@@ -230,6 +230,49 @@ def _resolve_settings(resolved: MMAIConfig, linking: bool) -> tuple:
             contract)
 
 
+def _document_prompt(template: str, guide: str, guidance: str, context: str, note: dict) -> str:
+    """One note's extraction request (``note``: ``note_date``, ``note_type``, ``text``)."""
+    return fill(template, {
+        "field_guide": guide,
+        "extension_guidance": f"\n{guidance}\n" if guidance else "",
+        "linking": f"\n{context}" if context else "",
+        "note_date": note["note_date"] or "unknown",
+        "note_type": note["note_type"] or "none",
+        "note_text": note["text"],
+    })
+
+
+def document_extraction_requests(notes: pd.DataFrame, *, config: MMAIConfig | None = None) -> dict:
+    """The requests :func:`extract_document_records` would send for ``notes``, without sending them: for a harness
+    whose own model answers them. No patient-level record links items to cancers (``cancer_ids`` then []).
+
+    Returns ``instructions`` (every request's fixed start: the instructions and field guide), ``requests`` (per note
+    in patient and date order: ``patient_id``, ``note_id``, ``note_date``, ``note_type``, ``characters``,
+    ``too_long`` (over ``max_document_characters``, which extraction refuses) and ``content``, the rest of its
+    request), the record's ``response_schema``, ``schema_version`` and ``contract_sha256``. A note's request is
+    ``instructions + content``: one user message, or ``instructions`` as the system message and ``content`` as the
+    user message, as Claude through the gateway gets it. Answers are checked with :func:`check_document_answer`
+    when this package extracts; a harness's own answers are not.
+    """
+    resolved = config or load_default_preset()
+    if not isinstance(resolved, MMAIConfig):
+        raise TypeError("config must be an MMAIConfig instance or None.")
+    (_, _, schema, _, template, guide, guidance, head, limit, _, contract) = _resolve_settings(resolved, False)
+    frame, _ = normalize_notes(notes)
+    requests = []
+    for r in frame.itertuples(index=False):
+        note = {"note_date": r.note_date, "note_type": r.note_type, "text": r.note_text}
+        requests.append({"patient_id": r.patient_id, "note_id": r.note_id, "note_date": r.note_date,
+                         "note_type": r.note_type, "characters": len(r.note_text), "too_long": len(r.note_text) > limit,
+                         "content": _document_prompt(template, guide, guidance, "", note)})
+    shared = bool(head.strip()) and all(r["content"].startswith(head) for r in requests)
+    if shared:
+        for r in requests:
+            r["content"] = r["content"][len(head):]
+    return {"instructions": head if shared else "", "requests": requests, "response_schema": schema,
+            "schema_version": SCHEMA_VERSION, "contract_sha256": contract}
+
+
 def extract_document_records(
     notes: pd.DataFrame,
     *,
@@ -341,14 +384,7 @@ def extract_document_records(
     by_id = {n["note_id"]: n for n in notes_list}
 
     def messages(note):
-        content = fill(template, {
-            "field_guide": guide,
-            "extension_guidance": f"\n{guidance}\n" if guidance else "",
-            "linking": f"\n{contexts[note['note_id']]}" if contexts[note["note_id"]] else "",
-            "note_date": note["note_date"] or "unknown",
-            "note_type": note["note_type"] or "none",
-            "note_text": note["text"],
-        })
+        content = _document_prompt(template, guide, guidance, contexts[note["note_id"]], note)
         return prompt_messages(content, head, settings)
 
     finished: list[str] = []
@@ -513,6 +549,7 @@ __all__ = [
     "DOCUMENT_COLUMNS",
     "build_document_record",
     "check_document_answer",
+    "document_extraction_requests",
     "extract_document_records",
     "known_cancers",
     "linking_block",

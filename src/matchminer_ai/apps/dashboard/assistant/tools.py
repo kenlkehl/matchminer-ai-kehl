@@ -148,10 +148,13 @@ class Toolbox:
     """The tools of one session's conversation, over the running app's state."""
 
     def __init__(self, state, owner: str, limits: Limits, memory_cache: dict, *, scorer: str = "decision_model",
-                 llm_connection=None, requirements=DEFAULT_REQUIREMENTS):
+                 llm_connection=None, requirements=DEFAULT_REQUIREMENTS, cache_only: bool = False):
         self.state, self.g, self.owner, self.limits = state, state.guidelines, owner, limits
         #: Ad-hoc criteria lines' compiled queries (this conversation only; never on disk).
         self.memory_cache = memory_cache
+        #: screen_records uses only queries already compiled and cached, writing none (the MCP server, which never
+        #: asks an LLM); criteria without one are not checked.
+        self.cache_only = cache_only
         #: Where scores come from: the session's "Scores from" choice when the message was sent, and for the LLM
         #: the session's LLM decision checks connection then.
         self.scorer, self.llm_connection = scorer, llm_connection
@@ -768,7 +771,7 @@ class Toolbox:
         if a["cohort_id"].strip():
             cohort = self.state.cohort(a["cohort_id"].strip())
             compiled, _ = rec.compile_cohort_criteria(cohort, "queries", settings=g.settings, config=writer,
-                                                      store=store, progress=progress)
+                                                      store=store, progress=progress, cache_only=self.cache_only)
             subject = cohort["id"]
             links[cohort["id"]] = self._cohort_link(cohort)
         else:
@@ -782,7 +785,7 @@ class Toolbox:
                                 for line in lines)
             compiled, _ = compile_criteria_queries(
                 lines, cohort_context=context, config=writer, cache=self.memory_cache, return_metadata=True,
-                progress_callback=lambda done, total: progress(f"Compiling criteria queries · {done}/{total} ready"))
+                **({"cache_only": True} if self.cache_only else {}), progress_callback=lambda done, total: progress(f"Compiling criteria queries · {done}/{total} ready"))
             subject = f"{len(lines)} {'criterion' if len(lines) == 1 else 'criteria'}"
         ids = list(dict.fromkeys(str(p).strip() for p in a["patient_ids"] if str(p).strip()))[:1000] \
             or sorted(g.records.patient_ids())

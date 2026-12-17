@@ -89,6 +89,8 @@ apps = [
   "python-multipart>=0.0.20",
   "duckdb>=1.1",
   "reportlab>=4.2",
+  # The dashboard's MCP endpoint (apps.dashboard.mcp_server): the SDK 2 server API (MCPServer, Streamable HTTP).
+  "mcp>=2.3,<3",
 ]
 dev = [
   "pre-commit>=3.7",

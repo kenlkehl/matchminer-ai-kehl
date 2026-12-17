@@ -379,17 +379,21 @@ def cohort_lines(cohort: dict) -> list[dict]:
     return lines
 
 
-def compile_cohort_criteria(cohort, engine, *, settings, config, store, progress):
-    """``(compiled, summary)``: one query per checkable line of the cohort (cached across sessions)."""
+def compile_cohort_criteria(cohort, engine, *, settings, config, store, progress, cache_only=False):
+    """``(compiled, summary)``: one query per checkable line of the cohort (cached across sessions). With
+    ``cache_only`` (compiled queries only) no query is written: a line without a cached query is not checked."""
     from matchminer_ai.matching.structured_criteria import compile_criteria_queries, compile_criteria_sql
 
     if engine not in ENGINES:
         raise InputError("Choose compiled queries or the SQL agent.")
+    if cache_only and engine != "queries":
+        raise InputError("Only compiled queries can be read from the cache alone.")
     lines = cohort_lines(cohort)
     if engine == "queries":
         compiled, metadata = compile_criteria_queries(
             lines, cohort_context=cohort.get("key") or "", config=config,
             cache=criteria_query_cache(settings, config), return_metadata=True,
+            **({"cache_only": True} if cache_only else {}),
             progress_callback=lambda done, total: progress(f"Compiling criteria queries · {done}/{total} ready"))
     else:
         if store is None:

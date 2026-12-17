@@ -1,6 +1,7 @@
 """The How this works tab: a curated, read-only set of documentation pages.
 
-The pages are listed in ``docs_pages.json`` (an id, a title, and a source under the repository's ``docs/``). From a
+The pages are listed in ``docs_pages.json`` (an id, a title, a source under the repository's ``docs/`` and, for a page
+that is one ``## `` section of a longer one, its ``section`` heading, served as a page of its own). From a
 source checkout they are read from ``docs/`` itself, so the tab shows what the documentation site shows; an
 installed package reads the copies the frontend build writes to ``static/docs/<id>.md``. The extraction data model
 page has no source: it is generated from the schema declarations (``matchminer_ai.patients.extraction.schema`` and
@@ -72,7 +73,8 @@ def prepare(text: str, source: str) -> str:
             continue
         out.append(line)
         i += 1
-    by_source = {p["source"]: p["id"] for p in pages() if p["source"]}
+    by_source = {p["source"]: p["id"] for p in pages() if p["source"] and not p.get("section")}
+    by_section = {(p["source"], anchor(p["section"])): p["id"] for p in pages() if p.get("section")}
     folder = posixpath.dirname(source)
 
     def link(match: re.Match) -> str:
@@ -81,13 +83,31 @@ def prepare(text: str, source: str) -> str:
             return label
         if re.match(r"https?://", target):
             return match.group(0)
-        path = target.split("#", 1)[0]
+        path, _, fragment = target.partition("#")
         if not path:
             return label
-        page = by_source.get(posixpath.normpath(posixpath.join(folder, path)))
+        resolved = posixpath.normpath(posixpath.join(folder, path))
+        page = by_section.get((resolved, fragment)) or by_source.get(resolved)
         return f"[{label}](page:{page})" if page else label
 
     return re.sub(r"\n{3,}", "\n\n", _LINK.sub(link, "\n".join(out))).strip() + "\n"
+
+
+def anchor(heading: str) -> str:
+    """A heading's anchor as the documentation site makes it ("Connect your own LLM (MCP)": connect-your-own-llm-mcp)."""
+    return re.sub(r"[\s-]+", "-", re.sub(r"[^\w\s-]", "", heading.lower()).strip())
+
+
+def section(text: str, heading: str) -> str | None:
+    """The ``## heading`` section of a page as a page of its own: its heading the title, its subsections one level
+    up (None when the page has no such section)."""
+    lines = text.splitlines()
+    start = next((i for i, line in enumerate(lines) if line.strip() == f"## {heading}"), None)
+    if start is None:
+        return None
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    body = [line[1:] if line.startswith("###") else line for line in lines[start + 1:end]]
+    return "\n".join([f"# {heading}", *body])
 
 
 def page(page_id: str) -> dict:
@@ -98,6 +118,8 @@ def page(page_id: str) -> dict:
         markdown = extraction_data_model()
     else:
         text = _source_text(found)
+        if text is not None and found.get("section"):
+            text = section(text, found["section"])
         if text is None:
             raise UnknownPage(page_id)
         markdown = prepare(text, found["source"])

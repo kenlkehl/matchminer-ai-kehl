@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { isoWhen, when } from "@/lib/format";
 
 import { LocalServerPanel } from "./local-server-panel";
+import { McpPanel } from "./mcp-panel";
 import { ModelsPanel } from "./models-panel";
 
 interface Status {
@@ -277,6 +278,10 @@ export function StatusPage() {
       <section>
         <h2 className="mb-2 text-lg font-semibold">Models</h2>
         <ModelsPanel />
+      </section>
+      <section>
+        <h2 className="mb-2 text-lg font-semibold">Connect your own LLM (MCP)</h2>
+        <McpPanel />
       </section>
       <section>
         <h2 className="mb-2 text-lg font-semibold">Recent jobs</h2>

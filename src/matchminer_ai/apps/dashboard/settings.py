@@ -157,6 +157,13 @@ class DashSettings(Settings):
     # Space page (https://huggingface.co). Its session cookie is then a partitioned third-party cookie (SameSite=None,
     # Secure), so a framed app keeps its session. Default: no framing.
     frame_ancestors: tuple[str, ...] = ()
+    # The MCP endpoint (``/mcp``; ``mcp_server``): clients such as Claude Code or ChatGPT connect their own model to the
+    # app's tools. None: the mode's default, on in synthetic mode and off in real mode, where only an explicit choice
+    # (--mcp, MMAI_DASH_MCP=true or the site config's dashboard.real.mcp: true) turns it on, still loopback only and
+    # behind the access token.
+    mcp: bool | None = None
+    # Who chose it: "flag", "environment", "site config", or None (the mode's default).
+    mcp_choice: str | None = None
 
     def __post_init__(self):
         if self.mode not in MODES:
@@ -194,6 +201,8 @@ class DashSettings(Settings):
         if self.llm_backend == "openrouter":
             raise ValueError("OpenRouter needs each browser session's own key, so it cannot be the default connection; "
                              "choose it on Data and models.")
+        if self.mcp is None:
+            self.mcp, self.mcp_choice = not real, None
         if self.device in (None, "", AUTO_DEVICE):
             self.device, self.device_notice = default_device()
         if self.trial_data is None and real:
@@ -331,6 +340,26 @@ def local_server_settings(args, mode: str) -> dict:
             "local_server_enabled": off is None, "local_server_off": off}
 
 
+def mcp_setting(args, mode: str) -> dict:
+    """Whether the MCP endpoint is on: ``--mcp``/``--no-mcp``, then ``MMAI_DASH_MCP`` (true/false), then the site
+    config's ``dashboard.<mode>.mcp``, else the mode's default (none of these: ``mcp`` None)."""
+    if getattr(args, "mcp", None) is not None:
+        return {"mcp": bool(args.mcp), "mcp_choice": "flag"}
+    value = (_env("mcp") or "").strip().lower()
+    if value in ("1", "true", "yes", "on"):
+        return {"mcp": True, "mcp_choice": "environment"}
+    if value in ("0", "false", "no", "off"):
+        return {"mcp": False, "mcp_choice": "environment"}
+    if value:
+        raise ValueError(f"MMAI_DASH_MCP must be true or false, not {value!r}")
+    site = load_site_config().get(f"dashboard.{mode}.mcp")
+    if site is not None:
+        if not isinstance(site, bool):
+            raise ValueError(f"dashboard.{mode}.mcp must be true or false")
+        return {"mcp": site, "mcp_choice": "site config"}
+    return {}
+
+
 def default_device() -> tuple[str, str | None]:
     """(device, notice): cuda:0 when CUDA is available, else Apple silicon (mps), an Intel GPU (xpu) or the CPU
     (``matchminer_ai.devices.resolve_device``), and why."""
@@ -442,6 +471,13 @@ def parse_settings(argv: list[str] | None = None) -> DashSettings:
     parser.add_argument("--frame-ancestors", help="synthetic mode: comma-separated https origins whose pages may show "
                         "the app in a frame, e.g. https://huggingface.co for a Space page (default: none; site config "
                         "dashboard.synthetic.frame_ancestors)")
+    serve_mcp = parser.add_mutually_exclusive_group()
+    serve_mcp.add_argument("--mcp", dest="mcp", action="store_true", default=None, help="serve the MCP endpoint "
+                           "(/mcp) for clients that bring their own model, such as Claude Code or ChatGPT; on by "
+                           "default in synthetic mode. In real mode its tool results carry patient data (PHI) to the "
+                           "client's model (also MMAI_DASH_MCP=true or the site config's dashboard.<mode>.mcp)")
+    serve_mcp.add_argument("--no-mcp", dest="mcp", action="store_false", help="do not serve the MCP endpoint (also "
+                           "MMAI_DASH_MCP=false)")
     args = parser.parse_args(argv)
     # Before any default reads them.
     if args.site_config:
@@ -467,6 +503,7 @@ def parse_settings(argv: list[str] | None = None) -> DashSettings:
     values["allow_downloads"] = bool(args.allow_downloads or (_env("allow_downloads") or "").lower() in ("1", "true"))
     values["require_token"] = bool(args.require_token or (_env("require_token") or "").lower() in ("1", "true"))
     values.update(local_server_settings(args, args.mode))
+    values.update(mcp_setting(args, args.mode))
     frames = args.frame_ancestors or _env("frame_ancestors") or load_site_config().get(
         f"dashboard.{args.mode}.frame_ancestors", resolve=False)
     if frames:

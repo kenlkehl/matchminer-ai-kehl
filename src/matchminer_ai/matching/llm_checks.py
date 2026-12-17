@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from copy import deepcopy
 from importlib import resources
 import json
@@ -41,6 +41,39 @@ def _build_messages(user_content: str) -> list[dict[str, str]]:
         {"role": "system", "content": ""},
         {"role": "user", "content": user_content},
     ]
+
+
+def llm_match_quality_messages(
+    patient_key_summaries: Sequence[str],
+    cohort_key_criteria: Sequence[str],
+    *,
+    config: "MMAIConfig | None" = None,
+) -> list[list[dict[str, str]]]:
+    """The requests :func:`score_match_quality_with_llm` sends, one per pair: the five-label system prompt
+    (``llm_match_quality.prompt_file``), then the patient's key section and the cohort's key criteria. A model
+    family's reasoning header is added when they are sent. A harness whose own model answers them decodes under
+    :data:`~matchminer_ai.matching.match_labels.MATCH_LABELS_JSON_SCHEMA`."""
+    from .match_labels import build_match_label_messages
+
+    resolved = config or load_default_preset()
+    prompt = _load_prompt_template(str(resolved.llm_match_quality["prompt_file"]).strip())
+    return [build_match_label_messages(patient, cohort, prompt)
+            for patient, cohort in zip(patient_key_summaries, cohort_key_criteria, strict=True)]
+
+
+def llm_exclusion_messages(
+    patient_boilerplates: Sequence[str],
+    cohort_boilerplates: Sequence[str],
+    *,
+    config: "MMAIConfig | None" = None,
+) -> list[list[dict[str, str]]]:
+    """The requests :func:`exclusion_criteria_check_with_llm` sends, one per pair
+    (``llm_exclusion_criteria.prompt_file`` filled with the patient's boilerplate section and the cohort's
+    boilerplate criteria). The answer ends with ``Yes!`` (clearly excluded) or ``No!``."""
+    resolved = config or load_default_preset()
+    template = _load_prompt_template(str(resolved.llm_exclusion_criteria["prompt_file"]).strip())
+    return [_build_messages(template.format(patient_boilerplate=patient, trial_boilerplate=cohort))
+            for patient, cohort in zip(patient_boilerplates, cohort_boilerplates, strict=True)]
 
 
 def _parse_exclusion_result(response_text: str) -> tuple[bool | None, str]:
@@ -135,7 +168,7 @@ def score_match_quality_with_llm(
         When return_metadata is True, returns the DataFrame plus metadata.
     """
     from matchminer_ai._texts import patient_key_texts, trial_id_column, trial_key_texts
-    from .match_labels import LABELS, build_match_label_messages, match_score, parse_match_labels
+    from .match_labels import LABELS, match_score, parse_match_labels
 
     if "patient_id" not in candidate_pairs.columns:
         raise ValueError("candidate_pairs is missing required columns: patient_id")
@@ -143,9 +176,7 @@ def score_match_quality_with_llm(
     patients, cohorts = patient_key_texts(candidate_pairs), trial_key_texts(candidate_pairs)
 
     resolved_config = config or load_default_preset()
-    llm_config = dict(resolved_config.llm_match_quality)
-    prompt = _load_prompt_template(str(llm_config["prompt_file"]).strip())
-    messages_list = [build_match_label_messages(patient, cohort, prompt) for patient, cohort in zip(patients, cohorts)]
+    messages_list = llm_match_quality_messages(patients, cohorts, config=resolved_config)
     responses, reasonings, model_metadata = _run_llm_check(
         candidate_pairs,
         config=resolved_config,
@@ -255,12 +286,7 @@ def exclusion_criteria_check_with_llm(
 
     trial_id, evidence, criteria = _pair_inputs(matches)
     resolved_config = config or load_default_preset()
-    llm_config = dict(resolved_config.llm_exclusion_criteria)
-    prompt_template = _load_prompt_template(str(llm_config["prompt_file"]).strip())
-    messages_list = [
-        _build_messages(prompt_template.format(patient_boilerplate=patient, trial_boilerplate=cohort))
-        for patient, cohort in zip(evidence, criteria, strict=True)
-    ]
+    messages_list = llm_exclusion_messages(evidence, criteria, config=resolved_config)
     responses, reasonings, model_metadata = _run_llm_check(
         matches,
         config=resolved_config,
@@ -514,5 +540,7 @@ __all__ = [
     "CRITERIA_SECTION",
     "check_eligibility_criteria_with_llm",
     "exclusion_criteria_check_with_llm",
+    "llm_exclusion_messages",
+    "llm_match_quality_messages",
     "score_match_quality_with_llm",
 ]

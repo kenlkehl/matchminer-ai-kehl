@@ -52,6 +52,16 @@ engine, and nothing it shows is medical advice.
 The Space sleeps after five hours without visitors. After it wakes, it needs a while before it serves (it downloads
 the data and models and builds its search index), and longer before the LLM is ready. Clinical trial management edits are shared by everyone using the Space and do not survive a restart.
 
+## Use it from your own LLM (MCP)
+
+The Space serves an [MCP](https://modelcontextprotocol.io) endpoint, so your own LLM harness can search and rank
+these synthetic trials and patients: this Space's direct URL (`https://<owner>-<space name>.hf.space`) followed by
+`/mcp`. The Space runs retrieval, the decision model and trial management; for the LLM steps (LLM checks of a pair,
+per-criterion checks, structured extraction) its tools return the app's own prompts for your model to answer. The
+Space never calls an LLM for these tools. Claude Code: `claude mcp add --transport http matchminer-ai <url>`;
+ChatGPT: a custom connector (developer mode) with the URL. The app's Data and models tab shows the URL and the setup.
+Results are research screening signals, not eligibility determinations.
+
 ## Code
 
 The Space installs the commit of the repository named in `MMAI_COMMIT`; its own files are the repository's

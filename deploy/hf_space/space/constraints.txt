@@ -19,3 +19,5 @@ uvicorn==0.54.0
 python-multipart==0.0.33
 duckdb==1.4.4
 reportlab==5.0.0
+# The MCP endpoint (/mcp; apps.dashboard.mcp_server): the SDK the dashboard was tested with.
+mcp==2.3.0

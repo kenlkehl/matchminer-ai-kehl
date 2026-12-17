@@ -12,9 +12,13 @@
   (SameSite=None, Secure, Partitioned), the form browsers send to a framed site.
 - **Errors:** bodies are ``{"error": message}``; ``InputError`` messages are written for the user (400),
   ``BusyError`` means a job is already running for the session (409).
+- **MCP** (``mcp_server``, when ``settings.mcp``): ``/mcp`` serves the MCP endpoint, run in the app's lifespan. With an
+  access token it needs ``Authorization: Bearer <token>`` (a 401 otherwise, never the sign-in page); it sets no
+  cookie, and each MCP session is its own owner (from its ``Mcp-Session-Id``).
 """
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 import re
 import secrets
@@ -29,6 +33,7 @@ from matchminer_ai.apps.common import security
 from .core.encoder import EncoderUnavailable
 from .core.errors import BusyError, ConflictError, InputError
 from .evidence import CatalogUnavailable, UnknownEntry
+from .mcp_server import PATH as MCP_PATH, router as mcp_router
 from .routes import (assistant, benchmarking, docs, guidelines, local_server, management, patients, population, records,
                      status, trials)
 from .state import DashState, NotFound
@@ -58,8 +63,24 @@ def create_app(state: DashState, access_token: str | None = None) -> FastAPI:
     from fastapi.responses import HTMLResponse, RedirectResponse
     from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-    app = FastAPI(title="MatchMiner-AI dashboard (research use)", docs_url=None, redoc_url=None, openapi_url=None)
+    mcp = None
+    if getattr(state.settings, "mcp", False):
+        from .mcp_server.endpoint import McpEndpoint, owner_of
+
+        mcp = McpEndpoint(state)
+
+    @asynccontextmanager
+    async def lifespan(_):
+        if mcp is None:
+            yield
+            return
+        async with mcp.run():  # the MCP sessions' task group
+            yield
+
+    app = FastAPI(title="MatchMiner-AI dashboard (research use)", docs_url=None, redoc_url=None, openapi_url=None,
+                  lifespan=lifespan)
     app.state.mmai = state
+    app.state.mcp = mcp
     framed = tuple(getattr(state.settings, "frame_ancestors", ()) or ())
     headers_for_all = (security.security_headers(security.content_security_policy(
         inline_styles=True, form_action="'self'", frame_ancestors=framed)) if framed else HEADERS)
@@ -69,11 +90,20 @@ def create_app(state: DashState, access_token: str | None = None) -> FastAPI:
     async def headers(request: Request, call_next):
         refused = security.cross_origin_write(request.method, request.headers)
         path = request.url.path
+        is_mcp = path == MCP_PATH or path.startswith(MCP_PATH + "/")
         if refused:
             response = JSONResponse({"error": refused}, status_code=403)
         elif sign_in and path != "/login" and not path.startswith("/assets/") and not sign_in.authorized(request):
-            response = (JSONResponse({"error": "Sign in with the access token."}, status_code=401)
-                        if path.startswith("/api/") else RedirectResponse("/login", status_code=303))
+            if is_mcp:  # an MCP client: the bearer token, never the sign-in page
+                response = JSONResponse({"error": "Send the access token: Authorization: Bearer <token>."},
+                                        status_code=401, headers={"WWW-Authenticate": 'Bearer realm="mmai-dashboard"'})
+            elif path.startswith("/api/"):
+                response = JSONResponse({"error": "Sign in with the access token."}, status_code=401)
+            else:
+                response = RedirectResponse("/login", status_code=303)
+        elif is_mcp:  # no cookie: each MCP session is its own owner
+            request.state.owner = owner_of(request.headers.get("mcp-session-id")) if mcp else "mcp"
+            response = await call_next(request)
         else:
             session = request.cookies.get(SESSION_COOKIE)
             if not session or not SESSION_TOKEN.fullmatch(session):
@@ -91,7 +121,7 @@ def create_app(state: DashState, access_token: str | None = None) -> FastAPI:
             else:
                 response.set_cookie(SESSION_COOKIE, session, httponly=True, samesite="strict", secure=https)
         response.headers.update(headers_for_all)
-        if path.startswith("/api/") or path == "/login":
+        if path.startswith("/api/") or path == "/login" or is_mcp:
             response.headers["Cache-Control"] = "no-store"
         elif path.startswith("/assets/"):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"  # hashed file names
@@ -173,6 +203,16 @@ def create_app(state: DashState, access_token: str | None = None) -> FastAPI:
     app.include_router(benchmarking.router(state.benchmarks))
     app.include_router(docs.router())
     app.include_router(local_server.router(state.local_server))
+    app.include_router(mcp_router(state, mcp))
+    if mcp is not None:
+        for path in (MCP_PATH, MCP_PATH + "/"):
+            app.add_route(path, mcp, methods=["GET", "POST", "DELETE"], include_in_schema=False)
+    else:
+        @app.api_route(MCP_PATH, methods=["GET", "POST", "DELETE"], include_in_schema=False)
+        def no_mcp():
+            return error(404, "This dashboard does not serve MCP" + (
+                " (real mode serves it only when started with --mcp)." if state.settings.real
+                else " (turned off: --no-mcp, MMAI_DASH_MCP=false or the site config)."))
 
     # ------------------------------------------------------------------ the frontend (after every API route)
 

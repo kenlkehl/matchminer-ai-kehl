@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextvars
 import gc
 import json
 import logging
 import os
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Dict, cast
@@ -508,8 +510,30 @@ def build_llm_runtime_config(
     return runtime_config
 
 
+#: Why no LLM may be asked in the current context (``refuse_llm_calls``), or None.
+_REFUSED: contextvars.ContextVar[str | None] = contextvars.ContextVar("matchminer_ai_llm_refused", default=None)
+
+
+class LLMCallRefused(RuntimeError):
+    """An LLM backend was asked for where no LLM request may be sent (:func:`refuse_llm_calls`)."""
+
+
+@contextmanager
+def refuse_llm_calls(reason: str):
+    """Within the block (this thread or task), :func:`get_llm_backend` raises :class:`LLMCallRefused`: for code that
+    must never send an LLM request, such as the dashboard's MCP tools, whose callers' own models do that work."""
+    token = _REFUSED.set(reason)
+    try:
+        yield
+    finally:
+        _REFUSED.reset(token)
+
+
 def get_llm_backend(config: "MMAIConfig") -> LocalBackend | RemoteBackend:
-    """Return the configured local or remote LLM backend."""
+    """Return the configured local or remote LLM backend (refused inside :func:`refuse_llm_calls`)."""
+    refused = _REFUSED.get()
+    if refused:
+        raise LLMCallRefused(refused)
     if remote_enabled(config):
         return RemoteBackend()
     return LocalBackend()

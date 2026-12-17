@@ -55,6 +55,20 @@ The Space sleeps after five hours without visitors. After it wakes, it needs a w
 the data and models and builds its search index). Clinical trial management edits are shared by everyone using the
 Space and do not survive a restart.
 
+## Use it from your own LLM (MCP)
+
+The Space serves an [MCP](https://modelcontextprotocol.io) endpoint, so your own LLM harness can search and rank
+these synthetic trials and patients: **`https://ksg-dfci-matchminer-ai-1226.hf.space/mcp`**, no sign-in. The Space
+runs retrieval, the decision model and trial management; for the LLM steps (LLM checks of a pair, per-criterion
+checks, structured extraction) its tools return the app's own prompts for your model to answer. The Space never calls
+an LLM for these tools. Open this page first if the Space is asleep.
+
+- **Claude Code:** `claude mcp add --transport http matchminer-ai https://ksg-dfci-matchminer-ai-1226.hf.space/mcp`
+- **ChatGPT:** add a custom connector (developer mode) with that URL and no authentication.
+
+The app's Data and models tab shows the same setup. Results are research screening signals, not eligibility
+determinations.
+
 ## Code
 
 The Space installs the commit of the repository named in `MMAI_COMMIT`; its own files are the repository's

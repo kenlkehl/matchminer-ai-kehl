@@ -3,7 +3,8 @@
 synthetic run from its published dataset (``hub_run``; ``serve`` and ``build`` do it first too).
 
 Real mode serves on loopback only and always asks for the access token; synthetic mode may serve beyond loopback
-and asks for a token only with ``--require-token`` (``settings``)."""
+and asks for a token only with ``--require-token`` (``settings``). The MCP endpoint (``/mcp``, ``mcp_server``) is on by
+default in synthetic mode and only with ``--mcp`` in real mode."""
 import os
 import signal
 import sys
@@ -106,6 +107,8 @@ def main(argv=None):
             else "synthetic data only")
     print(f"Ready in {state.startup_seconds} s. Serving {settings.mode} mode on http://{settings.host}:{settings.port}/ "
           f"(research use; {what}). Ctrl-C to stop.", flush=True)
+    if settings.mcp:
+        print(mcp_notice(settings), flush=True)
     try:
         uvicorn.run(create_app(state, access_token=token), host=settings.host, port=settings.port, log_level="warning")
     finally:
@@ -113,6 +116,17 @@ def main(argv=None):
         state.local_server.shutdown()  # never leave a server on the GPU
         state.encoder.close()
         state.registry.shutdown()
+
+
+def mcp_notice(settings) -> str:
+    """The startup line about the MCP endpoint (``mcp_server``): where it is and, in real mode, the PHI warning."""
+    url = f"http://{settings.host}:{settings.port}/mcp"
+    if settings.real:
+        return (f"MCP: serving {url} to clients that send the access token (Authorization: Bearer). WARNING: its tool "
+                "results carry patient data (PHI) to whatever model the client's harness uses (Claude Code, ChatGPT "
+                "or another); connect only a model and harness approved for PHI.")
+    token = " with the access token (Authorization: Bearer)" if settings.require_token else ""
+    return f"MCP: serving {url}{token} (synthetic data; --no-mcp turns it off)."
 
 
 def autostart(state, value, loading):
