@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
 
 import pandas as pd
 
 from matchminer_ai._qc.common import build_qc_artifact, qc_artifact_to_report_row
+from matchminer_ai._storage import atomic_json
 from matchminer_ai.config import trial_settings
 from matchminer_ai.llm.backends import build_llm_runtime_config, get_llm_backend
 
 from .cohort_workflow import (
     COHORT_COLUMNS, REPRESENTATION_VERSION, SCHEMA_VERSION, decision_rows, load_prompts, prompt_sha256,
-    ctgov_trial_text, run_cohort_workflow, step_runtimes,
+    ctgov_trial_text, run_cohort_workflow, step_runtimes, validate_decision,
 )
 
 # Kept as names for callers of the earlier single-request module.
@@ -60,8 +65,65 @@ def workflow_metadata(states, prompts, structured, extraction_method):
     return metadata
 
 
-def summarize_trial_cohorts(trials, config):
-    """Return accepted cohort rows, decision/error provenance, and cohort QC."""
+def saved_decision(trial_dir, identity):
+    """A saved decision is reused only for the same prompts, schema and document bytes."""
+    path = trial_dir / "extraction.json"
+    if not path.exists():
+        return None
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    if not all(saved.get(key) == value for key, value in identity.items()):
+        return None
+    validate_decision(saved["decision"])
+    return saved
+
+
+def decision_saver(root, identity, prompts, structured, source_documents):
+    """``on_decision`` for :func:`run_cohort_workflow`: as each trial is decided, write
+    ``<root>/<trial_id>/extraction.json`` (decision, cohort names, attempts, prompt hashes and source-document
+    provenance) and ``reasoning.json`` (each step's reasoning; the workflow must run with ``debug``)."""
+    hashes = prompt_sha256(prompts)
+
+    def save(trial_id, decision, state):
+        reasoning = {"screen": None, "list": None, "criteria": {}}
+        if "responses" in state:
+            reasoning = {step: (value or {}).get("reasoning") if step != "criteria"
+                         else {i: r.get("reasoning") for i, r in value.items()}
+                         for step, value in state["responses"].items()}
+        atomic_json(root / trial_id / "reasoning.json", reasoning)
+        atomic_json(root / trial_id / "extraction.json", {
+            "trial_id": trial_id, **identity, "source_sha256": source_documents[trial_id]["sha256"],
+            "representation_version": REPRESENTATION_VERSION, "structured_outputs": structured,
+            "prompt_sha256_by_step": {step: hashes[step] for step in prompts},
+            "completed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "source_document": source_documents[trial_id], "decision": decision,
+            "cohort_names": state["cohort_names"], "merged_cohorts": state["merged_cohorts"],
+            "attempts": state["attempts"],
+        })
+
+    return save
+
+
+def add_saved_decisions(metadata, saved):
+    """Fold reused ``extraction.json`` records into :func:`workflow_metadata`'s result."""
+    for trial_id, record in saved.items():
+        metadata["trial_decisions"][trial_id] = record["decision"]
+        metadata["trial_attempts"][trial_id] = record["attempts"]
+        if record.get("cohort_names") is not None:
+            metadata["trial_cohort_names"][trial_id] = record["cohort_names"]
+        if record.get("merged_cohorts"):
+            metadata["trial_merged_cohorts"][trial_id] = record["merged_cohorts"]
+        if record["decision"]["cancer_treatment_trial"] == "no":
+            metadata["trial_rejections"][trial_id] = record["decision"]
+    metadata["skipped_completed"] = len(saved)
+    return metadata
+
+
+def summarize_trial_cohorts(trials, config, output_dir=None):
+    """Return accepted cohort rows, decision/error provenance, and cohort QC.
+
+    With ``output_dir``, each decided listing is saved under ``<output_dir>/<trial_id>/`` as
+    :func:`~matchminer_ai.trials.extract_protocol_cohorts` saves protocols, and a rerun reuses saved decisions
+    made with the same prompts and schema for the same listing text (title, brief summary and criteria)."""
     frame = trials.copy().reset_index(drop=True)
     ids = frame["trial_id"]
     if ids.isna().any() or ids.astype(str).str.strip().eq("").any():
@@ -86,13 +148,26 @@ def summarize_trial_cohorts(trials, config):
     runtime = build_llm_runtime_config("trial", trial_config, config=config)
     structured = structured_setting and runtime["backend_mode"] == "remote"
     documents = list(zip(frame.trial_id, frame.trial_text))
-    backend = get_llm_backend(config) if documents else None
+    identity = {"prompt_sha256": prompt_sha256(prompts)["combined"], "schema_version": SCHEMA_VERSION}
+    root = Path(output_dir) if output_dir is not None else None
+    info = {trial_id: {"kind": "ctgov listing", "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                       "characters": len(text)} for trial_id, text in documents}
+    saved, pending = {}, []
+    for trial_id, text in documents:
+        record = saved_decision(root / trial_id, {**identity, "source_sha256": info[trial_id]["sha256"]}) if root else None
+        if record is None:
+            pending.append((trial_id, text))
+        else:
+            saved[trial_id] = record
+    backend = get_llm_backend(config) if pending else None
+    # Each step's responses are kept for reasoning.json when saving, as for protocols.
     states, model_metadata = run_cohort_workflow(
-        documents, prompts=prompts, runtimes=step_runtimes(runtime, structured), backend=backend,
+        pending, prompts=prompts, runtimes=step_runtimes(runtime, structured), backend=backend,
         max_attempts=max_attempts, model_metadata_cache_dir=config.model_metadata_cache_dir,
-        chunk_size=chunk_size, chunks_in_flight=chunks_in_flight, debug=config.debug_mode,
-    ) if documents else ({}, {})
-    metadata = workflow_metadata(states, prompts, structured, "cohorts")
+        chunk_size=chunk_size, chunks_in_flight=chunks_in_flight, debug=config.debug_mode or root is not None,
+        on_decision=decision_saver(root, identity, prompts, structured, info) if root else None,
+    ) if pending else ({}, {})
+    metadata = add_saved_decisions(workflow_metadata(states, prompts, structured, "cohorts"), saved)
     metadata["model_metadata"] = model_metadata
     if config.debug_mode:
         metadata["trial_responses"] = {trial_id: state["responses"] for trial_id, state in states.items()}
@@ -111,7 +186,7 @@ def summarize_trial_cohorts(trials, config):
     # Retain decisions even when return_metadata=False, including all-rejected runs.
     result.attrs.update({key: metadata[key] for key in (
         "extraction_method", "schema_version", "representation_version", "prompt_sha256",
-        "structured_outputs", "trial_decisions", "trial_rejections", "trial_errors",
+        "structured_outputs", "trial_decisions", "trial_rejections", "trial_errors", "skipped_completed",
     )})
     qc = []
     for metric, trial_ids in (

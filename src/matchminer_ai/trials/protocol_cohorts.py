@@ -4,25 +4,22 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from copy import deepcopy
-from datetime import datetime, timezone
 import hashlib
-import json
 from pathlib import Path
 import tempfile
 from typing import Any
 
 import pandas as pd
 
-from matchminer_ai._storage import atomic_json
 from matchminer_ai.config import MMAIConfig, config_snapshot, load_default_preset
 from matchminer_ai.documents import ocr_pdf
 from matchminer_ai.llm.backends import build_llm_runtime_config, get_llm_backend
 
 from .cohort_workflow import (
-    COHORT_COLUMNS, REPRESENTATION_VERSION, SCHEMA_VERSION, decision_rows, load_prompts, prompt_sha256,
-    run_cohort_workflow, step_runtimes, validate_decision,
+    COHORT_COLUMNS, SCHEMA_VERSION, decision_rows, load_prompts, prompt_sha256,
+    run_cohort_workflow, step_runtimes,
 )
-from .cohorts import cohort_settings, workflow_metadata
+from .cohorts import add_saved_decisions, cohort_settings, decision_saver, saved_decision, workflow_metadata
 
 ProtocolCohortProgress = Callable[[str, int, int, str], None]
 
@@ -83,18 +80,6 @@ def _runtime(settings, config):
     llm_only = {key: deepcopy(value) for key, value in settings.items()
                 if key in {"local", "remote", "reasoning_parser", "sampling_profile", "reasoning_effort"}}
     return build_llm_runtime_config("protocol_cohort_extraction", llm_only, config=config)
-
-
-def _saved_decision(trial_dir, identity):
-    """A saved decision is reused only for the same prompts, schema and document bytes."""
-    path = trial_dir / "extraction.json"
-    if not path.exists():
-        return None
-    saved = json.loads(path.read_text(encoding="utf-8"))
-    if not all(saved.get(key) == value for key, value in identity.items()):
-        return None
-    validate_decision(saved["decision"])
-    return saved
 
 
 def extract_protocol_cohorts(
@@ -175,29 +160,13 @@ def extract_protocol_cohorts(
     info = {trial_id: provenance for trial_id, _, provenance in documents}
     saved, pending = {}, []
     for trial_id, text, provenance in documents:
-        record = _saved_decision(root / trial_id, {**identity, "source_sha256": provenance["sha256"]}) if root else None
+        record = saved_decision(root / trial_id, {**identity, "source_sha256": provenance["sha256"]}) if root else None
         if record is None:
             pending.append((trial_id, text))
         else:
             saved[trial_id] = record
 
-    def save(trial_id, decision, state):
-        if root is None:
-            return
-        reasoning = {"screen": None, "list": None, "criteria": {}}
-        if "responses" in state:
-            reasoning = {step: (value or {}).get("reasoning") if step != "criteria"
-                         else {i: r.get("reasoning") for i, r in value.items()}
-                         for step, value in state["responses"].items()}
-        atomic_json(root / trial_id / "reasoning.json", reasoning)
-        atomic_json(root / trial_id / "extraction.json", {
-            "trial_id": trial_id, **identity, "source_sha256": info[trial_id]["sha256"],
-            "representation_version": REPRESENTATION_VERSION, "structured_outputs": structured,
-            "prompt_sha256_by_step": {step: hashes[step] for step in prompts},
-            "completed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "source_document": info[trial_id], "decision": decision, "cohort_names": state["cohort_names"],
-            "merged_cohorts": state["merged_cohorts"], "attempts": state["attempts"],
-        })
+    save = decision_saver(root, identity, prompts, structured, info) if root is not None else None
 
     def report(states):
         decided = len(saved) + sum(state["decision"] is not None for state in states.values())
@@ -214,15 +183,8 @@ def extract_protocol_cohorts(
             model_metadata_cache_dir=resolved.model_metadata_cache_dir, chunk_size=chunk_size,
             chunks_in_flight=chunks_in_flight, debug=resolved.debug_mode or root is not None,
             on_decision=save, on_progress=report)
-    metadata = workflow_metadata(states, prompts, structured, "protocol_cohorts")
-    for trial_id, record in saved.items():
-        metadata["trial_decisions"][trial_id] = record["decision"]
-        metadata["trial_attempts"][trial_id] = record["attempts"]
-        if record.get("cohort_names") is not None:
-            metadata["trial_cohort_names"][trial_id] = record["cohort_names"]
-        if record["decision"]["cancer_treatment_trial"] == "no":
-            metadata["trial_rejections"][trial_id] = record["decision"]
-    metadata.update(model_metadata=model_metadata, skipped_completed=len(saved), source_documents=info)
+    metadata = add_saved_decisions(workflow_metadata(states, prompts, structured, "protocol_cohorts"), saved)
+    metadata.update(model_metadata=model_metadata, source_documents=info)
     if resolved.debug_mode:
         metadata["trial_responses"] = {trial_id: state["responses"] for trial_id, state in states.items()}
 

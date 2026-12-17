@@ -232,6 +232,38 @@ def test_debug_mode_keeps_each_steps_answer(config, cohort_backend):
     assert result.trial_input_text.str.startswith("Title: Trial T0").all()
 
 
+def test_saved_listing_decisions_are_reused_only_for_unchanged_listings(tmp_path, config, cohort_backend):
+    config.trial["cohorts"]["max_attempts"] = 1
+    out = tmp_path / "trials"
+    cohort_backend.script.update({"Trial T1": one_cohort(), "Trial T2": {"screen": [NO]},
+                                  "Trial T3": {"screen": ["not json"]}})
+    first = extract_cohorts(trials(["T1", "T2", "T3"]), config=config, output_dir=out)
+    saved = json.loads((out / "T1" / "extraction.json").read_text())
+    assert saved["decision"]["cohorts"] == [{"cohort_name": "All participants", "eligibility_criteria": SOLE}]
+    assert saved["schema_version"] == SCHEMA_VERSION and saved["source_document"]["kind"] == "ctgov listing"
+    assert json.loads((out / "T1" / "reasoning.json").read_text())["criteria"] == {"0": "test reasoning"}
+    assert (out / "T2" / "extraction.json").exists() and not (out / "T3").exists()
+    assert set(first.attrs["trial_rejections"]) == {"T2"} and first.attrs["skipped_completed"] == 0
+
+    # Only the failed trial and the edited listing are sent again; the rest come from the saved decisions.
+    edited = trials(["T1", "T2", "T3"])
+    edited.loc[1, "eligibility_criteria"] = "Inclusion:\n  Cancer, amended."
+    cohort_backend.script.update({"Trial T2": two_parts(), "Trial T3": one_cohort()})
+    cohort_backend.calls.clear()
+    again, metadata = extract_cohorts(edited, config=config, output_dir=out, return_metadata=True)
+    screened = [prompt_text(p) for p in cohort_backend.calls[0][0]]
+    assert len(screened) == 2 and not any("Trial T1" in text for text in screened)
+    assert metadata["skipped_completed"] == 1 and metadata["trial_errors"] == {}
+    assert again.cohort_trial_id.tolist() == ["T1-cohort-0", "T2-cohort-0", "T2-cohort-1", "T3-cohort-0"]
+
+    # A decision saved under other prompts is not reused.
+    record = json.loads((out / "T1" / "extraction.json").read_text())
+    (out / "T1" / "extraction.json").write_text(json.dumps({**record, "prompt_sha256": "other prompts"}))
+    cohort_backend.calls.clear()
+    extract_cohorts(edited, config=config, output_dir=out)
+    assert [prompt_text(p).count("Trial T1") > 0 for p in cohort_backend.calls[0][0]] == [True]
+
+
 def test_default_preset_uses_the_three_step_prompts():
     config = load_default_preset()
     assert "prompt_files" not in config.trial["cohorts"]
@@ -244,7 +276,8 @@ def test_process_trials_runs_every_trial_step_in_order(monkeypatch):
     calls = []
     listing = pd.DataFrame([dict(trial_id="NCT1", trial_title="Fabricated trial", brief_summary="s",
                                  eligibility_criteria="Adults.")])
-    def extract(trials, *, config, return_metadata):
+    def extract(trials, *, config, output_dir, return_metadata):
+        assert output_dir == "saved"
         calls.append(("extract", list(trials.trial_id)))
         rows = pd.DataFrame([dict(trial_id="NCT1", cohort_number=0, cohort_eligibility_criteria="Adults.")])
         rows.attrs["trial_decisions"] = {"NCT1": {"cancer_treatment_trial": "yes"}}

@@ -250,13 +250,13 @@ same directory sends only the requests whose inputs changed.
 
 | File | Written by | Contents | Reused while unchanged |
 | --- | --- | --- | --- |
-| `<trial_id>/extraction.json`, `<trial_id>/reasoning.json` | `extract_protocol_cohorts` | The decision, cohort names, combined cohorts, every attempt per step with its serving endpoint, prompt hashes, schema and representation versions and source-document SHA-256; each step's reasoning | Prompts, schema and document bytes |
+| `<trial_id>/extraction.json`, `<trial_id>/reasoning.json` | `extract_protocol_cohorts`, `extract_cohorts` | The decision, cohort names, combined cohorts, every attempt per step with its serving endpoint, prompt hashes, schema and representation versions and source-document SHA-256; each step's reasoning | Prompts, schema and document bytes (the protocol's, or the listing's title, brief summary and criteria) |
 | `<trial_id>/merge.json` | `merge_equivalent_cohorts` | The grouping, cohort names and attempts | Prompt and the trial's cohort names and criteria |
 | `<trial_id>/deboilerplate.json` | `remove_boilerplate_criteria` | Per cohort, `key_criteria` and `boilerplate_criteria` (or `error`) and every criterion's tags and attempts; written once all the trial's criteria are answered | Per criterion: prompt, schema and its cohort's name and criteria |
 | `screen.jsonl` | `screen_trials` | One line per trial: decision and attempts | Prompt and the trial's document |
 
-`extract_cohorts` saves nothing, so `process_trials(source="ctgov")` extracts listings again on every run and reuses
-merge and boilerplate results only where the extracted cohorts come out the same.
+Both extractors save each trial's decision as soon as it is made, so an interrupted run, from listings or
+protocols, resumes where it stopped.
 
 `matchminer_ai.trials.cohort_run.read_trial_results(trial_dir)` reads one trial's files during or after a run and
 reports its state (`complete`, `stale`, `not_treatment`, `extracting` or `pending`) and cohorts; the dashboard uses

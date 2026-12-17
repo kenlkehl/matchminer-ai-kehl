@@ -41,6 +41,7 @@ def extract_cohorts(
     trials: pd.DataFrame,
     *,
     config: MMAIConfig | None = None,
+    output_dir: str | Path | None = None,
     return_metadata: bool = False,
     return_qc: bool = False,
 ) -> (
@@ -64,6 +65,12 @@ def extract_cohorts(
         ``trial_title``, ``brief_summary``, and ``eligibility_criteria``.
     config : MMAIConfig, optional
         Defaults to the package preset.
+    output_dir : str or Path, optional
+        As for :func:`extract_protocol_cohorts`: each decided trial is written to
+        ``<output_dir>/<trial_id>/extraction.json`` (with ``reasoning.json``) as soon as it is decided,
+        and a rerun reuses saved decisions made with the same prompts and schema for the same listing
+        text (title, brief summary and eligibility criteria), sending only the rest
+        (``skipped_completed`` in the metadata and attrs).
     return_metadata : bool, optional
         Also return package/config/model provenance, the prompt hashes, validated
         ``trial_decisions``, ``trial_cohort_names``, ``trial_rejections``,
@@ -118,7 +125,7 @@ def extract_cohorts(
         )
 
     logger.info("Starting trial summarization for %d trials.", len(trials))
-    result, metadata, qc_report = summarize_trial_cohorts(trials, resolved_config)
+    result, metadata, qc_report = summarize_trial_cohorts(trials, resolved_config, output_dir=output_dir)
     metadata_payload = {
         "package": package_metadata(),
         "config_snapshot": config_snapshot(resolved_config),
@@ -173,8 +180,8 @@ def process_trials(
     config : MMAIConfig, optional
         Defaults to the package preset.
     output_dir : str or Path, optional
-        Saves each trial's results under ``<output_dir>/<trial_id>/`` (for protocols also the
-        extraction) and reuses them while the inputs and prompts are unchanged.
+        Saves each trial's results under ``<output_dir>/<trial_id>/`` (the extraction, the merge and
+        the line tags, from either source) and reuses them while the inputs and prompts are unchanged.
     text_output_dir, progress_callback : optional
         Protocols only, as for :func:`extract_protocol_cohorts`: where to keep each document's
         extracted text, and a progress callback for the extraction.
@@ -202,7 +209,8 @@ def process_trials(
         if text_output_dir is not None or progress_callback is not None:
             raise ValueError("text_output_dir and progress_callback apply only to source='protocol'")
         section = "trial"
-        cohorts, extraction = extract_cohorts(trials, config=resolved_config, return_metadata=True)
+        cohorts, extraction = extract_cohorts(trials, config=resolved_config, output_dir=output_dir,
+                                              return_metadata=True)
     elif source == "protocol":
         section = "protocol_cohort_extraction"
         cohorts, extraction = extract_protocol_cohorts(

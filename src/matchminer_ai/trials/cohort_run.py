@@ -3,7 +3,8 @@ final ``cohorts.parquet``.
 
 ``process_trials`` (with ``output_dir``) writes each trial's step results as they complete, atomically:
 
-- ``<trial>/extraction.json`` (protocols): the cancer-treatment screen and the extracted cohorts (``decision``);
+- ``<trial>/extraction.json`` (protocols, and ctgov listings in runs since 2026-12-16): the cancer-treatment screen
+  and the extracted cohorts (``decision``);
 - ``<trial>/merge.json``: which extracted cohorts each merged cohort stands for (``groups``);
 - ``<trial>/deboilerplate.json``: the merged cohorts with key and boilerplate criteria and every criteria line
   tagged inclusion/exclusion and key/boilerplate, written once all of the trial's lines are answered, so the file is
@@ -85,7 +86,7 @@ def read_trial_results(trial_dir: str | Path, *, screened: bool = True, fallback
     ``state`` is ``complete`` (its ``deboilerplate.json``, or else its ``fallback_rows`` from the run's
     ``cohorts.parquet``), ``stale`` (a newer extraction is on its way), ``not_treatment`` (the screen said no),
     ``extracting`` (extracted, not yet finished) or ``pending``. Each cohort is ``{"number", "name", "key",
-    "boilerplate", "items", "merged_from"}``. ``screened``: the run's trials have ``extraction.json`` (protocols).
+    "boilerplate", "items", "merged_from"}``. ``screened``: the run's trials have ``extraction.json`` (protocols; ctgov runs since 2026-12-16).
     ``read_json`` reads a file, or returns None for a missing or half-written one (default: read it now).
     """
     read = read_json or _read_json
