@@ -3152,6 +3152,12 @@ chunk under <code>patient_records/</code> (files named by a hash of the patient 
 rerun with unchanged notes, context and extraction contract (schema version,
 prompt, field guide, extension guidance, response schema and NCIt setting) reuses complete and partial results
 and retries the rest. Checkpoints hold patient-derived text.</p>
+<p>A patient's checkpoint is keyed by its notes, the chunk settings and the tokenizer's content (a SHA-256 of the
+serialized fast tokenizer), not the tokenizer's name, so builds of one model under different IDs (an NVFP4 and an FP8
+checkpoint, whichever a server registry lists first) share checkpoints. Checkpoints written before 2026-12-16 keyed
+the tokenizer by name; they are reused under that name, or under another whose tokenizer has the same content when
+<code>patient_extraction.tokenizer_aliases</code> lists the old name (<code>preprocess_extractions</code> lists every registry server's
+model).</p>
 <h2 id="extensions">Extensions<a class="headerlink" href="#extensions" title="Permanent link">&para;</a></h2>
 <p>Disease-specific item types and prompt guidance are added by extensions,
 selected by name in <code>document_extraction.extensions</code> and
@@ -4651,15 +4657,7 @@ keeps the snapshots of the segments finished before the failure).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/patients/extraction/patient_records.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">419</span>
-<span class="normal">420</span>
-<span class="normal">421</span>
-<span class="normal">422</span>
-<span class="normal">423</span>
-<span class="normal">424</span>
-<span class="normal">425</span>
-<span class="normal">426</span>
-<span class="normal">427</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">427</span>
 <span class="normal">428</span>
 <span class="normal">429</span>
 <span class="normal">430</span>
@@ -5105,7 +5103,27 @@ keeps the snapshots of the segments finished before the failure).</p>
 <span class="normal">870</span>
 <span class="normal">871</span>
 <span class="normal">872</span>
-<span class="normal">873</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">extract_patient_records</span><span class="p">(</span>
+<span class="normal">873</span>
+<span class="normal">874</span>
+<span class="normal">875</span>
+<span class="normal">876</span>
+<span class="normal">877</span>
+<span class="normal">878</span>
+<span class="normal">879</span>
+<span class="normal">880</span>
+<span class="normal">881</span>
+<span class="normal">882</span>
+<span class="normal">883</span>
+<span class="normal">884</span>
+<span class="normal">885</span>
+<span class="normal">886</span>
+<span class="normal">887</span>
+<span class="normal">888</span>
+<span class="normal">889</span>
+<span class="normal">890</span>
+<span class="normal">891</span>
+<span class="normal">892</span>
+<span class="normal">893</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">extract_patient_records</span><span class="p">(</span>
     <span class="n">notes</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">config</span><span class="p">:</span> <span class="n">MMAIConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -5188,15 +5206,25 @@ keeps the snapshots of the segments finished before the failure).</p>
         <span class="nb">str</span><span class="p">(</span><span class="n">pid</span><span class="p">):</span> <span class="n">patient_note_list</span><span class="p">(</span><span class="n">group</span><span class="p">)</span>
         <span class="k">for</span> <span class="n">pid</span><span class="p">,</span> <span class="n">group</span> <span class="ow">in</span> <span class="n">frame</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"patient_id"</span><span class="p">,</span> <span class="n">sort</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
     <span class="p">}</span>
-    <span class="n">inputs</span> <span class="o">=</span> <span class="p">{</span>
-        <span class="n">pid</span><span class="p">:</span> <span class="n">digest</span><span class="p">({</span>
+    <span class="c1"># A patient's input digest names the tokenizer by its content, so a build reused under another model ID (the</span>
+    <span class="c1"># registry's first server decides the default name) keeps its checkpoints. Checkpoints written before</span>
+    <span class="c1"># 2026-12-16 named it by ID: they are reused under that ID or a tokenizer_aliases entry with the same content.</span>
+    <span class="n">fingerprint</span> <span class="o">=</span> <span class="n">tokenizer_fingerprint</span><span class="p">(</span><span class="n">tokenizer_name</span><span class="p">)</span>
+    <span class="n">legacy_names</span> <span class="o">=</span> <span class="p">[</span><span class="n">tokenizer_name</span><span class="p">,</span> <span class="o">*</span><span class="p">(</span><span class="n">name</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">values</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"tokenizer_aliases"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[])</span>
+                                      <span class="k">if</span> <span class="n">name</span> <span class="o">!=</span> <span class="n">tokenizer_name</span> <span class="ow">and</span> <span class="n">tokenizer_fingerprint</span><span class="p">(</span><span class="n">name</span><span class="p">)</span> <span class="o">==</span> <span class="n">fingerprint</span><span class="p">)]</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">input_digest</span><span class="p">(</span><span class="n">pid</span><span class="p">,</span> <span class="n">ns</span><span class="p">,</span> <span class="n">tokenizer</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">digest</span><span class="p">({</span>
             <span class="s2">"notes"</span><span class="p">:</span> <span class="p">[[</span><span class="n">n</span><span class="p">[</span><span class="s2">"note_id"</span><span class="p">],</span> <span class="n">n</span><span class="p">[</span><span class="s2">"note_date"</span><span class="p">],</span> <span class="n">n</span><span class="p">[</span><span class="s2">"note_type"</span><span class="p">],</span> <span class="n">digest</span><span class="p">(</span><span class="n">n</span><span class="p">[</span><span class="s2">"text"</span><span class="p">])]</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">ns</span><span class="p">],</span>
-            <span class="s2">"chunk_tokens"</span><span class="p">:</span> <span class="n">chunk_tokens</span><span class="p">,</span> <span class="s2">"overlap"</span><span class="p">:</span> <span class="n">overlap</span><span class="p">,</span> <span class="s2">"tokenizer"</span><span class="p">:</span> <span class="n">tokenizer_name</span><span class="p">,</span>
+            <span class="s2">"chunk_tokens"</span><span class="p">:</span> <span class="n">chunk_tokens</span><span class="p">,</span> <span class="s2">"overlap"</span><span class="p">:</span> <span class="n">overlap</span><span class="p">,</span> <span class="o">**</span><span class="n">tokenizer</span><span class="p">,</span>
             <span class="o">**</span><span class="p">({</span><span class="s2">"prompt_budget"</span><span class="p">:</span> <span class="n">budget</span><span class="p">,</span> <span class="s2">"fragment_tokens"</span><span class="p">:</span> <span class="n">fragment_size</span><span class="p">}</span> <span class="k">if</span> <span class="n">budget</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">{}),</span>
             <span class="o">**</span><span class="p">({</span><span class="s2">"segments"</span><span class="p">:</span> <span class="p">[</span><span class="n">note_segments</span><span class="p">[</span><span class="n">pid</span><span class="p">][</span><span class="n">n</span><span class="p">[</span><span class="s2">"note_number"</span><span class="p">]]</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">ns</span><span class="p">]}</span> <span class="k">if</span> <span class="n">segments</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">{}),</span>
         <span class="p">})</span>
-        <span class="k">for</span> <span class="n">pid</span><span class="p">,</span> <span class="n">ns</span> <span class="ow">in</span> <span class="n">patients</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
-    <span class="p">}</span>
+
+    <span class="n">inputs</span> <span class="o">=</span> <span class="p">{</span><span class="n">pid</span><span class="p">:</span> <span class="n">input_digest</span><span class="p">(</span><span class="n">pid</span><span class="p">,</span> <span class="n">ns</span><span class="p">,</span> <span class="p">{</span><span class="s2">"tokenizer_sha256"</span><span class="p">:</span> <span class="n">fingerprint</span><span class="p">})</span> <span class="k">for</span> <span class="n">pid</span><span class="p">,</span> <span class="n">ns</span> <span class="ow">in</span> <span class="n">patients</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">legacy_match</span><span class="p">(</span><span class="n">pid</span><span class="p">,</span> <span class="n">saved_digest</span><span class="p">):</span>
+        <span class="k">return</span> <span class="nb">any</span><span class="p">(</span><span class="n">saved_digest</span> <span class="o">==</span> <span class="n">input_digest</span><span class="p">(</span><span class="n">pid</span><span class="p">,</span> <span class="n">patients</span><span class="p">[</span><span class="n">pid</span><span class="p">],</span> <span class="p">{</span><span class="s2">"tokenizer"</span><span class="p">:</span> <span class="n">name</span><span class="p">})</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">legacy_names</span><span class="p">)</span>
     <span class="c1"># With segments: each patient's snapshots so far, and the chunk index that ends each segment.</span>
     <span class="n">snapshots</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="n">pid</span><span class="p">:</span> <span class="p">[]</span> <span class="k">for</span> <span class="n">pid</span> <span class="ow">in</span> <span class="n">patients</span><span class="p">}</span> <span class="k">if</span> <span class="n">segments</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">{}</span>
     <span class="n">segment_ends</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
@@ -5205,7 +5233,7 @@ keeps the snapshots of the segments finished before the failure).</p>
         <span class="n">path</span> <span class="o">=</span> <span class="n">paths</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">pid</span><span class="p">)</span>
         <span class="k">return</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">path</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">path</span><span class="o">.</span><span class="n">with_name</span><span class="p">(</span><span class="n">path</span><span class="o">.</span><span class="n">stem</span> <span class="o">+</span> <span class="s2">".segments.jsonl"</span><span class="p">)</span>
     <span class="n">states</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
-    <span class="n">reused</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">reused</span> <span class="o">=</span> <span class="n">reused_legacy</span> <span class="o">=</span> <span class="mi">0</span>
     <span class="n">paths</span> <span class="o">=</span> <span class="p">{</span><span class="n">pid</span><span class="p">:</span> <span class="n">folder</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">digest</span><span class="p">(</span><span class="n">pid</span><span class="p">)[:</span><span class="mi">32</span><span class="p">]</span><span class="si">}</span><span class="s2">.json"</span> <span class="k">for</span> <span class="n">pid</span> <span class="ow">in</span> <span class="n">patients</span><span class="p">}</span> <span class="k">if</span> <span class="n">folder</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">{}</span>
     <span class="n">checkpoints</span> <span class="o">=</span> <span class="n">_saved_checkpoints</span><span class="p">(</span><span class="n">paths</span><span class="p">)</span> <span class="k">if</span> <span class="n">paths</span> <span class="k">else</span> <span class="p">((</span><span class="n">pid</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="k">for</span> <span class="n">pid</span> <span class="ow">in</span> <span class="n">patients</span><span class="p">)</span>
     <span class="k">for</span> <span class="n">pid</span><span class="p">,</span> <span class="n">candidate</span> <span class="ow">in</span> <span class="n">checkpoints</span><span class="p">:</span>
@@ -5215,11 +5243,12 @@ keeps the snapshots of the segments finished before the failure).</p>
             <span class="n">candidate</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
             <span class="ow">and</span> <span class="n">candidate</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"patient_id"</span><span class="p">)</span> <span class="o">==</span> <span class="n">pid</span>
             <span class="ow">and</span> <span class="n">candidate</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"contract_sha256"</span><span class="p">)</span> <span class="o">==</span> <span class="n">contract</span>
-            <span class="ow">and</span> <span class="n">candidate</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"input_sha256"</span><span class="p">)</span> <span class="o">==</span> <span class="n">inputs</span><span class="p">[</span><span class="n">pid</span><span class="p">]</span>
+            <span class="ow">and</span> <span class="p">(</span><span class="n">candidate</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"input_sha256"</span><span class="p">)</span> <span class="o">==</span> <span class="n">inputs</span><span class="p">[</span><span class="n">pid</span><span class="p">]</span> <span class="ow">or</span> <span class="n">legacy_match</span><span class="p">(</span><span class="n">pid</span><span class="p">,</span> <span class="n">candidate</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"input_sha256"</span><span class="p">)))</span>
         <span class="p">):</span>
             <span class="n">saved</span> <span class="o">=</span> <span class="n">candidate</span>
         <span class="k">if</span> <span class="n">saved</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">reused</span> <span class="o">+=</span> <span class="n">saved</span><span class="p">[</span><span class="s2">"status"</span><span class="p">]</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"complete"</span><span class="p">,</span> <span class="s2">"partial"</span><span class="p">}</span>
+            <span class="n">reused_legacy</span> <span class="o">+=</span> <span class="n">saved</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"input_sha256"</span><span class="p">)</span> <span class="o">!=</span> <span class="n">inputs</span><span class="p">[</span><span class="n">pid</span><span class="p">]</span>
             <span class="n">states</span><span class="p">[</span><span class="n">pid</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
                 <span class="s2">"state"</span><span class="p">:</span> <span class="n">PatientState</span><span class="o">.</span><span class="n">from_json</span><span class="p">(</span><span class="n">item_types</span><span class="p">,</span> <span class="n">saved</span><span class="p">[</span><span class="s2">"state"</span><span class="p">]),</span>
                 <span class="s2">"next_chunk"</span><span class="p">:</span> <span class="n">saved</span><span class="p">[</span><span class="s2">"next_chunk"</span><span class="p">],</span> <span class="s2">"chunk_count"</span><span class="p">:</span> <span class="n">saved</span><span class="p">[</span><span class="s2">"chunk_count"</span><span class="p">],</span>
@@ -5302,7 +5331,8 @@ keeps the snapshots of the segments finished before the failure).</p>
         <span class="c1"># Serialized here, so the snapshot is the state as it is now; only the write waits in the pool.</span>
         <span class="n">writer</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="n">s</span><span class="p">[</span><span class="s2">"path"</span><span class="p">],</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">({</span>
             <span class="s2">"patient_id"</span><span class="p">:</span> <span class="n">pid</span><span class="p">,</span> <span class="s2">"schema_version"</span><span class="p">:</span> <span class="n">SCHEMA_VERSION</span><span class="p">,</span> <span class="s2">"contract_sha256"</span><span class="p">:</span> <span class="n">contract</span><span class="p">,</span>
-            <span class="s2">"input_sha256"</span><span class="p">:</span> <span class="n">inputs</span><span class="p">[</span><span class="n">pid</span><span class="p">],</span> <span class="s2">"chunk_count"</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="s2">"chunk_count"</span><span class="p">],</span>
+            <span class="s2">"input_sha256"</span><span class="p">:</span> <span class="n">inputs</span><span class="p">[</span><span class="n">pid</span><span class="p">],</span> <span class="s2">"tokenizer"</span><span class="p">:</span> <span class="n">tokenizer_name</span><span class="p">,</span> <span class="s2">"tokenizer_sha256"</span><span class="p">:</span> <span class="n">fingerprint</span><span class="p">,</span>
+            <span class="s2">"chunk_count"</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="s2">"chunk_count"</span><span class="p">],</span>
             <span class="s2">"next_chunk"</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="s2">"next_chunk"</span><span class="p">],</span> <span class="s2">"failed_chunks"</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="s2">"failed_chunks"</span><span class="p">],</span>
             <span class="s2">"dropped"</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="s2">"dropped"</span><span class="p">],</span> <span class="s2">"status"</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="s2">"status"</span><span class="p">],</span> <span class="s2">"error"</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="s2">"error"</span><span class="p">],</span>
             <span class="s2">"attempts"</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="s2">"attempts"</span><span class="p">],</span> <span class="s2">"state"</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="s2">"state"</span><span class="p">]</span><span class="o">.</span><span class="n">to_json</span><span class="p">(),</span>
@@ -5533,7 +5563,7 @@ keeps the snapshots of the segments finished before the failure).</p>
         <span class="s2">"structured_outputs"</span><span class="p">:</span> <span class="n">settings</span><span class="o">.</span><span class="n">structured</span><span class="p">,</span>
         <span class="s2">"model_metadata"</span><span class="p">:</span> <span class="n">model_metadata</span><span class="p">,</span>
         <span class="s2">"counts"</span><span class="p">:</span> <span class="p">{</span>
-            <span class="s2">"patients"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">states</span><span class="p">),</span> <span class="s2">"notes"</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">frame</span><span class="p">)),</span> <span class="s2">"reused"</span><span class="p">:</span> <span class="n">reused</span><span class="p">,</span>
+            <span class="s2">"patients"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">states</span><span class="p">),</span> <span class="s2">"notes"</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">frame</span><span class="p">)),</span> <span class="s2">"reused"</span><span class="p">:</span> <span class="n">reused</span><span class="p">,</span> <span class="s2">"reused_legacy_digest"</span><span class="p">:</span> <span class="n">reused_legacy</span><span class="p">,</span>
             <span class="s2">"chunks"</span><span class="p">:</span> <span class="nb">sum</span><span class="p">(</span><span class="n">s</span><span class="p">[</span><span class="s2">"chunk_count"</span><span class="p">]</span> <span class="ow">or</span> <span class="mi">0</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">states</span><span class="o">.</span><span class="n">values</span><span class="p">()),</span>
             <span class="s2">"prompt_budget"</span><span class="p">:</span> <span class="n">prompt_tokens</span><span class="p">,</span>
             <span class="s2">"over_budget_requests"</span><span class="p">:</span> <span class="nb">sum</span><span class="p">(</span><span class="n">s</span><span class="p">[</span><span class="s2">"over_budget"</span><span class="p">]</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">states</span><span class="o">.</span><span class="n">values</span><span class="p">()),</span>
