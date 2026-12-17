@@ -2349,6 +2349,12 @@ The only other model connection it accepts is
 while the local server loads, or on hardware without a suitable GPU. It needs no sign-in and has no Benchmarking tab.
 The lite Space runs the lite image on a T4: MedGemma 2 E4B on its GPU, and a visitor's own OpenRouter key besides.
 Neither Space offers a key of its own (since 2026-12-10, user).</p>
+<p>Both serve the dashboard's <a href="../dashboard/#connect-your-own-llm-mcp">MCP endpoint</a> (synthetic mode's default; <code>site.yaml</code>
+says so with <code>mcp: true</code>), so a visitor's own LLM harness can use the Space:
+<code>https://ksg-dfci-matchminer-ai-1226.hf.space/mcp</code> for the public Space, with no authentication (Claude Code:
+<code>claude mcp add --transport http matchminer-ai &lt;url&gt;</code>; ChatGPT: a custom connector with that URL). Its tools run
+retrieval, the decision model and trial management on the Space and return prompts for the visitor's model; the
+Space's own model server is not used for them.</p>
 <h2 id="files">Files<a class="headerlink" href="#files" title="Permanent link">&para;</a></h2>
 <p>The Space's files are <code>deploy/hf_space/space/</code> in this repository:</p>
 <table>
@@ -2381,7 +2387,7 @@ Neither Space offers a key of its own (since 2026-12-10, user).</p>
 </tr>
 <tr>
 <td><code>site.yaml</code></td>
-<td>The Space's site config: the published data as <code>hf://</code> references at <code>${MMAI_DATASET_REVISION:-main}</code>, the local model server, OpenRouter with each visitor's own key, framing by the Space page</td>
+<td>The Space's site config: the published data as <code>hf://</code> references at <code>${MMAI_DATASET_REVISION:-main}</code>, the local model server, OpenRouter with each visitor's own key, framing by the Space page, the MCP endpoint</td>
 </tr>
 <tr>
 <td><code>entrypoint.sh</code></td>

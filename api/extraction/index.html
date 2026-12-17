@@ -3914,50 +3914,7 @@ row per item.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/patients/extraction/documents.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">233</span>
-<span class="normal">234</span>
-<span class="normal">235</span>
-<span class="normal">236</span>
-<span class="normal">237</span>
-<span class="normal">238</span>
-<span class="normal">239</span>
-<span class="normal">240</span>
-<span class="normal">241</span>
-<span class="normal">242</span>
-<span class="normal">243</span>
-<span class="normal">244</span>
-<span class="normal">245</span>
-<span class="normal">246</span>
-<span class="normal">247</span>
-<span class="normal">248</span>
-<span class="normal">249</span>
-<span class="normal">250</span>
-<span class="normal">251</span>
-<span class="normal">252</span>
-<span class="normal">253</span>
-<span class="normal">254</span>
-<span class="normal">255</span>
-<span class="normal">256</span>
-<span class="normal">257</span>
-<span class="normal">258</span>
-<span class="normal">259</span>
-<span class="normal">260</span>
-<span class="normal">261</span>
-<span class="normal">262</span>
-<span class="normal">263</span>
-<span class="normal">264</span>
-<span class="normal">265</span>
-<span class="normal">266</span>
-<span class="normal">267</span>
-<span class="normal">268</span>
-<span class="normal">269</span>
-<span class="normal">270</span>
-<span class="normal">271</span>
-<span class="normal">272</span>
-<span class="normal">273</span>
-<span class="normal">274</span>
-<span class="normal">275</span>
-<span class="normal">276</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">276</span>
 <span class="normal">277</span>
 <span class="normal">278</span>
 <span class="normal">279</span>
@@ -4189,7 +4146,43 @@ row per item.</p>
 <span class="normal">505</span>
 <span class="normal">506</span>
 <span class="normal">507</span>
-<span class="normal">508</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">extract_document_records</span><span class="p">(</span>
+<span class="normal">508</span>
+<span class="normal">509</span>
+<span class="normal">510</span>
+<span class="normal">511</span>
+<span class="normal">512</span>
+<span class="normal">513</span>
+<span class="normal">514</span>
+<span class="normal">515</span>
+<span class="normal">516</span>
+<span class="normal">517</span>
+<span class="normal">518</span>
+<span class="normal">519</span>
+<span class="normal">520</span>
+<span class="normal">521</span>
+<span class="normal">522</span>
+<span class="normal">523</span>
+<span class="normal">524</span>
+<span class="normal">525</span>
+<span class="normal">526</span>
+<span class="normal">527</span>
+<span class="normal">528</span>
+<span class="normal">529</span>
+<span class="normal">530</span>
+<span class="normal">531</span>
+<span class="normal">532</span>
+<span class="normal">533</span>
+<span class="normal">534</span>
+<span class="normal">535</span>
+<span class="normal">536</span>
+<span class="normal">537</span>
+<span class="normal">538</span>
+<span class="normal">539</span>
+<span class="normal">540</span>
+<span class="normal">541</span>
+<span class="normal">542</span>
+<span class="normal">543</span>
+<span class="normal">544</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">extract_document_records</span><span class="p">(</span>
     <span class="n">notes</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">config</span><span class="p">:</span> <span class="n">MMAIConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -4300,14 +4293,7 @@ row per item.</p>
     <span class="n">by_id</span> <span class="o">=</span> <span class="p">{</span><span class="n">n</span><span class="p">[</span><span class="s2">"note_id"</span><span class="p">]:</span> <span class="n">n</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">notes_list</span><span class="p">}</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">messages</span><span class="p">(</span><span class="n">note</span><span class="p">):</span>
-        <span class="n">content</span> <span class="o">=</span> <span class="n">fill</span><span class="p">(</span><span class="n">template</span><span class="p">,</span> <span class="p">{</span>
-            <span class="s2">"field_guide"</span><span class="p">:</span> <span class="n">guide</span><span class="p">,</span>
-            <span class="s2">"extension_guidance"</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="si">{</span><span class="n">guidance</span><span class="si">}</span><span class="se">\n</span><span class="s2">"</span> <span class="k">if</span> <span class="n">guidance</span> <span class="k">else</span> <span class="s2">""</span><span class="p">,</span>
-            <span class="s2">"linking"</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="si">{</span><span class="n">contexts</span><span class="p">[</span><span class="n">note</span><span class="p">[</span><span class="s1">'note_id'</span><span class="p">]]</span><span class="si">}</span><span class="s2">"</span> <span class="k">if</span> <span class="n">contexts</span><span class="p">[</span><span class="n">note</span><span class="p">[</span><span class="s2">"note_id"</span><span class="p">]]</span> <span class="k">else</span> <span class="s2">""</span><span class="p">,</span>
-            <span class="s2">"note_date"</span><span class="p">:</span> <span class="n">note</span><span class="p">[</span><span class="s2">"note_date"</span><span class="p">]</span> <span class="ow">or</span> <span class="s2">"unknown"</span><span class="p">,</span>
-            <span class="s2">"note_type"</span><span class="p">:</span> <span class="n">note</span><span class="p">[</span><span class="s2">"note_type"</span><span class="p">]</span> <span class="ow">or</span> <span class="s2">"none"</span><span class="p">,</span>
-            <span class="s2">"note_text"</span><span class="p">:</span> <span class="n">note</span><span class="p">[</span><span class="s2">"text"</span><span class="p">],</span>
-        <span class="p">})</span>
+        <span class="n">content</span> <span class="o">=</span> <span class="n">_document_prompt</span><span class="p">(</span><span class="n">template</span><span class="p">,</span> <span class="n">guide</span><span class="p">,</span> <span class="n">guidance</span><span class="p">,</span> <span class="n">contexts</span><span class="p">[</span><span class="n">note</span><span class="p">[</span><span class="s2">"note_id"</span><span class="p">]],</span> <span class="n">note</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">prompt_messages</span><span class="p">(</span><span class="n">content</span><span class="p">,</span> <span class="n">head</span><span class="p">,</span> <span class="n">settings</span><span class="p">)</span>
 
     <span class="n">finished</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>

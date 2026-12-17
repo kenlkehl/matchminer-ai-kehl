@@ -2080,6 +2080,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#over-guideline-spaces" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Over guideline spaces
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2289,6 +2300,20 @@ ctgov cohorts, both taken from its TrialSpace corpus instead of the extraction, 
 is done (such as builds whose manifests it names). TrialSpace round 2 was fine-tuned on every synthetic patient, the
 test split included, so its synthetic retrieval results are optimistic; the run's <code>design_notes.json</code> says so. The
 real-patient evaluation is the meaningful one.</p>
+<h3 id="over-guideline-spaces">Over guideline spaces<a class="headerlink" href="#over-guideline-spaces" title="Permanent link">&para;</a></h3>
+<p><code>--guideline-catalogs &lt;catalog root&gt;</code> runs the same evaluation on real patients with guideline spaces in place of
+trials: the spaces of the latest complete, audited catalog of each disease, framed as trial cohorts. Each space's
+cohort-style key criteria are its cohort text (what TrialSpace and the decision model read), its typed key-criteria
+lines are its criteria items, and its guideline edition is its trial, which the trial-centric bootstrap clusters by.
+There is no extraction stage and no <code>--trials</code>. Guideline spaces state no general exclusions, so the run has no
+boilerplate labels, scores or tables (<code>metrics --boilerplate-labels/--decide-boilerplate</code> are optional for such a
+corpus). The patients come from the same <code>--summaries</code> and <code>--denominator</code> as a trial run, so they are the same
+index events:</p>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>matchminer_ai.evaluation.retro_fidelity.run<span class="w"> </span>--root<span class="w"> </span>&lt;phi&gt;/&lt;evaluation&gt;<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--guideline-catalogs<span class="w"> </span>&lt;data<span class="w"> </span>root&gt;/no_phi/space_paradigms_nccn/&lt;catalog<span class="w"> </span>run&gt;<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--summaries<span class="w"> </span>&lt;denominators&gt;/summaries/soc/summaries<span class="w"> </span>--denominator<span class="w"> </span>&lt;denominators&gt;/processed_soc_treatments.csv<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--all-queries<span class="w"> </span>--compare-all<span class="w"> </span>--no-criteria
+</code></pre></div>
 <h2 id="dual-judge">Dual judge<a class="headerlink" href="#dual-judge" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>matchminer_ai.evaluation.dual_judge.build_items<span class="w"> </span>--run-dir<span class="w"> </span>RUN<span class="w"> </span>...<span class="w">    </span><span class="c1"># where the data is</span>
 python<span class="w"> </span>-m<span class="w"> </span>matchminer_ai.evaluation.dual_judge.judge_worker<span class="w"> </span>--run-dir<span class="w"> </span>RUN<span class="w"> </span>--judge<span class="w"> </span>databricks

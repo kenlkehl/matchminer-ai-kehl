@@ -2510,6 +2510,11 @@ other's folders); shared values sit directly under <code>dashboard</code>.</p>
 <td>https origins whose pages may show synthetic mode in a frame, e.g. <code>[https://huggingface.co]</code> for a Space page (as <code>--frame-ancestors</code>)</td>
 </tr>
 <tr>
+<td><code>real.mcp</code>, <code>synthetic.mcp</code></td>
+<td>real: false; synthetic: true</td>
+<td>Whether the dashboard serves its <a href="../../apps/dashboard/#connect-your-own-llm-mcp">MCP endpoint</a> at <code>/mcp</code> (as <code>--mcp</code> and <code>--no-mcp</code>; <code>MMAI_DASH_MCP</code> and the command line win). In real mode its tool results carry patient data to the client's model</td>
+</tr>
+<tr>
 <td><code>real.local_server</code>, <code>synthetic.local_server</code></td>
 <td>none</td>
 <td>The <a href="../../apps/dashboard/#local-model-server">local model server</a>: <code>only</code> (the local server is the only model connection), <code>autostart</code> (a known model's ID, a server spec, or a JSON or YAML file), <code>url</code> (a server you run, used in place of an autostart), <code>api_key_file</code> (a file with that server's API key), <code>default</code>, <code>llama_server</code> (the binary), <code>enabled</code> (false: no local server on this machine) and, synthetic mode only, <code>allow_openrouter</code> (with <code>only</code>, also accept <a href="../../apps/dashboard/#openrouter">OpenRouter</a> with a session's own key; with <code>enabled: false</code> too, OpenRouter only), as <code>--local-server-only</code>, <code>--local-server-autostart</code>, <code>--local-server-default</code>, <code>--llama-server</code>, <code>--no-local-server</code> and <code>--allow-openrouter</code></td>

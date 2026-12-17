@@ -2429,7 +2429,11 @@ extracted clinical facts. Start with <a href="../../user-guide/patient-centric-m
 <h3 id="data-and-models">Data and models<a class="headerlink" href="#data-and-models" title="Permanent link">&para;</a></h3>
 <p>The data sources and models in use, background jobs, and the model connection for each LLM task in your browser
 session (summarizing notes, guideline checks, writing queries, the GoodOption check, LLM scoring, the assistant and
-labeling edited criteria).</p>
+labeling edited criteria). <strong>Connect your own LLM (MCP)</strong> shows how to use the dashboard from your own LLM harness,
+such as Claude Code or ChatGPT: the dashboard runs retrieval, the decision model, structured-record screening and trial
+management, and returns its prompts for your model to answer (served by default in synthetic mode; in real mode only
+when started with <code>--mcp</code>, and its results then carry patient data to your model). See
+<a href="../dashboard/#connect-your-own-llm-mcp">Connect your own LLM (MCP)</a>.</p>
 <h2 id="decision-model-or-llm">Decision model or LLM<a class="headerlink" href="#decision-model-or-llm" title="Permanent link">&para;</a></h2>
 <p>Wherever the app scores a patient and a trial cohort, <strong>Scores from</strong> switches between the decision model, a small
 model that answers in a fraction of a second, and an LLM, which shows its reasoning. Both answer the same questions,
