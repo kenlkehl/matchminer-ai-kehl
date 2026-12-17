@@ -108,6 +108,11 @@ class FakeBackend:
 class WordTokenizer:
     """One token per word, with character offsets (as fast tokenizers give)."""
 
+    class backend_tokenizer:  # noqa: N801  the fast tokenizer's serialized form, which keys checkpoints
+        @staticmethod
+        def to_str():
+            return '{"model": "fabricated one token per word"}'
+
     def __call__(self, text, add_special_tokens=False, return_offsets_mapping=False):
         spans = [m.span() for m in re.finditer(r"\S+", text)]
         result = {"input_ids": list(range(len(spans)))}
@@ -463,6 +468,45 @@ def test_extract_patient_records_merges_chunk_updates(config, monkeypatch, tmp_p
     calls = len(backend.calls)
     again = extract_patient_records(notes, config=config, checkpoint_dir=tmp_path)
     assert len(backend.calls) == calls and again.record[0] == row.record
+
+
+def test_patient_checkpoints_follow_the_tokenizer_not_its_name(config, monkeypatch, tmp_path):
+    from matchminer_ai._storage import digest
+    from matchminer_ai.patients.extraction import patient_records
+    from matchminer_ai.patients.extraction.notes import patient_note_list
+
+    fingerprints = {"build-a": "same", "build-b": "same", "other-model": "different"}
+    monkeypatch.setattr(patient_records, "tokenizer_fingerprint", lambda name: fingerprints[name])
+    backend = FakeBackend({"PART": [_patient_answer()]})
+    install(monkeypatch, backend)
+    notes = pd.DataFrame([{"patient_id": "p1", "note_text": CT_REPORT, "note_date": "2024-03-01", "note_id": "ct"}])
+    base = {**config.patient_extraction, "chunk_tokens": 2000, "chunk_overlap_tokens": 10}
+
+    def run(name, aliases=()):
+        config.patient_extraction = {**base, "tokenizer_aliases": list(aliases),
+                                     "remote": {**base.get("remote", {}), "tokenizer_name": name}}
+        before = len(backend.calls)
+        _, metadata = extract_patient_records(notes, config=config, checkpoint_dir=tmp_path, return_metadata=True)
+        return len(backend.calls) - before, metadata["counts"]
+
+    assert run("build-a")[0] == 1
+    # Another name for the same tokenizer (the registry's first server decides the default name) reuses it.
+    calls, counts = run("build-b")
+    assert calls == 0 and counts["reused"] == 1 and counts["reused_legacy_digest"] == 0
+    assert run("other-model")[0] == 1
+
+    # A checkpoint written before 2026-12-16 keys the tokenizer by name: reused under that name, or under another
+    # name for the same tokenizer when tokenizer_aliases lists the old one.
+    path = next((tmp_path / patient_records.CHECKPOINT_SUBDIR).glob("*.json"))
+    frame, _ = normalize_notes(notes)
+    ns = patient_note_list(frame)
+    legacy = digest({"notes": [[n["note_id"], n["note_date"], n["note_type"], digest(n["text"])] for n in ns],
+                     "chunk_tokens": 2000, "overlap": 10, "tokenizer": "build-a"})
+    path.write_text(json.dumps({**json.loads(path.read_text()), "input_sha256": legacy}))
+    calls, counts = run("build-a")
+    assert calls == 0 and counts["reused_legacy_digest"] == 1
+    assert run("build-b", aliases=["build-a"])[0] == 0
+    assert run("build-b")[0] == 1
 
 
 def test_patient_records_segment_snapshots(config, monkeypatch, tmp_path):

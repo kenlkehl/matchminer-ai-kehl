@@ -12,6 +12,7 @@ it, and an item is never lost because a later answer leaves it out.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -89,6 +90,13 @@ def load_tokenizer(name: str):
     if not tokenizer.is_fast:
         raise ValueError("Patient extraction needs a fast tokenizer for exact note offsets.")
     return tokenizer
+
+
+@lru_cache(maxsize=8)
+def tokenizer_fingerprint(name: str) -> str:
+    """SHA-256 of the tokenizer itself (its serialized vocabulary, merges, normalizer and pre-tokenizer), which keys
+    the checkpoints: builds of one model published under different names (an NVFP4 and an FP8 checkpoint) share it."""
+    return hashlib.sha256(load_tokenizer(name).backend_tokenizer.to_str().encode("utf-8")).hexdigest()
 
 
 class PatientState:
@@ -499,15 +507,25 @@ def extract_patient_records(
         str(pid): patient_note_list(group)
         for pid, group in frame.groupby("patient_id", sort=False)
     }
-    inputs = {
-        pid: digest({
+    # A patient's input digest names the tokenizer by its content, so a build reused under another model ID (the
+    # registry's first server decides the default name) keeps its checkpoints. Checkpoints written before
+    # 2026-12-16 named it by ID: they are reused under that ID or a tokenizer_aliases entry with the same content.
+    fingerprint = tokenizer_fingerprint(tokenizer_name)
+    legacy_names = [tokenizer_name, *(name for name in dict.fromkeys(values.get("tokenizer_aliases") or [])
+                                      if name != tokenizer_name and tokenizer_fingerprint(name) == fingerprint)]
+
+    def input_digest(pid, ns, tokenizer):
+        return digest({
             "notes": [[n["note_id"], n["note_date"], n["note_type"], digest(n["text"])] for n in ns],
-            "chunk_tokens": chunk_tokens, "overlap": overlap, "tokenizer": tokenizer_name,
+            "chunk_tokens": chunk_tokens, "overlap": overlap, **tokenizer,
             **({"prompt_budget": budget, "fragment_tokens": fragment_size} if budget is not None else {}),
             **({"segments": [note_segments[pid][n["note_number"]] for n in ns]} if segments is not None else {}),
         })
-        for pid, ns in patients.items()
-    }
+
+    inputs = {pid: input_digest(pid, ns, {"tokenizer_sha256": fingerprint}) for pid, ns in patients.items()}
+
+    def legacy_match(pid, saved_digest):
+        return any(saved_digest == input_digest(pid, patients[pid], {"tokenizer": name}) for name in legacy_names)
     # With segments: each patient's snapshots so far, and the chunk index that ends each segment.
     snapshots: dict[str, list[dict]] = {pid: [] for pid in patients} if segments is not None else {}
     segment_ends: dict[str, dict[int, int]] = {}
@@ -516,7 +534,7 @@ def extract_patient_records(
         path = paths.get(pid)
         return None if path is None else path.with_name(path.stem + ".segments.jsonl")
     states: dict[str, dict[str, Any]] = {}
-    reused = 0
+    reused = reused_legacy = 0
     paths = {pid: folder / f"{digest(pid)[:32]}.json" for pid in patients} if folder is not None else {}
     checkpoints = _saved_checkpoints(paths) if paths else ((pid, None) for pid in patients)
     for pid, candidate in checkpoints:
@@ -526,11 +544,12 @@ def extract_patient_records(
             candidate is not None
             and candidate.get("patient_id") == pid
             and candidate.get("contract_sha256") == contract
-            and candidate.get("input_sha256") == inputs[pid]
+            and (candidate.get("input_sha256") == inputs[pid] or legacy_match(pid, candidate.get("input_sha256")))
         ):
             saved = candidate
         if saved is not None:
             reused += saved["status"] in {"complete", "partial"}
+            reused_legacy += saved.get("input_sha256") != inputs[pid]
             states[pid] = {
                 "state": PatientState.from_json(item_types, saved["state"]),
                 "next_chunk": saved["next_chunk"], "chunk_count": saved["chunk_count"],
@@ -613,7 +632,8 @@ def extract_patient_records(
         # Serialized here, so the snapshot is the state as it is now; only the write waits in the pool.
         writer.put(s["path"], json.dumps({
             "patient_id": pid, "schema_version": SCHEMA_VERSION, "contract_sha256": contract,
-            "input_sha256": inputs[pid], "chunk_count": s["chunk_count"],
+            "input_sha256": inputs[pid], "tokenizer": tokenizer_name, "tokenizer_sha256": fingerprint,
+            "chunk_count": s["chunk_count"],
             "next_chunk": s["next_chunk"], "failed_chunks": s["failed_chunks"],
             "dropped": s["dropped"], "status": s["status"], "error": s["error"],
             "attempts": s["attempts"], "state": s["state"].to_json(),
@@ -844,7 +864,7 @@ def extract_patient_records(
         "structured_outputs": settings.structured,
         "model_metadata": model_metadata,
         "counts": {
-            "patients": len(states), "notes": int(len(frame)), "reused": reused,
+            "patients": len(states), "notes": int(len(frame)), "reused": reused, "reused_legacy_digest": reused_legacy,
             "chunks": sum(s["chunk_count"] or 0 for s in states.values()),
             "prompt_budget": prompt_tokens,
             "over_budget_requests": sum(s["over_budget"] for s in states.values()),

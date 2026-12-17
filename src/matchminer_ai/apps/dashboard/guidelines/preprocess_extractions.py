@@ -186,6 +186,9 @@ def build_config(settings, args, servers=None):
         config.remote.update(server_urls=[s["url"] for s in servers],
                              server_urls_file=str(Path(args.server_registry).expanduser()
                                                   .resolve()))
+        # Patient-record checkpoints written before 2026-12-16 name the tokenizer by model ID (the first server's
+        # by default): any server's ID with the same tokenizer still matches them, whatever the registry's order.
+        config.patient_extraction["tokenizer_aliases"] = sorted({s["model"] for s in servers})
     return config
 
 

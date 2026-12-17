@@ -188,6 +188,10 @@ patient_extraction:
   # or more to prepare); patients start as their fragments arrive. Scheduling only: the
   # fragments, and so the checkpoints, are the same with any number.
   tokenizer_workers: 16
+  # Checkpoints are keyed by the tokenizer's content, so another name for the same tokenizer (an FP8 build of an
+  # NVFP4 model) keeps them. Checkpoints written before 2026-12-16 were keyed by the tokenizer's name: list other
+  # names they may have used here (preprocess_extractions adds every registry server's model).
+  tokenizer_aliases: []
   extensions: []
   ncit_agent_codes: false
   sampling_profile: auto

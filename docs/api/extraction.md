@@ -248,6 +248,13 @@ rerun with unchanged notes, context and extraction contract (schema version,
 prompt, field guide, extension guidance, response schema and NCIt setting) reuses complete and partial results
 and retries the rest. Checkpoints hold patient-derived text.
 
+A patient's checkpoint is keyed by its notes, the chunk settings and the tokenizer's content (a SHA-256 of the
+serialized fast tokenizer), not the tokenizer's name, so builds of one model under different IDs (an NVFP4 and an FP8
+checkpoint, whichever a server registry lists first) share checkpoints. Checkpoints written before 2026-12-16 keyed
+the tokenizer by name; they are reused under that name, or under another whose tokenizer has the same content when
+`patient_extraction.tokenizer_aliases` lists the old name (`preprocess_extractions` lists every registry server's
+model).
+
 ## Extensions
 
 Disease-specific item types and prompt guidance are added by extensions,
