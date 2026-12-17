@@ -3334,9 +3334,9 @@ same directory sends only the requests whose inputs changed.</p>
 <tbody>
 <tr>
 <td><code>&lt;trial_id&gt;/extraction.json</code>, <code>&lt;trial_id&gt;/reasoning.json</code></td>
-<td><code>extract_protocol_cohorts</code></td>
+<td><code>extract_protocol_cohorts</code>, <code>extract_cohorts</code></td>
 <td>The decision, cohort names, combined cohorts, every attempt per step with its serving endpoint, prompt hashes, schema and representation versions and source-document SHA-256; each step's reasoning</td>
-<td>Prompts, schema and document bytes</td>
+<td>Prompts, schema and document bytes (the protocol's, or the listing's title, brief summary and criteria)</td>
 </tr>
 <tr>
 <td><code>&lt;trial_id&gt;/merge.json</code></td>
@@ -3358,8 +3358,8 @@ same directory sends only the requests whose inputs changed.</p>
 </tr>
 </tbody>
 </table>
-<p><code>extract_cohorts</code> saves nothing, so <code>process_trials(source="ctgov")</code> extracts listings again on every run and reuses
-merge and boilerplate results only where the extracted cohorts come out the same.</p>
+<p>Both extractors save each trial's decision as soon as it is made, so an interrupted run, from listings or
+protocols, resumes where it stopped.</p>
 <p><code>matchminer_ai.trials.cohort_run.read_trial_results(trial_dir)</code> reads one trial's files during or after a run and
 reports its state (<code>complete</code>, <code>stale</code>, <code>not_treatment</code>, <code>extracting</code> or <code>pending</code>) and cohorts; the dashboard uses
 it.</p>
@@ -3547,8 +3547,8 @@ for :func:<code>extract_protocol_cohorts</code>: unique <code>trial_id</code> an
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Saves each trial's results under <code>&lt;output_dir&gt;/&lt;trial_id&gt;/</code> (for protocols also the
-extraction) and reuses them while the inputs and prompts are unchanged.</p>
+                <p>Saves each trial's results under <code>&lt;output_dir&gt;/&lt;trial_id&gt;/</code> (the extraction, the merge and
+the line tags, from either source) and reuses them while the inputs and prompts are unchanged.</p>
               </div>
             </td>
             <td>
@@ -3641,14 +3641,7 @@ as for the extractors. <code>(rows, metadata)</code> with <code>return_metadata<
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/trials/__init__.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">137</span>
-<span class="normal">138</span>
-<span class="normal">139</span>
-<span class="normal">140</span>
-<span class="normal">141</span>
-<span class="normal">142</span>
-<span class="normal">143</span>
-<span class="normal">144</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">144</span>
 <span class="normal">145</span>
 <span class="normal">146</span>
 <span class="normal">147</span>
@@ -3726,7 +3719,15 @@ as for the extractors. <code>(rows, metadata)</code> with <code>return_metadata<
 <span class="normal">219</span>
 <span class="normal">220</span>
 <span class="normal">221</span>
-<span class="normal">222</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">process_trials</span><span class="p">(</span>
+<span class="normal">222</span>
+<span class="normal">223</span>
+<span class="normal">224</span>
+<span class="normal">225</span>
+<span class="normal">226</span>
+<span class="normal">227</span>
+<span class="normal">228</span>
+<span class="normal">229</span>
+<span class="normal">230</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">process_trials</span><span class="p">(</span>
     <span class="n">trials</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ctgov"</span><span class="p">,</span>
@@ -3765,8 +3766,8 @@ as for the extractors. <code>(rows, metadata)</code> with <code>return_metadata<
 <span class="sd">    config : MMAIConfig, optional</span>
 <span class="sd">        Defaults to the package preset.</span>
 <span class="sd">    output_dir : str or Path, optional</span>
-<span class="sd">        Saves each trial's results under ``&lt;output_dir&gt;/&lt;trial_id&gt;/`` (for protocols also the</span>
-<span class="sd">        extraction) and reuses them while the inputs and prompts are unchanged.</span>
+<span class="sd">        Saves each trial's results under ``&lt;output_dir&gt;/&lt;trial_id&gt;/`` (the extraction, the merge and</span>
+<span class="sd">        the line tags, from either source) and reuses them while the inputs and prompts are unchanged.</span>
 <span class="sd">    text_output_dir, progress_callback : optional</span>
 <span class="sd">        Protocols only, as for :func:`extract_protocol_cohorts`: where to keep each document's</span>
 <span class="sd">        extracted text, and a progress callback for the extraction.</span>
@@ -3794,7 +3795,8 @@ as for the extractors. <code>(rows, metadata)</code> with <code>return_metadata<
         <span class="k">if</span> <span class="n">text_output_dir</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">progress_callback</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"text_output_dir and progress_callback apply only to source='protocol'"</span><span class="p">)</span>
         <span class="n">section</span> <span class="o">=</span> <span class="s2">"trial"</span>
-        <span class="n">cohorts</span><span class="p">,</span> <span class="n">extraction</span> <span class="o">=</span> <span class="n">extract_cohorts</span><span class="p">(</span><span class="n">trials</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">resolved_config</span><span class="p">,</span> <span class="n">return_metadata</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">cohorts</span><span class="p">,</span> <span class="n">extraction</span> <span class="o">=</span> <span class="n">extract_cohorts</span><span class="p">(</span><span class="n">trials</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">resolved_config</span><span class="p">,</span> <span class="n">output_dir</span><span class="o">=</span><span class="n">output_dir</span><span class="p">,</span>
+                                              <span class="n">return_metadata</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
     <span class="k">elif</span> <span class="n">source</span> <span class="o">==</span> <span class="s2">"protocol"</span><span class="p">:</span>
         <span class="n">section</span> <span class="o">=</span> <span class="s2">"protocol_cohort_extraction"</span>
         <span class="n">cohorts</span><span class="p">,</span> <span class="n">extraction</span> <span class="o">=</span> <span class="n">extract_protocol_cohorts</span><span class="p">(</span>
@@ -3826,7 +3828,7 @@ as for the extractors. <code>(rows, metadata)</code> with <code>return_metadata<
 
 
 <a href="#matchminer_ai.trials.extract_cohorts" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">extract_cohorts</span><span class="p">(</span><span class="n">trials</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">MMAIConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">return_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">return_qc</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="nb">dict</span><span class="p">]</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">]</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">]</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">extract_cohorts</span><span class="p">(</span><span class="n">trials</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">MMAIConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">output_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">return_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">return_qc</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="nb">dict</span><span class="p">]</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">]</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -3881,6 +3883,26 @@ returned rows, as for full protocols (:func:<code>extract_protocol_cohorts</code
             <td>
               <div class="doc-md-description">
                 <p>Defaults to the package preset.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>output_dir</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span> or <span title="pathlib.Path">Path</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>As for :func:<code>extract_protocol_cohorts</code>: each decided trial is written to
+<code>&lt;output_dir&gt;/&lt;trial_id&gt;/extraction.json</code> (with <code>reasoning.json</code>) as soon as it is decided,
+and a rerun reuses saved decisions made with the same prompts and schema for the same listing
+text (title, brief summary and eligibility criteria), sending only the rest
+(<code>skipped_completed</code> in the metadata and attrs).</p>
               </div>
             </td>
             <td>
@@ -4061,10 +4083,18 @@ metadata.</p>
 <span class="normal">131</span>
 <span class="normal">132</span>
 <span class="normal">133</span>
-<span class="normal">134</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">extract_cohorts</span><span class="p">(</span>
+<span class="normal">134</span>
+<span class="normal">135</span>
+<span class="normal">136</span>
+<span class="normal">137</span>
+<span class="normal">138</span>
+<span class="normal">139</span>
+<span class="normal">140</span>
+<span class="normal">141</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">extract_cohorts</span><span class="p">(</span>
     <span class="n">trials</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">config</span><span class="p">:</span> <span class="n">MMAIConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">output_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">return_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">return_qc</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="p">(</span>
@@ -4088,6 +4118,12 @@ metadata.</p>
 <span class="sd">        ``trial_title``, ``brief_summary``, and ``eligibility_criteria``.</span>
 <span class="sd">    config : MMAIConfig, optional</span>
 <span class="sd">        Defaults to the package preset.</span>
+<span class="sd">    output_dir : str or Path, optional</span>
+<span class="sd">        As for :func:`extract_protocol_cohorts`: each decided trial is written to</span>
+<span class="sd">        ``&lt;output_dir&gt;/&lt;trial_id&gt;/extraction.json`` (with ``reasoning.json``) as soon as it is decided,</span>
+<span class="sd">        and a rerun reuses saved decisions made with the same prompts and schema for the same listing</span>
+<span class="sd">        text (title, brief summary and eligibility criteria), sending only the rest</span>
+<span class="sd">        (``skipped_completed`` in the metadata and attrs).</span>
 <span class="sd">    return_metadata : bool, optional</span>
 <span class="sd">        Also return package/config/model provenance, the prompt hashes, validated</span>
 <span class="sd">        ``trial_decisions``, ``trial_cohort_names``, ``trial_rejections``,</span>
@@ -4142,7 +4178,7 @@ metadata.</p>
         <span class="p">)</span>
 
     <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Starting trial summarization for </span><span class="si">%d</span><span class="s2"> trials."</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">trials</span><span class="p">))</span>
-    <span class="n">result</span><span class="p">,</span> <span class="n">metadata</span><span class="p">,</span> <span class="n">qc_report</span> <span class="o">=</span> <span class="n">summarize_trial_cohorts</span><span class="p">(</span><span class="n">trials</span><span class="p">,</span> <span class="n">resolved_config</span><span class="p">)</span>
+    <span class="n">result</span><span class="p">,</span> <span class="n">metadata</span><span class="p">,</span> <span class="n">qc_report</span> <span class="o">=</span> <span class="n">summarize_trial_cohorts</span><span class="p">(</span><span class="n">trials</span><span class="p">,</span> <span class="n">resolved_config</span><span class="p">,</span> <span class="n">output_dir</span><span class="o">=</span><span class="n">output_dir</span><span class="p">)</span>
     <span class="n">metadata_payload</span> <span class="o">=</span> <span class="p">{</span>
         <span class="s2">"package"</span><span class="p">:</span> <span class="n">package_metadata</span><span class="p">(),</span>
         <span class="s2">"config_snapshot"</span><span class="p">:</span> <span class="n">config_snapshot</span><span class="p">(</span><span class="n">resolved_config</span><span class="p">),</span>
@@ -4215,7 +4251,22 @@ abstractions for human review, not eligibility determinations.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/trials/protocol_cohorts.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">100</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 85</span>
+<span class="normal"> 86</span>
+<span class="normal"> 87</span>
+<span class="normal"> 88</span>
+<span class="normal"> 89</span>
+<span class="normal"> 90</span>
+<span class="normal"> 91</span>
+<span class="normal"> 92</span>
+<span class="normal"> 93</span>
+<span class="normal"> 94</span>
+<span class="normal"> 95</span>
+<span class="normal"> 96</span>
+<span class="normal"> 97</span>
+<span class="normal"> 98</span>
+<span class="normal"> 99</span>
+<span class="normal">100</span>
 <span class="normal">101</span>
 <span class="normal">102</span>
 <span class="normal">103</span>
@@ -4321,45 +4372,7 @@ abstractions for human review, not eligibility determinations.</p>
 <span class="normal">203</span>
 <span class="normal">204</span>
 <span class="normal">205</span>
-<span class="normal">206</span>
-<span class="normal">207</span>
-<span class="normal">208</span>
-<span class="normal">209</span>
-<span class="normal">210</span>
-<span class="normal">211</span>
-<span class="normal">212</span>
-<span class="normal">213</span>
-<span class="normal">214</span>
-<span class="normal">215</span>
-<span class="normal">216</span>
-<span class="normal">217</span>
-<span class="normal">218</span>
-<span class="normal">219</span>
-<span class="normal">220</span>
-<span class="normal">221</span>
-<span class="normal">222</span>
-<span class="normal">223</span>
-<span class="normal">224</span>
-<span class="normal">225</span>
-<span class="normal">226</span>
-<span class="normal">227</span>
-<span class="normal">228</span>
-<span class="normal">229</span>
-<span class="normal">230</span>
-<span class="normal">231</span>
-<span class="normal">232</span>
-<span class="normal">233</span>
-<span class="normal">234</span>
-<span class="normal">235</span>
-<span class="normal">236</span>
-<span class="normal">237</span>
-<span class="normal">238</span>
-<span class="normal">239</span>
-<span class="normal">240</span>
-<span class="normal">241</span>
-<span class="normal">242</span>
-<span class="normal">243</span>
-<span class="normal">244</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">extract_protocol_cohorts</span><span class="p">(</span>
+<span class="normal">206</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">extract_protocol_cohorts</span><span class="p">(</span>
     <span class="n">protocols</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">config</span><span class="p">:</span> <span class="n">MMAIConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -4437,29 +4450,13 @@ abstractions for human review, not eligibility determinations.</p>
     <span class="n">info</span> <span class="o">=</span> <span class="p">{</span><span class="n">trial_id</span><span class="p">:</span> <span class="n">provenance</span> <span class="k">for</span> <span class="n">trial_id</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">provenance</span> <span class="ow">in</span> <span class="n">documents</span><span class="p">}</span>
     <span class="n">saved</span><span class="p">,</span> <span class="n">pending</span> <span class="o">=</span> <span class="p">{},</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">trial_id</span><span class="p">,</span> <span class="n">text</span><span class="p">,</span> <span class="n">provenance</span> <span class="ow">in</span> <span class="n">documents</span><span class="p">:</span>
-        <span class="n">record</span> <span class="o">=</span> <span class="n">_saved_decision</span><span class="p">(</span><span class="n">root</span> <span class="o">/</span> <span class="n">trial_id</span><span class="p">,</span> <span class="p">{</span><span class="o">**</span><span class="n">identity</span><span class="p">,</span> <span class="s2">"source_sha256"</span><span class="p">:</span> <span class="n">provenance</span><span class="p">[</span><span class="s2">"sha256"</span><span class="p">]})</span> <span class="k">if</span> <span class="n">root</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="n">record</span> <span class="o">=</span> <span class="n">saved_decision</span><span class="p">(</span><span class="n">root</span> <span class="o">/</span> <span class="n">trial_id</span><span class="p">,</span> <span class="p">{</span><span class="o">**</span><span class="n">identity</span><span class="p">,</span> <span class="s2">"source_sha256"</span><span class="p">:</span> <span class="n">provenance</span><span class="p">[</span><span class="s2">"sha256"</span><span class="p">]})</span> <span class="k">if</span> <span class="n">root</span> <span class="k">else</span> <span class="kc">None</span>
         <span class="k">if</span> <span class="n">record</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">pending</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">trial_id</span><span class="p">,</span> <span class="n">text</span><span class="p">))</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">saved</span><span class="p">[</span><span class="n">trial_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">record</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">save</span><span class="p">(</span><span class="n">trial_id</span><span class="p">,</span> <span class="n">decision</span><span class="p">,</span> <span class="n">state</span><span class="p">):</span>
-        <span class="k">if</span> <span class="n">root</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">return</span>
-        <span class="n">reasoning</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"screen"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">"list"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span> <span class="s2">"criteria"</span><span class="p">:</span> <span class="p">{}}</span>
-        <span class="k">if</span> <span class="s2">"responses"</span> <span class="ow">in</span> <span class="n">state</span><span class="p">:</span>
-            <span class="n">reasoning</span> <span class="o">=</span> <span class="p">{</span><span class="n">step</span><span class="p">:</span> <span class="p">(</span><span class="n">value</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"reasoning"</span><span class="p">)</span> <span class="k">if</span> <span class="n">step</span> <span class="o">!=</span> <span class="s2">"criteria"</span>
-                         <span class="k">else</span> <span class="p">{</span><span class="n">i</span><span class="p">:</span> <span class="n">r</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"reasoning"</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">value</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
-                         <span class="k">for</span> <span class="n">step</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">state</span><span class="p">[</span><span class="s2">"responses"</span><span class="p">]</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
-        <span class="n">atomic_json</span><span class="p">(</span><span class="n">root</span> <span class="o">/</span> <span class="n">trial_id</span> <span class="o">/</span> <span class="s2">"reasoning.json"</span><span class="p">,</span> <span class="n">reasoning</span><span class="p">)</span>
-        <span class="n">atomic_json</span><span class="p">(</span><span class="n">root</span> <span class="o">/</span> <span class="n">trial_id</span> <span class="o">/</span> <span class="s2">"extraction.json"</span><span class="p">,</span> <span class="p">{</span>
-            <span class="s2">"trial_id"</span><span class="p">:</span> <span class="n">trial_id</span><span class="p">,</span> <span class="o">**</span><span class="n">identity</span><span class="p">,</span> <span class="s2">"source_sha256"</span><span class="p">:</span> <span class="n">info</span><span class="p">[</span><span class="n">trial_id</span><span class="p">][</span><span class="s2">"sha256"</span><span class="p">],</span>
-            <span class="s2">"representation_version"</span><span class="p">:</span> <span class="n">REPRESENTATION_VERSION</span><span class="p">,</span> <span class="s2">"structured_outputs"</span><span class="p">:</span> <span class="n">structured</span><span class="p">,</span>
-            <span class="s2">"prompt_sha256_by_step"</span><span class="p">:</span> <span class="p">{</span><span class="n">step</span><span class="p">:</span> <span class="n">hashes</span><span class="p">[</span><span class="n">step</span><span class="p">]</span> <span class="k">for</span> <span class="n">step</span> <span class="ow">in</span> <span class="n">prompts</span><span class="p">},</span>
-            <span class="s2">"completed_at"</span><span class="p">:</span> <span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">)</span><span class="o">.</span><span class="n">isoformat</span><span class="p">(</span><span class="n">timespec</span><span class="o">=</span><span class="s2">"seconds"</span><span class="p">),</span>
-            <span class="s2">"source_document"</span><span class="p">:</span> <span class="n">info</span><span class="p">[</span><span class="n">trial_id</span><span class="p">],</span> <span class="s2">"decision"</span><span class="p">:</span> <span class="n">decision</span><span class="p">,</span> <span class="s2">"cohort_names"</span><span class="p">:</span> <span class="n">state</span><span class="p">[</span><span class="s2">"cohort_names"</span><span class="p">],</span>
-            <span class="s2">"merged_cohorts"</span><span class="p">:</span> <span class="n">state</span><span class="p">[</span><span class="s2">"merged_cohorts"</span><span class="p">],</span> <span class="s2">"attempts"</span><span class="p">:</span> <span class="n">state</span><span class="p">[</span><span class="s2">"attempts"</span><span class="p">],</span>
-        <span class="p">})</span>
+    <span class="n">save</span> <span class="o">=</span> <span class="n">decision_saver</span><span class="p">(</span><span class="n">root</span><span class="p">,</span> <span class="n">identity</span><span class="p">,</span> <span class="n">prompts</span><span class="p">,</span> <span class="n">structured</span><span class="p">,</span> <span class="n">info</span><span class="p">)</span> <span class="k">if</span> <span class="n">root</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">report</span><span class="p">(</span><span class="n">states</span><span class="p">):</span>
         <span class="n">decided</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">saved</span><span class="p">)</span> <span class="o">+</span> <span class="nb">sum</span><span class="p">(</span><span class="n">state</span><span class="p">[</span><span class="s2">"decision"</span><span class="p">]</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">for</span> <span class="n">state</span> <span class="ow">in</span> <span class="n">states</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
@@ -4476,15 +4473,8 @@ abstractions for human review, not eligibility determinations.</p>
             <span class="n">model_metadata_cache_dir</span><span class="o">=</span><span class="n">resolved</span><span class="o">.</span><span class="n">model_metadata_cache_dir</span><span class="p">,</span> <span class="n">chunk_size</span><span class="o">=</span><span class="n">chunk_size</span><span class="p">,</span>
             <span class="n">chunks_in_flight</span><span class="o">=</span><span class="n">chunks_in_flight</span><span class="p">,</span> <span class="n">debug</span><span class="o">=</span><span class="n">resolved</span><span class="o">.</span><span class="n">debug_mode</span> <span class="ow">or</span> <span class="n">root</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">,</span>
             <span class="n">on_decision</span><span class="o">=</span><span class="n">save</span><span class="p">,</span> <span class="n">on_progress</span><span class="o">=</span><span class="n">report</span><span class="p">)</span>
-    <span class="n">metadata</span> <span class="o">=</span> <span class="n">workflow_metadata</span><span class="p">(</span><span class="n">states</span><span class="p">,</span> <span class="n">prompts</span><span class="p">,</span> <span class="n">structured</span><span class="p">,</span> <span class="s2">"protocol_cohorts"</span><span class="p">)</span>
-    <span class="k">for</span> <span class="n">trial_id</span><span class="p">,</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">saved</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-        <span class="n">metadata</span><span class="p">[</span><span class="s2">"trial_decisions"</span><span class="p">][</span><span class="n">trial_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">record</span><span class="p">[</span><span class="s2">"decision"</span><span class="p">]</span>
-        <span class="n">metadata</span><span class="p">[</span><span class="s2">"trial_attempts"</span><span class="p">][</span><span class="n">trial_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">record</span><span class="p">[</span><span class="s2">"attempts"</span><span class="p">]</span>
-        <span class="k">if</span> <span class="n">record</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"cohort_names"</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">metadata</span><span class="p">[</span><span class="s2">"trial_cohort_names"</span><span class="p">][</span><span class="n">trial_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">record</span><span class="p">[</span><span class="s2">"cohort_names"</span><span class="p">]</span>
-        <span class="k">if</span> <span class="n">record</span><span class="p">[</span><span class="s2">"decision"</span><span class="p">][</span><span class="s2">"cancer_treatment_trial"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"no"</span><span class="p">:</span>
-            <span class="n">metadata</span><span class="p">[</span><span class="s2">"trial_rejections"</span><span class="p">][</span><span class="n">trial_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">record</span><span class="p">[</span><span class="s2">"decision"</span><span class="p">]</span>
-    <span class="n">metadata</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">model_metadata</span><span class="o">=</span><span class="n">model_metadata</span><span class="p">,</span> <span class="n">skipped_completed</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">saved</span><span class="p">),</span> <span class="n">source_documents</span><span class="o">=</span><span class="n">info</span><span class="p">)</span>
+    <span class="n">metadata</span> <span class="o">=</span> <span class="n">add_saved_decisions</span><span class="p">(</span><span class="n">workflow_metadata</span><span class="p">(</span><span class="n">states</span><span class="p">,</span> <span class="n">prompts</span><span class="p">,</span> <span class="n">structured</span><span class="p">,</span> <span class="s2">"protocol_cohorts"</span><span class="p">),</span> <span class="n">saved</span><span class="p">)</span>
+    <span class="n">metadata</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">model_metadata</span><span class="o">=</span><span class="n">model_metadata</span><span class="p">,</span> <span class="n">source_documents</span><span class="o">=</span><span class="n">info</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">resolved</span><span class="o">.</span><span class="n">debug_mode</span><span class="p">:</span>
         <span class="n">metadata</span><span class="p">[</span><span class="s2">"trial_responses"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="n">trial_id</span><span class="p">:</span> <span class="n">state</span><span class="p">[</span><span class="s2">"responses"</span><span class="p">]</span> <span class="k">for</span> <span class="n">trial_id</span><span class="p">,</span> <span class="n">state</span> <span class="ow">in</span> <span class="n">states</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
 
@@ -8587,7 +8577,8 @@ complete eligibility criteria. Requests carry only an NCT ID, never patient cont
 final <code>cohorts.parquet</code>.</p>
 <p><code>process_trials</code> (with <code>output_dir</code>) writes each trial's step results as they complete, atomically:</p>
 <ul>
-<li><code>&lt;trial&gt;/extraction.json</code> (protocols): the cancer-treatment screen and the extracted cohorts (<code>decision</code>);</li>
+<li><code>&lt;trial&gt;/extraction.json</code> (protocols, and ctgov listings in runs since 2026-12-16): the cancer-treatment screen
+  and the extracted cohorts (<code>decision</code>);</li>
 <li><code>&lt;trial&gt;/merge.json</code>: which extracted cohorts each merged cohort stands for (<code>groups</code>);</li>
 <li><code>&lt;trial&gt;/deboilerplate.json</code>: the merged cohorts with key and boilerplate criteria and every criteria line
   tagged inclusion/exclusion and key/boilerplate, written once all of the trial's lines are answered, so the file is
@@ -8633,14 +8624,13 @@ final <code>cohorts.parquet</code>.</p>
 <p><code>state</code> is <code>complete</code> (its <code>deboilerplate.json</code>, or else its <code>fallback_rows</code> from the run's
 <code>cohorts.parquet</code>), <code>stale</code> (a newer extraction is on its way), <code>not_treatment</code> (the screen said no),
 <code>extracting</code> (extracted, not yet finished) or <code>pending</code>. Each cohort is <code>{"number", "name", "key",
-"boilerplate", "items", "merged_from"}</code>. <code>screened</code>: the run's trials have <code>extraction.json</code> (protocols).
+"boilerplate", "items", "merged_from"}</code>. <code>screened</code>: the run's trials have <code>extraction.json</code> (protocols; ctgov runs since 2026-12-16).
 <code>read_json</code> reads a file, or returns None for a missing or half-written one (default: read it now).</p>
 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/trials/cohort_run.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 81</span>
-<span class="normal"> 82</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 82</span>
 <span class="normal"> 83</span>
 <span class="normal"> 84</span>
 <span class="normal"> 85</span>
@@ -8689,14 +8679,15 @@ final <code>cohorts.parquet</code>.</p>
 <span class="normal">128</span>
 <span class="normal">129</span>
 <span class="normal">130</span>
-<span class="normal">131</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_trial_results</span><span class="p">(</span><span class="n">trial_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">screened</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">fallback_rows</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="normal">131</span>
+<span class="normal">132</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_trial_results</span><span class="p">(</span><span class="n">trial_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">screened</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">fallback_rows</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
                        <span class="n">read_json</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">Path</span><span class="p">],</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""One trial's results in a run: ``{"state", "cohorts", "completed_at", "screen", "extracted_cohorts"}``.</span>
 
 <span class="sd">    ``state`` is ``complete`` (its ``deboilerplate.json``, or else its ``fallback_rows`` from the run's</span>
 <span class="sd">    ``cohorts.parquet``), ``stale`` (a newer extraction is on its way), ``not_treatment`` (the screen said no),</span>
 <span class="sd">    ``extracting`` (extracted, not yet finished) or ``pending``. Each cohort is ``{"number", "name", "key",</span>
-<span class="sd">    "boilerplate", "items", "merged_from"}``. ``screened``: the run's trials have ``extraction.json`` (protocols).</span>
+<span class="sd">    "boilerplate", "items", "merged_from"}``. ``screened``: the run's trials have ``extraction.json`` (protocols; ctgov runs since 2026-12-16).</span>
 <span class="sd">    ``read_json`` reads a file, or returns None for a missing or half-written one (default: read it now).</span>
 <span class="sd">    """</span>
     <span class="n">read</span> <span class="o">=</span> <span class="n">read_json</span> <span class="ow">or</span> <span class="n">_read_json</span>
@@ -8764,8 +8755,7 @@ final <code>cohorts.parquet</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/trials/cohort_run.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">68</span>
-<span class="normal">69</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">69</span>
 <span class="normal">70</span>
 <span class="normal">71</span>
 <span class="normal">72</span>
@@ -8774,7 +8764,8 @@ final <code>cohorts.parquet</code>.</p>
 <span class="normal">75</span>
 <span class="normal">76</span>
 <span class="normal">77</span>
-<span class="normal">78</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_run_cohorts</span><span class="p">(</span><span class="n">run_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]]:</span>
+<span class="normal">78</span>
+<span class="normal">79</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read_run_cohorts</span><span class="p">(</span><span class="n">run_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]]:</span>
 <span class="w">    </span><span class="sd">"""The run's final ``cohorts.parquet`` rows by trial ID (``RUN_COLUMNS``); empty when the run has none yet."""</span>
     <span class="n">path</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">run_dir</span><span class="p">)</span> <span class="o">/</span> <span class="s2">"cohorts.parquet"</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
