@@ -24,6 +24,7 @@ nav:
       - Choosing an Inference Setup: user-guide/local-vs-remote.md
       - Guideline extraction: user-guide/guideline-extraction.md
       - NCI PDQ catalogs: user-guide/pdq-catalogs.md
+      - DFCI Pathways catalogs: user-guide/pathways-catalogs.md
       - Note-search question answering: user-guide/note-search-qa.md
       - Population workup review: user-guide/population-workup.md
       - Anchored guideline concordance: user-guide/population-concordance.md

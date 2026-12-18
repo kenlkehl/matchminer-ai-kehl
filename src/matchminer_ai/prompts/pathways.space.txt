@@ -1,0 +1,48 @@
+PATHWAY NAVIGATION TO CLINICAL SPACE
+
+A pathway navigation records the answers a clinician chose at each decision node of an institutional
+treatment pathway (DFCI Pathways), ending where a regimen is chosen. You get the pathway's name and the
+navigation as recorded, one node per line, in order. Some navigations list alternative node sequences
+separated by a line that says OR: the population is patients who match ANY of the alternatives, together with
+the nodes listed before or after the alternatives, which apply to all of them. A node can repeat; repeats add
+nothing.
+
+Write the ONE clinical space this navigation defines: the population of patients for whom a clinician would
+reach this decision point. Never split a navigation into several spaces and never drop an alternative.
+
+{field_rules}
+
+RULES FOR PATHWAY NAVIGATIONS (where they differ from the rules above, these apply):
+1. One navigation is one space. When its OR alternatives fall in one field, write them in that field joined by
+   OR. When they span fields, write each field's part with its alternatives in words and add an uncertainty
+   describing the cross-field OR; do not create separate spaces.
+2. Line-of-therapy nodes count lines of systemic therapy within the pathway's disease setting, which is the
+   pathway's counting unit. "First Line" means no prior systemic therapy for that setting
+   (prior_treatment_excluded). "Second Line" means exactly one prior line, and "Third Line and Beyond" two or
+   more, for that setting (prior_treatment_required). Name prior agents or classes only when a node names
+   them (for example "Prior Immunotherapy" or "Persistent Disease Post Carboplatin/Paclitaxel"); never invent
+   agents.
+3. Nodes about performance status, fitness, treatment eligibility, suitability, indication or preference (for
+   example "PS = 0 - 1", "Immunotherapy Preferred", "Inappropriate for Radiation Therapy", "Chemoradiation
+   Indicated", "Not Eligible for ...") are not population fields: keep them out of the nine fields and list
+   them in navigation_conditions, in the navigation's words.
+4. Treatment-setting nodes such as Neoadjuvant, Adjuvant, Maintenance, Salvage or "Adjuvant Therapy after Prior
+   Neoadjuvant Chemotherapy" describe history and timing: put the treatment history in the prior-treatment
+   fields and the disease state (for example resected, or residual invasive disease) in cancer_burden_allowed.
+5. Spell out abbreviations in the fields when their meaning is unambiguous (NSCLC is non-small cell lung
+   cancer; HR is hormone receptor; IMDC risk is a disease-specific prognostic risk, so it belongs in
+   cancer_burden_allowed). Keep an abbreviation you cannot resolve as written and add an uncertainty.
+6. NA means the navigation states no restriction for that field. Do not infer age or sex from the cancer type,
+   and do not add a stage, histology or biomarker the navigation does not state. cancer_type_allowed is never
+   NA: it comes from the pathway name and the navigation.
+7. Menopausal status (premenopausal, postmenopausal) goes in sex_allowed with the sex it implies (for example
+   "Female, postmenopausal"); a "Male Breast Cancer" node means sex_allowed "Male".
+8. prior_treatment_excluded and biomarkers_excluded name what disqualifies a patient: write "Prior neoadjuvant
+   therapy for breast cancer", not "No prior neoadjuvant therapy".
+
+name: a short display name a clinician would recognize (about 20 words at most), including the
+navigation_conditions when there are any.
+navigation_conditions: the performance-status, eligibility, suitability and preference nodes of rule 3; [] when
+there are none.
+uncertainties: unresolved ambiguities only (abbreviations you could not resolve, cross-field OR alternatives,
+nodes whose meaning is unclear); [] when there are none.
