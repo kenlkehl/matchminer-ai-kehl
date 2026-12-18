@@ -482,6 +482,8 @@
       
         
       
+        
+      
     
     
     
@@ -654,6 +656,34 @@
     
   
     NCI PDQ catalogs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pathways-catalogs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DFCI Pathways catalogs
   
 
     
@@ -2855,8 +2885,9 @@ TrialSpace's <code>candidate_k</code> nearest spaces get the decision model's ma
 <code>match_quality_score</code> is the patient's.</p>
 <ul>
 <li><strong>Catalogs.</strong> By default, the latest complete, audited catalog of each disease under the site's catalog root
-  (<code>trials.latest_guideline_catalogs</code>, the dashboard's rule). The root is the site config's
-  <code>dashboard.guideline_catalogs</code>, else <code>&lt;data root&gt;/no_phi/space_paradigms_nccn</code>.</li>
+  (<code>trials.latest_guideline_catalogs</code>, the dashboard's rule), leaving out catalogs without recommended workup (such as
+  DFCI Pathways'). The root is the site config's <code>dashboard.guideline_catalogs</code>, else the first of its
+  <code>dashboard.guideline_corpora</code>, else <code>&lt;data root&gt;/no_phi/space_paradigms_nccn</code>.</li>
 <li><strong>No reasonable match.</strong> A patient whose top space's P(reasonable) (<code>match_quality_reasonableness</code>) is below
   <code>min_reasonableness</code> (default 0.5) is excluded with the reason <code>no_reasonable_guideline_match</code>. The candidate and
   its scores are kept in <code>matches/guideline_matches.parquet</code>.</li>
@@ -4066,10 +4097,7 @@ patient without any usable extraction record is excluded (<code>no_extraction_re
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/population/concordance.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">295</span>
-<span class="normal">296</span>
-<span class="normal">297</span>
-<span class="normal">298</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">298</span>
 <span class="normal">299</span>
 <span class="normal">300</span>
 <span class="normal">301</span>
@@ -4213,7 +4241,10 @@ patient without any usable extraction record is excluded (<code>no_extraction_re
 <span class="normal">439</span>
 <span class="normal">440</span>
 <span class="normal">441</span>
-<span class="normal">442</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">assess_concordance</span><span class="p">(</span><span class="n">prepared</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">catalogs</span><span class="p">,</span> <span class="n">output_dir</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">"extraction_queries"</span><span class="p">,</span> <span class="n">min_reasonableness</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span>
+<span class="normal">442</span>
+<span class="normal">443</span>
+<span class="normal">444</span>
+<span class="normal">445</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">assess_concordance</span><span class="p">(</span><span class="n">prepared</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">catalogs</span><span class="p">,</span> <span class="n">output_dir</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">"extraction_queries"</span><span class="p">,</span> <span class="n">min_reasonableness</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span>
                        <span class="n">candidate_k</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">compile_config</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">query_cache</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
                        <span class="n">embedding_cache_dir</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">synthetic</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">max_concurrent_spaces</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
                        <span class="n">max_concurrent_patients</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">check</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">progress_callback</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
@@ -4390,10 +4421,7 @@ match questions' P(yes), <code>excluded</code> and <code>exclusion_reason</code>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/population/concordance.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">128</span>
-<span class="normal">129</span>
-<span class="normal">130</span>
-<span class="normal">131</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">131</span>
 <span class="normal">132</span>
 <span class="normal">133</span>
 <span class="normal">134</span>
@@ -4425,7 +4453,10 @@ match questions' P(yes), <code>excluded</code> and <code>exclusion_reason</code>
 <span class="normal">160</span>
 <span class="normal">161</span>
 <span class="normal">162</span>
-<span class="normal">163</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">match_guideline_spaces</span><span class="p">(</span><span class="n">summaries</span><span class="p">,</span> <span class="n">catalogs</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">config</span><span class="p">,</span> <span class="n">candidate_k</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">min_reasonableness</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span>
+<span class="normal">163</span>
+<span class="normal">164</span>
+<span class="normal">165</span>
+<span class="normal">166</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">match_guideline_spaces</span><span class="p">(</span><span class="n">summaries</span><span class="p">,</span> <span class="n">catalogs</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">config</span><span class="p">,</span> <span class="n">candidate_k</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">min_reasonableness</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span>
                            <span class="n">embedding_cache_dir</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">progress_callback</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Each patient's top guideline space: ``(matches, spaces, metadata)``.</span>
 
@@ -4558,7 +4589,8 @@ match questions' P(yes), <code>excluded</code> and <code>exclusion_reason</code>
     <div class="doc doc-contents ">
 
         <p>Catalog folders: <code>catalogs</code> is a catalog root (the latest complete, audited catalog of each disease,
-<code>latest_guideline_catalogs</code>), one catalog folder or <code>paradigms.jsonl</code>, or a list of them.</p>
+<code>latest_guideline_catalogs</code>, with recommended workup), one catalog folder or <code>paradigms.jsonl</code>, or a list of
+them.</p>
 
 
             <details class="mkdocstrings-source">
@@ -4579,18 +4611,24 @@ match questions' P(yes), <code>excluded</code> and <code>exclusion_reason</code>
 <span class="normal"> 99</span>
 <span class="normal">100</span>
 <span class="normal">101</span>
-<span class="normal">102</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">catalog_paths</span><span class="p">(</span><span class="n">catalogs</span><span class="p">):</span>
+<span class="normal">102</span>
+<span class="normal">103</span>
+<span class="normal">104</span>
+<span class="normal">105</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">catalog_paths</span><span class="p">(</span><span class="n">catalogs</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Catalog folders: ``catalogs`` is a catalog root (the latest complete, audited catalog of each disease,</span>
-<span class="sd">    ``latest_guideline_catalogs``), one catalog folder or ``paradigms.jsonl``, or a list of them."""</span>
+<span class="sd">    ``latest_guideline_catalogs``, with recommended workup), one catalog folder or ``paradigms.jsonl``, or a list of</span>
+<span class="sd">    them."""</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">matchminer_ai.trials.guideline_catalog</span><span class="w"> </span><span class="kn">import</span> <span class="n">latest_guideline_catalogs</span>
 
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">catalogs</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">Path</span><span class="p">)):</span>
         <span class="n">root</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">catalogs</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">root</span><span class="o">.</span><span class="n">suffix</span> <span class="o">==</span> <span class="s2">".jsonl"</span> <span class="ow">or</span> <span class="p">(</span><span class="n">root</span> <span class="o">/</span> <span class="s2">"paradigms.jsonl"</span><span class="p">)</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
             <span class="k">return</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">root</span><span class="p">)]</span>
-        <span class="n">rows</span> <span class="o">=</span> <span class="n">latest_guideline_catalogs</span><span class="p">(</span><span class="n">root</span><span class="p">)</span>
+        <span class="c1"># Concordance is about workup: a source without it (DFCI Pathways) has nothing to check.</span>
+        <span class="n">rows</span> <span class="o">=</span> <span class="p">[</span><span class="n">row</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">latest_guideline_catalogs</span><span class="p">(</span><span class="n">root</span><span class="p">)</span> <span class="k">if</span> <span class="n">row</span><span class="p">[</span><span class="s2">"workup_available"</span><span class="p">]]</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">rows</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"No complete, audited guideline catalogs under the catalog root."</span><span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"No complete, audited guideline catalogs with recommended workup under the catalog "</span>
+                             <span class="s2">"root."</span><span class="p">)</span>
         <span class="k">return</span> <span class="p">[</span><span class="n">row</span><span class="p">[</span><span class="s2">"path"</span><span class="p">]</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">]</span>
     <span class="n">paths</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">c</span><span class="p">))</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">catalogs</span><span class="p">]</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">paths</span><span class="p">:</span>

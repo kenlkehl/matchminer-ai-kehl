@@ -480,6 +480,8 @@
       
         
       
+        
+      
     
     
     
@@ -652,6 +654,34 @@
     
   
     NCI PDQ catalogs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/pathways-catalogs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DFCI Pathways catalogs
   
 
     
@@ -1177,6 +1207,17 @@
     <span class="md-ellipsis">
       
         Downloads
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#guideline-sources" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Guideline sources
       
     </span>
   </a>
@@ -2287,6 +2328,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#guideline-sources" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Guideline sources
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#trial-management" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2511,7 +2563,8 @@ TrialSpace model and says so on Data and models if they differ.</p>
   the Patient-centric Trials view. <strong>Trial management</strong> opens a sidebar beside the groups for the trials' enrollment
   slots, edited criteria, subcohorts and group placements (see <a href="#trial-management">Trial management</a> below); each
   group row shows its slots.</li>
-<li><strong>Guideline concordance reporting:</strong> load a population, choose a guideline space, fetch its matching patients (TrialSpace and the
+<li><strong>Guideline concordance reporting:</strong> load a population, choose a guideline space (of a <a href="#guideline-sources">guideline source</a>
+  with recommended workup), fetch its matching patients (TrialSpace and the
   decision model's reasonableness, 0.75 by default, or the LLM's reasonableness answer), and check guideline concordance across the
   cohort (full-note review, compiled extraction queries, or the SQL agent over extraction records). Drill into a
   workup item or a patient, and export the cohort and its results. In synthetic mode the sample comes from
@@ -2531,8 +2584,9 @@ TrialSpace model and says so on Data and models if they differ.</p>
     filters), in order (see <a href="#downloads">Downloads</a>): the PDF has the search, the patient's summary, a results table
     and a section per trial (its facts, scores, the LLM's reasons in LLM mode, all key criteria); the CSV has one row
     per trial.</li>
-<li><em>Guidelines:</em> guideline spaces for the patient's summary (TrialSpace's candidates ranked by the decision model
-    or the LLM), their workup and treatment menus with sources, a workup review, and a Markdown report.</li>
+<li><em>Guidelines:</em> guideline spaces for the patient's summary in the chosen <a href="#guideline-sources">guideline source</a>
+    (TrialSpace's candidates ranked by the decision model or the LLM), their workup and treatment menus with sources,
+    a workup review, and a Markdown report.</li>
 <li><em>Structured data:</em> the clinical facts extracted from the notes, patient level or note by note, each with its
     quotes and its raw JSON (each item, each note's record, the patient record). Imaging, labs and counseling are
     extracted note by note; Patient level lists each study or test once, merged from the notes in code.
@@ -2598,6 +2652,37 @@ with <code>'</code>.</p>
 <p>In real mode the files hold patient information: every PDF page carries the site's confidentiality notice, file
 names begin with <code>phi-</code>, and a Trials file's name leaves out the patient's ID (<code>phi-trials-&lt;date&gt;-&lt;time&gt;</code>). As with
 the population export, the app keeps no copy and logs no content.</p>
+<h2 id="guideline-sources">Guideline sources<a class="headerlink" href="#guideline-sources" title="Permanent link">&para;</a></h2>
+<p>The Patient-centric Guidelines sub-tab and Guideline concordance reporting read finalized guideline catalogs (the
+latest complete, audited catalog of each disease under a root: <code>trials.latest_guideline_catalogs</code>). A site may offer
+several sources of them, the site config's <code>dashboard.guideline_corpora</code>, a list of <code>id</code>, <code>label</code> and <code>path</code> whose
+first entry is the default:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">dashboard</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">guideline_corpora</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="nv">nccn</span><span class="p p-Indicator">,</span><span class="nt"> label</span><span class="p">:</span><span class="w"> </span><span class="nv">NCCN Guidelines</span><span class="p p-Indicator">,</span><span class="nt"> path</span><span class="p">:</span><span class="w"> </span><span class="nv">/srv/mmai/data/no_phi/space_paradigms_nccn</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="nv">pdq</span><span class="p p-Indicator">,</span><span class="nt"> label</span><span class="p">:</span><span class="w"> </span><span class="nv">NCI PDQ</span><span class="p p-Indicator">,</span><span class="nt"> path</span><span class="p">:</span><span class="w"> </span><span class="nv">/srv/mmai/data/no_phi/pdq/catalogs</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="nv">dfci_pathways</span><span class="p p-Indicator">,</span><span class="nt"> label</span><span class="p">:</span><span class="w"> </span><span class="nv">DFCI Pathways</span><span class="p p-Indicator">,</span><span class="nt"> path</span><span class="p">:</span><span class="w"> </span><span class="nv">/srv/mmai/data/no_phi/dfci_pathways</span><span class="p p-Indicator">}</span>
+</code></pre></div>
+<p>Without it there is one source, <code>dashboard.guideline_catalogs</code> (else the data root's NCCN catalogs), named "NCI PDQ"
+when its catalogs were built from PDQ summaries, else "Guidelines". The Hugging Face Space lists NCI PDQ only.
+Synthetic mode refuses a source under a <code>phi</code> folder.</p>
+<ul>
+<li><strong>Choosing:</strong> with more than one source, a <strong>Guideline source</strong> select comes before the guideline collection;
+  changing it starts the collection choice over. Results name their source, and say so when another source is
+  selected since. A search saved with the session keeps its source (one saved without it searched the default).</li>
+<li><strong>Sources without recommended workup:</strong> a catalog whose <code>sources.json</code> records <code>"workup_available": false</code>, such
+  as DFCI Pathways (clinical spaces with their regimens, on pathway or chosen off pathway, and no workup yet), is
+  searched like the others. Its spaces open on their treatment options and say that the source has no recommended
+  workup, in place of the workup review. Guideline concordance reporting reviews workup, so it offers only sources
+  and catalogs with it (and the tab shows only when one exists).</li>
+<li><strong>Assistant and MCP:</strong> the Assistant searches the default source. The MCP server's <code>guideline_spaces</code> takes an
+  optional <code>corpus</code>, one of <code>overview</code>'s <code>guideline_sources</code>.</li>
+<li><strong>API:</strong> <code>GET /api/guidelines/catalogs?corpus=&lt;id&gt;</code> returns that source's catalogs (<code>catalogs</code>, <code>spaces</code>, <code>corpus</code>)
+  and every source (<code>corpora</code>: <code>id</code>, <code>label</code>, <code>workup</code>, <code>catalogs</code>, <code>spaces</code>); <code>workup=true</code> lists only sources and
+  catalogs with workup, defaulting to the first such source. <code>POST /api/guidelines/retrieve</code> takes <code>corpus</code> (default:
+  the first) with <code>catalogs</code>, that source's catalog ids (empty: all of them); catalog ids differ across sources. The
+  frontend names a source only to a server that lists them.</li>
+</ul>
 <h2 id="trial-management">Trial management<a class="headerlink" href="#trial-management" title="Permanent link">&para;</a></h2>
 <p><strong>Trial management</strong> (Clinical trial management) tracks enrollment slots and the criteria the center actually enrolls
 by. Its button opens a sidebar to the right of the center's groups (resizable; the browser remembers whether it is
@@ -2827,11 +2912,11 @@ mode: it reaches connectors over the internet, and real mode serves on this mach
 <tbody>
 <tr>
 <td><code>overview</code></td>
-<td>Start here: the mode and its data (counts, centers, cancer-type filter keys, the record store, guideline catalogs), which tools are available, how to read the decision model's answers, the trial management file's state. Also the resource <code>matchminer://overview</code></td>
+<td>Start here: the mode and its data (counts, centers, cancer-type filter keys, the record store, guideline catalogs and <code>guideline_sources</code>), which tools are available, how to read the decision model's answers, the trial management file's state. Also the resource <code>matchminer://overview</code></td>
 </tr>
 <tr>
 <td><code>search_trials</code>, <code>match_trials</code>, <code>trial_details</code>, <code>search_patients</code>, <code>match_patients</code>, <code>patient_details</code>, <code>score_pairs</code>, <code>guideline_spaces</code></td>
-<td>The <a href="#assistant">Assistant's tools</a>, run the same way on the server: TrialSpace retrieval, the decision model (the only scorer here; the LLM scorer is the client's own model, below) and lookups. <code>match_trials</code>, <code>match_patients</code> and <code>score_pairs</code> take <code>requirements</code>, the <a href="#match-requirements">Match requirements</a> (default: reasonable consideration and no likely common exclusion; <code>[]</code> for none)</td>
+<td>The <a href="#assistant">Assistant's tools</a>, run the same way on the server: TrialSpace retrieval, the decision model (the only scorer here; the LLM scorer is the client's own model, below) and lookups. <code>match_trials</code>, <code>match_patients</code> and <code>score_pairs</code> take <code>requirements</code>, the <a href="#match-requirements">Match requirements</a> (default: reasonable consideration and no likely common exclusion; <code>[]</code> for none). <code>guideline_spaces</code> takes <code>corpus</code>, a <a href="#guideline-sources">guideline source</a> id (default: the first)</td>
 </tr>
 <tr>
 <td><code>screen_records</code></td>
@@ -3014,10 +3099,16 @@ expire after an hour unused.</p>
 <td>The real patients (see below)</td>
 </tr>
 <tr>
+<td><code>dashboard.guideline_corpora</code></td>
+<td>both</td>
+<td>one source of <code>dashboard.guideline_catalogs</code></td>
+<td>The <a href="#guideline-sources">guideline sources</a> (<code>id</code>, <code>label</code>, <code>path</code> each; the first is the default)</td>
+</tr>
+<tr>
 <td><code>dashboard.guideline_catalogs</code></td>
 <td>both</td>
 <td><code>no_phi/space_paradigms_nccn</code></td>
-<td>Finalized guideline catalogs; without any, the Guidelines sub-tab and Guideline concordance reporting are hidden</td>
+<td>Without <code>guideline_corpora</code>: the finalized guideline catalogs; without any, the Guidelines sub-tab and Guideline concordance reporting are hidden</td>
 </tr>
 </tbody>
 </table>

@@ -480,6 +480,8 @@
       
         
       
+        
+      
     
     
     
@@ -652,6 +654,34 @@
     
   
     NCI PDQ catalogs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/pathways-catalogs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DFCI Pathways catalogs
   
 
     
@@ -2525,9 +2555,14 @@ other's folders); shared values sit directly under <code>dashboard</code>.</p>
 <td>TrialSpace rounds, the decision model, synthetic mode's trials and patients; or a published run, <code>hf://datasets/&lt;org&gt;/&lt;name&gt;@&lt;revision&gt;</code>, built into <code>&lt;data root&gt;/no_phi/synthetic_runs/</code> before the app serves</td>
 </tr>
 <tr>
+<td><code>guideline_corpora</code></td>
+<td>one source of <code>guideline_catalogs</code></td>
+<td>The <a href="../../apps/dashboard/#guideline-sources">guideline sources</a> users choose from, such as NCCN Guidelines, NCI PDQ and DFCI Pathways: a list of <code>id</code> (letters, digits, <code>.</code>, <code>_</code>, <code>-</code>), <code>label</code> (as shown; left out, "NCI PDQ" or "DFCI Pathways" from the catalogs' recorded source kind, else "Guidelines") and <code>path</code> (a catalog root, or an <code>hf://</code> folder). The first is the default (the Assistant, the MCP server's default and <code>population.review</code>'s default root when <code>guideline_catalogs</code> is unset); with one source the dashboard shows no choice. Synthetic mode refuses a path under <code>phi</code></td>
+</tr>
+<tr>
 <td><code>guideline_catalogs</code></td>
 <td><code>&lt;data root&gt;/no_phi/space_paradigms_nccn</code></td>
-<td>Finalized guideline catalogs (also <code>population.review</code>'s default); without any, the dashboard hides its guideline views</td>
+<td>Without <code>guideline_corpora</code>: the one guideline source's finalized catalogs (also <code>population.review</code>'s default); without any catalogs, the dashboard hides its guideline views</td>
 </tr>
 <tr>
 <td><code>grouping</code></td>
@@ -2646,7 +2681,13 @@ other's folders); shared values sit directly under <code>dashboard</code>.</p>
 <span class="w">    </span><span class="nt">store_dir</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/srv/mmai/data/no_phi/dashboard_synthetic</span>
 <span class="w">    </span><span class="nt">benchmark_roots</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">/srv/mmai/data/no_phi/benchmarks</span><span class="p p-Indicator">]</span>
 <span class="w">  </span><span class="nt">synthetic_run</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/srv/mmai/data/no_phi/synthetic_run</span>
-<span class="w">  </span><span class="nt">guideline_catalogs</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/srv/mmai/data/no_phi/space_paradigms_nccn</span>
+<span class="w">  </span><span class="nt">guideline_corpora</span><span class="p">:</span><span class="w">                   </span><span class="c1"># the first is the default</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">nccn</span>
+<span class="w">      </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">NCCN Guidelines</span>
+<span class="w">      </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/srv/mmai/data/no_phi/space_paradigms_nccn</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">pdq</span>
+<span class="w">      </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">NCI PDQ</span>
+<span class="w">      </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/srv/mmai/data/no_phi/pdq/catalogs</span>
 <span class="w">  </span><span class="nt">grouping</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/srv/mmai/site/grouping.yaml</span>
 <span class="w">  </span><span class="nt">trial_table</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">trials</span>

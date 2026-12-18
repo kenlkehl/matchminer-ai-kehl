@@ -480,6 +480,8 @@
       
         
       
+        
+      
     
     
     
@@ -652,6 +654,34 @@
     
   
     NCI PDQ catalogs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-guide/pathways-catalogs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DFCI Pathways catalogs
   
 
     
@@ -2452,9 +2482,10 @@ folder the revision does not have reads as a missing path, so that feature is un
   and folders of the dataset. A new extraction store in another folder is a change of that line.</li>
 <li><code>dashboard.synthetic.biliary_synthetic_notes</code>: the dataset's <code>examples/biliary_patient_notes.csv</code>, Patient-centric
   search's biliary example case beside the SCLC demo.</li>
-<li><code>dashboard.guideline_catalogs</code>: the dataset's <code>guideline_catalogs/pdq/</code>, the NCI PDQ catalogs, shown in the
-  Patient-centric Guidelines sub-tab and Guideline concordance reporting. While the dataset has none, both are
-  hidden. Catalogs derived from licensed guidelines (NCCN) must never be published there.</li>
+<li><code>dashboard.guideline_corpora</code>: one <a href="../dashboard/#guideline-sources">guideline source</a>, NCI PDQ (id <code>pdq</code>), the
+  dataset's <code>guideline_catalogs/pdq/</code>, shown in the Patient-centric Guidelines sub-tab and Guideline concordance
+  reporting with no source choice. While the dataset has none, both are hidden. Catalogs derived from licensed
+  guidelines (NCCN) must never be published there.</li>
 <li><code>dashboard.synthetic.local_server</code>: the only model connection, started once the decision model has loaded: vLLM
   serving Nemotron 3.5 Super NVFP4 (below).</li>
 <li><code>dashboard.synthetic.frame_ancestors</code>: <code>https://huggingface.co</code>, so the Space page can show the app.</li>
