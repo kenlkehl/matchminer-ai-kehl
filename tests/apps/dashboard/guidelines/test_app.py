@@ -149,12 +149,12 @@ def test_category_display_clarifies_absence_without_rewriting_evidence():
 def test_retrieval_defaults_parameters_and_session_isolation(setup):
     a, inference = setup
     b = peer(a)
-    # The default search reranks five candidates and returns one space.
+    # The default search reranks ten candidates and returns three spaces.
     default = a.post("/api/guidelines/retrieve", json={"summary": "Synthetic"}).json()["job"]
     assert wait(a, default["id"])["result"]["search"] == {"corpus": "default", "corpus_label": "Guidelines",
-                                                          "catalogs": [], "top_n": 1, "candidate_k": 5,
+                                                          "catalogs": [], "top_n": 3, "candidate_k": 10,
                                                           "scorer": "decision_model"}
-    assert inference.calls[0][2:] == (1, 5)
+    assert inference.calls[0][2:] == (3, 10)
     info = a.get("/api/guidelines/catalogs").json()
     assert "path" not in info["catalogs"][0]
     request = a.post("/api/guidelines/retrieve", json={

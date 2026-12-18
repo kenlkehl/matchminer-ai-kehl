@@ -111,8 +111,8 @@ class SearchRequest(BaseModel):
     corpus: str | None = Field(default=None, max_length=64)
     # Catalog ids of that source; empty: all of its catalogs.
     catalogs: list[str] = Field(default_factory=list, max_length=100)
-    top_n: int = Field(default=1, ge=1, le=20)
-    candidate_k: int = Field(default=5, ge=1, le=100)
+    top_n: int = Field(default=3, ge=1, le=20)
+    candidate_k: int = Field(default=10, ge=1, le=100)
     # Who ranks TrialSpace's candidates: the decision model, or the LLM decision checks' connection.
     scorer: Literal["decision_model", "llm"] = "decision_model"
     confirm: bool = False  # the user confirmed a large LLM run's estimate
