@@ -12,10 +12,12 @@ A segment whose notes were all removed as repeated sentences adds no chunk; its 
 timepoint's summary (``carried_forward``).
 
 With ``parallel > 1`` the batches run as continuous batching across batches (``run_elastic``): each batch has at
-most ``batch_concurrency`` requests in flight, its demand is its patients with chunks left (read from its
-checkpoint journal, ``ChainDemand``), and the next batch starts whenever the running batches' demand is below the
-target (``--concurrency``, or ``<root>/llm_concurrency.txt`` while running). A batch's tail, its last few long
-chains, then leaves no share of the server idle. Results do not depend on the scheduling.
+most ``batch_concurrency`` requests in flight (with ``--llm-servers``, the registry's limit, followed live), its
+load is the smaller of that and its patients with chunks left (read from its checkpoint journal, ``ChainDemand``),
+and the next batch starts once the running batches' load leaves at least the floor's share of a batch free under
+the target (``--concurrency``, or ``<root>/llm_concurrency.txt`` while running). It starts with the requests that
+are free, and grows toward its limit as the server allows, so starting it does not overshoot the target. A batch's
+tail, its last few long chains, then leaves no share of the server idle. Results do not depend on the scheduling.
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ from .common import (
     SUMMARIES,
     batch_done,
     batches,
+    live_capacity,
     llm_identity,
     llm_target,
     log,
@@ -168,13 +171,18 @@ def summarize_batch(root, batch: str, config, checkpoint_root, token: str) -> di
 
 
 ELASTIC_PROMPT_WORKERS = 2
+#: A batch's demand before it has prepared its chunks: more than any limit (``run_elastic`` counts it as ``cap``).
+UNSTARTED_DEMAND = 1 << 30
 
 
-def _summarize_job(job) -> dict:
+def _summarize_job(job, initial: int | None = None) -> dict:
+    """One batch; ``initial``: the requests it starts with (``run_elastic(sized=True)``), growing toward its limit."""
     root, batch, connection, concurrency, timeout, checkpoint_root, token, prompt_workers, floor, servers = job
+    if servers:
+        concurrency = live_capacity(servers, concurrency)()   # the registry's limit when the batch starts
     config = summary_config(connection, concurrency=concurrency, timeout=timeout,
                             cache_dir=stage_dir(root, SUMMARIES) / "model_metadata", prompt_workers=prompt_workers,
-                            floor=floor, servers=servers)
+                            floor=floor, servers=servers, initial=initial)
     return summarize_batch(root, batch, config, checkpoint_root, token)
 
 
@@ -241,18 +249,22 @@ def build_summaries(root, connection, *, concurrency: int = 64, timeout: float =
             results = run_batches(_summarize_job, [(root, b, connection, concurrency, timeout, checkpoint_root,
                                                     token, None, floor, servers) for b in names], 1)
         else:
-            cap = int(batch_concurrency or (registry_capacity(servers) if servers else 0)
-                      or max(-(-concurrency // parallel), concurrency // 4))
-            if servers:
-                log(f"LLM server registry: {len(registry_servers(servers))} server(s), {registry_capacity(servers)} "
-                    f"requests per batch at most")
+            fixed = int(batch_concurrency or (0 if servers else max(-(-concurrency // parallel), concurrency // 4)))
+            cap = fixed or live_capacity(servers, registry_capacity(servers))
+            per_batch = cap() if callable(cap) else cap
+            if servers and not fixed:
+                log(f"LLM server registry: {len(registry_servers(servers))} server(s), {per_batch} requests per batch "
+                    f"at most (followed live)")
             todo = [b for b in names if not batch_done(directory / f"{b}.parquet", token)]
             log(f"Continuous batching: {len(todo)} of {len(names)} batches to run, up to {parallel} at once with "
-                f"up to {cap} requests each, aiming for {concurrency} in flight (or the number in <root>/llm_concurrency.txt)")
-            results = run_elastic(_summarize_job, [(root, b, connection, cap, timeout, checkpoint_root, token,
+                f"up to {per_batch} requests each, aiming for {concurrency} in flight (or the number in "
+                f"<root>/llm_concurrency.txt); a batch starts once {floor:.0%} of a batch's requests are free, "
+                f"with the requests that are free")
+            results = run_elastic(_summarize_job, [(root, b, connection, per_batch, timeout, checkpoint_root, token,
                                                     ELASTIC_PROMPT_WORKERS, floor, servers) for b in todo],
                                   cap=cap, target=llm_target(root, concurrency),
-                                  demand=ChainDemand(checkpoint_root, unknown=cap), max_workers=parallel)
+                                  demand=ChainDemand(checkpoint_root, unknown=UNSTARTED_DEMAND), max_workers=parallel,
+                                  min_share=floor, sized=True)
         names = [f"{b}.parquet" for b in batches(root)]
         return names, {"batches": results}
 

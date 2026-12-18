@@ -158,16 +158,38 @@ def llm_target(root, default: int):
     return target
 
 
-def run_elastic(function, jobs, *, cap: int, target, demand, max_workers: int, poll: float = 30.0,
-                label: str = "batch") -> list:
+def live_capacity(servers, default: int):
+    """A callable giving a live server registry's per-client request limit (``registry_capacity``), read at every
+    call, so the scheduler follows servers added to or dropped from the registry during a run; the last good value
+    (first ``default``) while the file cannot be read."""
+    last = [int(default)]
+
+    def capacity() -> int:
+        try:
+            value = registry_capacity(servers)
+        except (OSError, ValueError, TypeError, AttributeError):
+            value = 0
+        if value > 0:
+            last[0] = value
+        return last[0]
+    return capacity
+
+
+def run_elastic(function, jobs, *, cap, target, demand, max_workers: int, poll: float = 30.0,
+                label: str = "batch", min_share: float = 0.0, sized: bool = False) -> list:
     """``function(job)`` for each job, in order, in spawned worker processes: continuous batching across jobs.
 
-    A running job has at most ``cap`` requests in flight, and ``demand(job)`` bounds how many it can use now (its
-    patients with work left; at least ``cap`` before it has started). The next job starts whenever the running jobs'
-    total demand is below ``target()``, so a job's tail (its last few long patient chains) does not leave the rest of
-    its share of the server idle. At most ``max_workers`` jobs run at once. A failed job does not stop the others;
-    the failures are raised together at the end (each job resumes from its checkpoint on a rerun). Returns the
-    results in job order."""
+    A running job has at most ``cap`` requests in flight (an int, or a callable read at every check: a live server
+    registry's per-client limit, ``live_capacity``), and ``demand(job)`` bounds how many it can use now (its
+    patients with work left; at least ``cap`` before it has started). A running job's load is the smaller of the
+    two. The next job starts whenever the room under ``target()`` (the target less the running jobs' load) is at
+    least ``min_share`` of ``cap`` (and more than none), so a job's tail (its last few long patient chains) does not
+    leave the rest of its share of the server idle. With ``sized``, the job is called as ``function(job, size)``:
+    ``size``, the room (at most ``cap``), is the requests it starts with, so starting it does not overshoot the
+    target; it may grow toward ``cap`` as the server allows (the package's adaptive concurrency) and counts as up to
+    ``cap`` from then on. At most ``max_workers`` jobs run at once. A failed job does not stop the others; the
+    failures are raised together at the end (each job resumes from its checkpoint on a rerun). Returns the results
+    in job order."""
     import multiprocessing
     from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 
@@ -179,16 +201,22 @@ def run_elastic(function, jobs, *, cap: int, target, demand, max_workers: int, p
     with ProcessPoolExecutor(max_workers=max_workers, mp_context=multiprocessing.get_context("spawn"),
                              initializer=worker_init) as pool:
         while pending or running:
-            load = sum(min(cap, max(0, int(demand(job)))) for _, job in running.values())
+            per_job = max(1, int(cap() if callable(cap) else cap))
+            load = sum(min(per_job, max(0, int(demand(job)))) for _, job in running.values())
             limit = target()
-            while pending and len(running) < max_workers and load < limit:
+            while (pending and len(running) < max_workers and limit - load > 0
+                   and limit - load >= min_share * per_job):
                 i, job = pending.pop()
-                running[pool.submit(function, job)] = (i, job)
-                load += cap
-                log(f"Started {label} {i + 1} of {len(jobs)} ({len(running)} running; demand {load}/{limit})")
+                size = min(per_job, limit - load)
+                future = pool.submit(function, job, size) if sized else pool.submit(function, job)
+                running[future] = (i, job)
+                # A resumed job's demand is known at once (its checkpoint); a new one counts as ``cap``.
+                load += min(per_job, max(0, int(demand(job))))
+                log(f"Started {label} {i + 1} of {len(jobs)}" + (f" at {size} requests" if sized else "")
+                    + f" ({len(running)} running; load {load}/{limit})")
             if time.monotonic() - last_status >= 600:
                 log(f"{finished} of {len(jobs)} {label}es done, {len(running)} running, {len(pending)} waiting; "
-                    f"demand {load}/{limit}")
+                    f"load {load}/{limit} (up to {per_job} per {label})")
                 last_status = time.monotonic()
             done, _ = wait(list(running), timeout=poll, return_when=FIRST_COMPLETED)
             for future in done:
@@ -251,7 +279,10 @@ METRICS_INTERVAL = 15.0
 DEFAULT_FLOOR = 0.125
 
 
-def _base_config(connection, *, concurrency: int, timeout: float, cache_dir, floor: float = DEFAULT_FLOOR):
+def _base_config(connection, *, concurrency: int, timeout: float, cache_dir, floor: float = DEFAULT_FLOOR,
+                 initial: int | None = None):
+    """``initial``: the requests a client starts with (default ``concurrency``, never above it); it grows toward
+    its servers' limits while they have room. The floor stays a share of ``concurrency``."""
     from matchminer_ai import load_default_preset
 
     config = load_default_preset()
@@ -259,7 +290,8 @@ def _base_config(connection, *, concurrency: int, timeout: float, cache_dir, flo
     config.model_metadata_cache_dir = str(cache_dir)
     config.remote.update(max_concurrent_requests=int(concurrency), request_timeout=float(timeout))
     config.remote["adaptive_concurrency"] = {**(config.remote.get("adaptive_concurrency") or {}),
-                                             "enabled": True, "initial": int(concurrency),
+                                             "enabled": True,
+                                             "initial": max(1, min(int(concurrency), int(initial or concurrency))),
                                              "minimum": max(1, min(int(concurrency), int(concurrency * floor))),
                                              "metrics_interval": METRICS_INTERVAL}
     return config
@@ -289,12 +321,14 @@ def _use_servers(config, servers):
 
 
 def summary_config(connection, *, concurrency: int, timeout: float, cache_dir, prompt_workers: int | None = None,
-                   floor: float = DEFAULT_FLOOR, servers=None):
+                   floor: float = DEFAULT_FLOOR, servers=None, initial: int | None = None):
     """The ``patient`` section (serial summaries) on ``connection``, as the population review sets it.
-    ``prompt_workers``: prompt-building processes (default ``min(16, concurrency)``; not part of the identity)."""
+    ``prompt_workers``: prompt-building processes (default ``min(16, concurrency)``; not part of the identity).
+    ``initial``: the requests the client starts with (``_base_config``)."""
     from matchminer_ai.llm import connections
 
-    config = _base_config(connection, concurrency=concurrency, timeout=timeout, cache_dir=cache_dir, floor=floor)
+    config = _base_config(connection, concurrency=concurrency, timeout=timeout, cache_dir=cache_dir, floor=floor,
+                          initial=initial)
     connections.connect_patient_section(config, connection)
     config.patient["prompt_build_workers"] = max(1, int(prompt_workers or min(16, int(concurrency))))
     return _use_servers(config, servers)

@@ -358,6 +358,50 @@ def test_run_elastic_admits_by_demand_and_collects_failures():
         run_elastic(int, ["1", "x", "3"], cap=1, target=lambda: 2, demand=lambda job: 0, max_workers=2, poll=0.2)
 
 
+def test_run_elastic_sized_starts_fill_the_target_without_overshooting():
+    """Sized jobs start with the room left under the target (``max(job, size)`` returns it); a job starts only when
+    the room is at least ``min_share`` of the per-job limit, read live from a callable."""
+    from matchminer_ai.evaluation.grand_retro.common import run_elastic
+
+    # Room 10 with 4 per job: 4, 4, then the 2 left (2 >= 0.5 * 4), all in the first check.
+    out = run_elastic(max, [0, 0, 0], cap=lambda: 4, target=lambda: 10, demand=lambda job: 4, max_workers=3,
+                      poll=0.2, min_share=0.5, sized=True)
+    assert out == [4, 4, 2]
+    # A resumed job's known demand (1 chain left) leaves the rest of its share to the next job.
+    out = run_elastic(max, [0, 0], cap=lambda: 4, target=lambda: 6, demand=lambda job: 1, max_workers=2,
+                      poll=0.2, min_share=0.5, sized=True)
+    assert out == [4, 4]
+
+
+def test_live_capacity_follows_the_registry_and_keeps_the_last_good_value(tmp_path):
+    from matchminer_ai.evaluation.grand_retro.common import live_capacity
+
+    registry = tmp_path / "servers.json"
+    registry.write_text(json.dumps({"servers": [{"url": "http://a:8000/v1", "upstream_concurrency": 224},
+                                                {"url": "http://b:8002/v1", "upstream_concurrency": 64}]}))
+    capacity = live_capacity(registry, 100)
+    assert capacity() == 288
+    registry.write_text(json.dumps({"servers": [{"url": "http://a:8000/v1", "upstream_concurrency": 224}]}))
+    assert capacity() == 224
+    registry.write_text('{"servers": [')                     # mid-rewrite
+    assert capacity() == 224
+    assert live_capacity(tmp_path / "missing.json", 100)() == 100
+
+
+def test_summary_config_starts_a_client_below_its_limit_with_the_floor_of_its_limit():
+    from matchminer_ai.evaluation.grand_retro.common import (
+        llm_connection,
+        summary_config,
+    )
+
+    connection = llm_connection("http://localhost:1/v1", model="m", tokenizer="gpt2")
+    config = summary_config(connection, concurrency=224, timeout=60, cache_dir="/tmp", floor=0.5, initial=130)
+    adaptive = config.remote["adaptive_concurrency"]
+    assert (adaptive["initial"], adaptive["minimum"], config.remote["max_concurrent_requests"]) == (130, 112, 224)
+    config = summary_config(connection, concurrency=224, timeout=60, cache_dir="/tmp", floor=0.5, initial=999)
+    assert config.remote["adaptive_concurrency"]["initial"] == 224
+
+
 def test_recode_demographics_with_missing_values():
     from matchminer_ai.evaluation.grand_retro.analysis import recode_demographics
 

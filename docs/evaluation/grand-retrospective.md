@@ -35,14 +35,19 @@ lasts as long as its longest chain, and once only those chains are left, most of
 idle. `--batch-order longest_first` puts the patients with the most timepoints in the first batches, which start
 first. With `--parallel-batches` above 1, summaries run as continuous batching across batches:
 - each batch has at most `--batch-concurrency` requests in flight (default: the larger of `--concurrency` divided
-  by the number of parallel batches and a quarter of `--concurrency`);
-- its demand is the number of its patients with chunks left, read from its checkpoint journal;
-- the next batch starts whenever the running batches' total demand falls below `--concurrency`.
+  by the number of parallel batches and a quarter of `--concurrency`; with `--llm-servers`, the registry's
+  `upstream_concurrency`, summed, followed live as servers are added or dropped);
+- its load is the smaller of that limit and the number of its patients with chunks left, read from its checkpoint
+  journal;
+- the next batch starts once the running batches' load leaves at least `--llm-floor` of a batch's limit free
+  under `--concurrency`. It starts with the requests that are free, not its whole limit, and grows toward its limit
+  only while the server has room, so starting a batch does not push the server past the target.
 
 On a shared server, writing a number into `<root>/llm_concurrency.txt` changes that target while the run is going.
 Every LLM stage also reads the server's vLLM `/metrics` every 15 seconds. While the server queues requests, its
-KV cache is nearly full, or it preempts requests, each client halves its limit, down to an eighth of its
-starting value. Limits grow again only when nothing is waiting, so a run gives way to the server's other users.
+KV cache is nearly full, or it preempts requests, each client halves its limit, down to `--llm-floor` of its
+limit (default an eighth). Limits grow again only when nothing is waiting and the KV cache is under 80% full, so a
+run gives way to the server's other users.
 To stop a run, stop its main process. Its batch workers check for it every 5 seconds and exit once it is gone,
 so killing the main process doesn't leave workers sending requests.
 A later run can link the pilot's trial stages with `--reuse-trials-from`.
