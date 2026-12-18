@@ -235,6 +235,7 @@ def generate_embeddings(
 
     ``entity_type`` ("patient" or "trial") selects the model's prompt for that
     side when the model has one; otherwise the shared query prompt is used.
+    The texts are encoded as given (``embed_texts`` fits patient text first).
     """
     settings, query_prompt = _embedding_runtime(embedding_config)
     model = _model_for(settings, query_prompt)
@@ -260,14 +261,81 @@ def count_embedding_tokens(
 ) -> list[int]:
     """Count embedding-model input tokens of exactly the text the encoder sees: the side's
     prompt (as :func:`generate_embeddings` resolves it) followed directly by the text."""
+    return _token_counter(embedding_config, entity_type)(texts)
+
+
+def _side_prompt(embedding_config: Dict[str, Any], entity_type: str | None) -> str:
+    """The prompt the encoder puts before a side's text (as :func:`generate_embeddings` resolves it)."""
     settings, query_prompt = _embedding_runtime(embedding_config)
-    tokenizer = _get_embedding_tokenizer(settings.model, settings.revision)
     prompts = {"query": query_prompt, **_saved_prompts(settings.model, settings.revision), **settings.prompts}
-    prompt = prompts[_prompt_name(prompts, entity_type)]
-    prepared = [prompt + text for text in texts]
-    encoded = tokenizer(prepared, add_special_tokens=True, truncation=False)
-    input_ids = encoded["input_ids"] if isinstance(encoded, dict) else encoded.input_ids
-    return [len(ids) for ids in input_ids]
+    return prompts[_prompt_name(prompts, entity_type)]
+
+
+def _token_counter(embedding_config: Dict[str, Any], entity_type: str | None):
+    """A function counting the encoder's input tokens of texts: the side's prompt, then the text."""
+    settings, _ = _embedding_runtime(embedding_config)
+    tokenizer = _get_embedding_tokenizer(settings.model, settings.revision)
+    prompt = _side_prompt(embedding_config, entity_type)
+
+    def count(texts: list[str]) -> list[int]:
+        if not texts:
+            return []
+        encoded = tokenizer([prompt + text for text in texts], add_special_tokens=True, truncation=False)
+        input_ids = encoded["input_ids"] if isinstance(encoded, dict) else encoded.input_ids
+        return [len(ids) for ids in input_ids]
+    return count
+
+
+#: Tokens allowed for an encoder's special tokens when ``fit_patient_texts`` decides a text fits by its bytes.
+_SPECIAL_TOKEN_ROOM = 16
+#: Texts ``fit_patient_texts`` tokenizes at once.
+_COUNT_BATCH = 1024
+
+
+def fit_patient_texts(
+    texts: list[str],
+    *,
+    embedding_config: Dict[str, Any],
+) -> tuple[list[str], Dict[str, int]]:
+    """Patient texts as the encoder reads them: each one over its input limit
+    (``max_seq_length``, the side's prompt and special tokens included)
+    shortened in the middle of its treatment history (``<history truncated>``)
+    or, when that is not enough, of its current extent (``<extent truncated>``;
+    ``patients.summary_fit.fit_patient_summary``), so the encoder's own cut at
+    the end does not drop the most recent treatment. Texts within the limit are
+    unchanged. Returns the texts and counts: ``over_limit``, ``fitted`` (now
+    within it), ``cut_at_end`` (still over it: the encoder cuts their end),
+    ``lines_removed``, ``extent_shortened``, ``extent_words_removed`` and the
+    ``limit``.
+    """
+    from matchminer_ai.patients.summary_fit import fit_patient_summary
+
+    texts = list(texts)
+    limit = int(embedding_config.get("max_seq_length") or 0)
+    counts = {"texts": len(texts), "over_limit": 0, "fitted": 0, "cut_at_end": 0, "lines_removed": 0,
+              "extent_shortened": 0, "extent_words_removed": 0, "limit": limit}
+    if not limit or not texts:
+        return texts, counts
+    # A token covers at least one byte, so a text whose bytes, with the prompt's and room for special tokens, are
+    # within the limit fits without being tokenized.
+    reserved = len(_side_prompt(embedding_config, "patient").encode()) + _SPECIAL_TOKEN_ROOM
+    check = [i for i, text in enumerate(texts) if len(text.encode()) + reserved > limit]
+    if not check:
+        return texts, counts
+    count_many = _token_counter(embedding_config, "patient")
+    for start in range(0, len(check), _COUNT_BATCH):            # bounded memory for a whole cohort's summaries
+        part = check[start:start + _COUNT_BATCH]
+        for i, length in zip(part, count_many([texts[j] for j in part])):
+            if length <= limit:
+                continue
+            fitted = fit_patient_summary(texts[i], lambda text: count_many([text])[0], limit)
+            texts[i] = fitted.text
+            counts["over_limit"] += 1
+            counts["fitted" if fitted.fits else "cut_at_end"] += 1
+            counts["lines_removed"] += fitted.removed_lines
+            counts["extent_shortened"] += bool(fitted.removed_words)
+            counts["extent_words_removed"] += fitted.removed_words
+    return texts, counts
 
 
 def _loaded_weights_sha256(model):

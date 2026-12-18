@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Literal
 
 import pandas as pd
 
 from matchminer_ai._metadata import package_metadata
 from matchminer_ai.config import config_snapshot, load_default_preset
-from .inference import generate_embeddings
+from .inference import fit_patient_texts, generate_embeddings
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from matchminer_ai.config import MMAIConfig
@@ -37,22 +40,47 @@ def embed_texts(
     *,
     config: MMAIConfig | None = None,
     entity_type: Literal["patient", "trial"] | None = None,
+    fit_report: dict | None = None,
 ) -> tuple[list[list[float]], dict]:
     """Embed summary strings in input order and return vectors plus model metadata.
 
     Accepts patient or trial text without identifiers or DataFrames. Uses the
     default preset when config is omitted and reuses the cached inference model.
     ``entity_type`` selects the TrialSpace model's patient or cohort prompt when
-    it has them. Model metadata includes model_name and model_sha.
+    it has them. Model metadata includes model_name and model_sha. Patient text
+    over the encoder's input limit is shortened in the middle of its treatment
+    history, or its current extent, first (``inference.fit_patient_texts``;
+    counts added to ``fit_report``).
     """
     resolved_config = config or load_default_preset()
     embedding_config = dict(getattr(resolved_config, "embedding", {}))
+    if entity_type == "patient":
+        texts = _fit_patient_texts(texts, embedding_config, fit_report)
     return generate_embeddings(
         texts,
         embedding_config=embedding_config,
         model_metadata_cache_dir=resolved_config.model_metadata_cache_dir,
         entity_type=entity_type,
     )
+
+
+def _fit_patient_texts(texts: list[str], embedding_config: dict, fit_report: dict | None) -> list[str]:
+    """``inference.fit_patient_texts``, its counts logged and added to ``fit_report``."""
+    from matchminer_ai.patients.summary_fit import FIT_RULE, HISTORY_TRUNCATED
+
+    texts, counts = fit_patient_texts(texts, embedding_config=embedding_config)
+    if counts["over_limit"]:
+        logger.info(
+            "%d of %d patient summaries were over the encoder's %d-token input: %d fit once shortened in the middle "
+            "of their treatment history ('%s') or current extent (%d), %d are still cut at the end",
+            counts["over_limit"], len(texts), counts["limit"], counts["fitted"], HISTORY_TRUNCATED,
+            counts["extent_shortened"], counts["cut_at_end"])
+    if fit_report is not None:
+        for key in ("texts", "over_limit", "fitted", "cut_at_end", "lines_removed", "extent_shortened",
+                    "extent_words_removed"):
+            fit_report[key] = int(fit_report.get(key, 0)) + int(counts[key])
+        fit_report.update(rule=FIT_RULE, limit=counts["limit"])
+    return texts
 
 
 def embedding_model_metadata(model_metadata: dict) -> dict:
@@ -85,8 +113,13 @@ def embed_for_matching(
 
     Returns the identifier and one embedding vector per row. ``config.embedding``
     selects the checkpoint, device and context. A TrialSpace model that saves
-    patient and cohort prompts gets them for each side. With
-    ``return_metadata=True``, also return the configuration and model fingerprint.
+    patient and cohort prompts gets them for each side. A patient summary longer
+    than the encoder's input (``embedding.max_seq_length``) loses the fewest
+    middle lines of its Treatment history, replaced by a ``<history truncated>``
+    line, or when that is not enough, middle words of its Current extent
+    (``<extent truncated>``), so its most recent treatment is still read. With
+    ``return_metadata=True``, also return the configuration and model fingerprint
+    (and, for patients, ``patient_text_fit``: that rule and its counts).
     See docs/api/embedding.md.
     """
     summaries = _resolve_texts(df, entity_type)
@@ -100,7 +133,9 @@ def embed_for_matching(
 
     resolved_config = config or load_default_preset()
     output = df.copy()
-    embeddings, model_metadata = embed_texts(summaries, config=resolved_config, entity_type=entity_type)
+    fit_report: dict = {}
+    embeddings, model_metadata = embed_texts(summaries, config=resolved_config, entity_type=entity_type,
+                                             fit_report=fit_report)
     output["embedding"] = embeddings
     result = output[id_cols + ["embedding"]].copy()
     if return_metadata:
@@ -111,5 +146,7 @@ def embed_for_matching(
                 "embed_for_matching": model_metadata,
             },
         }
+        if entity_type == "patient":
+            metadata_payload["patient_text_fit"] = fit_report
         return result, metadata_payload
     return result

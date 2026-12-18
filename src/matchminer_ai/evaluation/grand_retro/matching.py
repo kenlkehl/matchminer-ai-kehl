@@ -1,7 +1,10 @@
 """Stage ``matching``: the trials each timepoint could have been matched to, and each trial's patients by year.
 
 **Patient-centric (every timepoint).** The timepoint's summary (its key section, ``cancer_history_summary``) and
-every universe cohort are embedded with TrialSpace (``embed_for_matching``, TrialSpace-1226 pinned). Among the
+every universe cohort are embedded with TrialSpace (``embed_for_matching``, TrialSpace-1226 pinned; a summary over
+its input limit loses the fewest middle lines of its Treatment history, replaced by a ``<history truncated>`` line,
+or when that is not enough middle words of its Current extent (``<extent truncated>``), not its end: the counts are
+in ``embeddings/summaries.fit.json`` and the stage's counts). Among the
 cohorts open at DFCI on the timepoint's date (trials stage), the top ``TOP_K`` by cosine similarity
 (``generate_candidate_matches``) are scored with MatchEval's match questions (``score_match_quality_pairs``):
 **reasonable** = P(reasonable consideration) >= ``REASONABLE_CUTOFF``. Every reasonable pair's tagged criteria lines
@@ -64,7 +67,7 @@ from .common import (
 )
 
 # 2: enrolled_trial_ranks.parquet (where each enrolled trial ranked at the timepoints before enrollment).
-MATCHING_REVISION = 2
+MATCHING_REVISION = 3
 
 MATCH_COLUMNS = ["match_quality_score", "match_quality_reasonableness", "match_quality_cancer_type",
                  "match_quality_burden", "match_quality_treatment_history", "match_quality_biomarker"]
@@ -168,11 +171,35 @@ def embed(frame: pd.DataFrame, entity: str, config, path) -> dict[str, np.ndarra
     todo = frame[~frame[id_col].isin(set(cached[id_col]))]
     if len(todo):
         log(f"Embedding {len(todo)} {entity} texts with TrialSpace")
-        vectors = embed_for_matching(todo, entity_type=entity, config=config)
+        vectors, metadata = embed_for_matching(todo, entity_type=entity, config=config, return_metadata=True)
         vectors["embedding"] = vectors.embedding.map(lambda v: np.asarray(v, dtype=np.float32))
         cached = pd.concat([cached, vectors[[id_col, "embedding"]]], ignore_index=True)
         write_parquet(cached, path)
+        fit = metadata.get("patient_text_fit")
+        if fit:
+            report = fit_report(path)
+            for key in FIT_COUNTS:
+                report[key] = int(report.get(key, 0)) + int(fit.get(key, 0))
+            report.update(rule=fit["rule"], limit=fit["limit"])
+            fit_report_path(path).write_text(json.dumps(report, indent=2, sort_keys=True))
+            log(f"{fit['over_limit']} of {fit['texts']} summaries were over TrialSpace's {fit['limit']}-token input: "
+                f"{fit['fitted']} fit once shortened in the middle of their treatment history or current extent "
+                f"({fit['extent_shortened']} the extent), {fit['cut_at_end']} are still cut at the end")
     return {k: np.asarray(v, dtype=np.float32) for k, v in zip(cached[id_col], cached.embedding)}
+
+
+#: How many summaries ``embed`` found over TrialSpace's input and how they were fitted (``embedding.inference.
+#: fit_patient_texts``), summed over the runs that filled its cache.
+FIT_COUNTS = ("texts", "over_limit", "fitted", "cut_at_end", "lines_removed", "extent_shortened", "extent_words_removed")
+
+
+def fit_report_path(path) -> Path:
+    return Path(path).with_suffix(".fit.json")
+
+
+def fit_report(path) -> dict:
+    report = fit_report_path(path)
+    return json.loads(report.read_text()) if report.exists() else {}
 
 
 # ------------------------------------------------------------------------------------------------- score caches
@@ -642,6 +669,8 @@ def qualifying_hits(pairs: pd.DataFrame, enrollments: pd.DataFrame, years) -> pd
 
 
 def build_matching(root, *, device: str = "auto", trial_centric: str = "cutoff") -> dict:
+    from matchminer_ai.patients.summary_fit import FIT_RULE
+
     from .trials import load_trial_cohorts
 
     if trial_centric not in TRIAL_CENTRIC_MODES:
@@ -654,7 +683,8 @@ def build_matching(root, *, device: str = "auto", trial_centric: str = "cutoff")
     if has_extracted:
         upstream["trial_cohorts"] = receipt_id(root, TRIAL_COHORTS)
     identity = {"models": models_identity(config), "top_k": d.TOP_K, "trial_centric": trial_centric,
-                "lookback_days": TRIAL_CENTRIC_LOOKBACK_DAYS, "upstream": upstream, "revision": MATCHING_REVISION}
+                "lookback_days": TRIAL_CENTRIC_LOOKBACK_DAYS, "upstream": upstream, "revision": MATCHING_REVISION,
+                "patient_text_fit": FIT_RULE}
 
     def work():
         tp = timepoint_summaries(root)
@@ -688,7 +718,9 @@ def build_matching(root, *, device: str = "auto", trial_centric: str = "cutoff")
                   "patient_centric_pairs": len(pairs), "reasonable_pairs": int(pairs.reasonable.sum()),
                   "eligible_pairs": int(pairs.eligible.sum()),
                   **{f"timepoints_with_{k}_trial": int((lists[f"n_{k}_trials"] > 0).sum()) for k in LIST_KINDS},
-                  **{f"median_{k}_trials": float(lists[f"n_{k}_trials"].median()) for k in LIST_KINDS}}
+                  **{f"median_{k}_trials": float(lists[f"n_{k}_trials"].median()) for k in LIST_KINDS},
+                  **{f"summaries_trialspace_{k}": int(v) for k, v in
+                     fit_report(out / "embeddings" / "summaries.parquet").items() if k in FIT_COUNTS}}
         names = ["patient_centric_pairs.parquet", "timepoint_lists.parquet"]
 
         # Where the trials patients enrolled on ranked at each timepoint before enrolling.

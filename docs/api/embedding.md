@@ -56,7 +56,7 @@ model to another.
 | `include_prompt_in_pooling` | `true` | Mean pooling over the prompt and the text |
 | `text_only` | `true` | Load EmbeddingGemma 2 without its vision and audio towers |
 | `batch_size` | `32` | Texts per batch |
-| `max_seq_length` | `4096` | Truncation length in tokens (required) |
+| `max_seq_length` | `4096` | Truncation length in tokens, the prompt included (required); see [Long patient summaries](#long-patient-summaries) |
 | `prompt_file` | `embedding.txt` | The `query` prompt for a model that saved none and has no prompt profile |
 
 These keys map onto [`EncoderSettings`](#large-encoding-jobs), so `embed_for_matching` encodes exactly as the
@@ -77,6 +77,24 @@ Prompts are prepended exactly, as in training. `embedding.inference.count_embedd
 
 A model without side prompts and without a `prompt_profile` encodes both sides with its saved `query` prompt, or with
 `prompt_file` when it saved none.
+
+## Long patient summaries
+
+The encoder cuts a text longer than `max_seq_length` at its end. A patient summary's key section ends with its
+Treatment history, one line per regimen, oldest first, so that cut would drop the most recent treatment. Instead,
+`embed_texts` and `embed_for_matching` shorten such a summary first, each step taking the fewest lines or words that
+make it fit:
+
+1. The middle lines of its Treatment history section are replaced by one `<history truncated>` line, keeping at
+   least its first and last regimens.
+2. When that is not enough, the whole history is kept and middle words of its Current extent section are replaced
+   by `<extent truncated>`, keeping at least its first and last 32 words.
+3. When even that is not enough, the extent stays at that minimum and the history loses middle lines as well.
+
+A summary of more than one cancer has its longest section of each kind shortened first. Only a summary that does not
+fit after all three is left to the encoder's cut. Summaries within the limit are unchanged.
+`embed_for_matching(..., return_metadata=True)` reports the counts under `patient_text_fit`, and the rules are in
+`matchminer_ai.patients.summary_fit`.
 
 ## Other TrialSpace models
 
