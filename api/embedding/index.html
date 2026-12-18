@@ -1833,6 +1833,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#long-patient-summaries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Long patient summaries
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#other-trialspace-models" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2321,6 +2332,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#long-patient-summaries" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Long patient summaries
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#other-trialspace-models" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2606,7 +2628,7 @@ model to another.</p>
 <tr>
 <td><code>max_seq_length</code></td>
 <td><code>4096</code></td>
-<td>Truncation length in tokens (required)</td>
+<td>Truncation length in tokens, the prompt included (required); see <a href="#long-patient-summaries">Long patient summaries</a></td>
 </tr>
 <tr>
 <td><code>prompt_file</code></td>
@@ -2629,6 +2651,22 @@ vectors. The encoder identity records which was used.</p>
 <p>Prompts are prepended exactly, as in training. <code>embedding.inference.count_embedding_tokens</code> counts the same text.</p>
 <p>A model without side prompts and without a <code>prompt_profile</code> encodes both sides with its saved <code>query</code> prompt, or with
 <code>prompt_file</code> when it saved none.</p>
+<h2 id="long-patient-summaries">Long patient summaries<a class="headerlink" href="#long-patient-summaries" title="Permanent link">&para;</a></h2>
+<p>The encoder cuts a text longer than <code>max_seq_length</code> at its end. A patient summary's key section ends with its
+Treatment history, one line per regimen, oldest first, so that cut would drop the most recent treatment. Instead,
+<code>embed_texts</code> and <code>embed_for_matching</code> shorten such a summary first, each step taking the fewest lines or words that
+make it fit:</p>
+<ol>
+<li>The middle lines of its Treatment history section are replaced by one <code>&lt;history truncated&gt;</code> line, keeping at
+   least its first and last regimens.</li>
+<li>When that is not enough, the whole history is kept and middle words of its Current extent section are replaced
+   by <code>&lt;extent truncated&gt;</code>, keeping at least its first and last 32 words.</li>
+<li>When even that is not enough, the extent stays at that minimum and the history loses middle lines as well.</li>
+</ol>
+<p>A summary of more than one cancer has its longest section of each kind shortened first. Only a summary that does not
+fit after all three is left to the encoder's cut. Summaries within the limit are unchanged.
+<code>embed_for_matching(..., return_metadata=True)</code> reports the counts under <code>patient_text_fit</code>, and the rules are in
+<code>matchminer_ai.patients.summary_fit</code>.</p>
 <h2 id="other-trialspace-models">Other TrialSpace models<a class="headerlink" href="#other-trialspace-models" title="Permanent link">&para;</a></h2>
 <p>The published <code>ksg-dfci/TrialSpace-0526</code> (based on Qwen3-Embedding-0.6B) was trained on a different text format,
 <code>cancer_history_summary</code> and <code>clinical_space_summary</code>. To use it, set <code>model_path</code> to it, remove the EmbeddingGemma 2
@@ -2704,42 +2742,19 @@ step, <code>cohort_eligibility_criteria</code> is embedded, and historical
 <code>space_trial_id</code> / <code>clinical_space_summary</code> remains accepted.</p>
 <p>Returns the identifier and one embedding vector per row. <code>config.embedding</code>
 selects the checkpoint, device and context. A TrialSpace model that saves
-patient and cohort prompts gets them for each side. With
-<code>return_metadata=True</code>, also return the configuration and model fingerprint.
+patient and cohort prompts gets them for each side. A patient summary longer
+than the encoder's input (<code>embedding.max_seq_length</code>) loses the fewest
+middle lines of its Treatment history, replaced by a <code>&lt;history truncated&gt;</code>
+line, or when that is not enough, middle words of its Current extent
+(<code>&lt;extent truncated&gt;</code>), so its most recent treatment is still read. With
+<code>return_metadata=True</code>, also return the configuration and model fingerprint
+(and, for patients, <code>patient_text_fit</code>: that rule and its counts).
 See docs/api/embedding.md.</p>
 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/embedding/embed.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 68</span>
-<span class="normal"> 69</span>
-<span class="normal"> 70</span>
-<span class="normal"> 71</span>
-<span class="normal"> 72</span>
-<span class="normal"> 73</span>
-<span class="normal"> 74</span>
-<span class="normal"> 75</span>
-<span class="normal"> 76</span>
-<span class="normal"> 77</span>
-<span class="normal"> 78</span>
-<span class="normal"> 79</span>
-<span class="normal"> 80</span>
-<span class="normal"> 81</span>
-<span class="normal"> 82</span>
-<span class="normal"> 83</span>
-<span class="normal"> 84</span>
-<span class="normal"> 85</span>
-<span class="normal"> 86</span>
-<span class="normal"> 87</span>
-<span class="normal"> 88</span>
-<span class="normal"> 89</span>
-<span class="normal"> 90</span>
-<span class="normal"> 91</span>
-<span class="normal"> 92</span>
-<span class="normal"> 93</span>
-<span class="normal"> 94</span>
-<span class="normal"> 95</span>
-<span class="normal"> 96</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 96</span>
 <span class="normal"> 97</span>
 <span class="normal"> 98</span>
 <span class="normal"> 99</span>
@@ -2758,7 +2773,44 @@ See docs/api/embedding.md.</p>
 <span class="normal">112</span>
 <span class="normal">113</span>
 <span class="normal">114</span>
-<span class="normal">115</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">embed_for_matching</span><span class="p">(</span>
+<span class="normal">115</span>
+<span class="normal">116</span>
+<span class="normal">117</span>
+<span class="normal">118</span>
+<span class="normal">119</span>
+<span class="normal">120</span>
+<span class="normal">121</span>
+<span class="normal">122</span>
+<span class="normal">123</span>
+<span class="normal">124</span>
+<span class="normal">125</span>
+<span class="normal">126</span>
+<span class="normal">127</span>
+<span class="normal">128</span>
+<span class="normal">129</span>
+<span class="normal">130</span>
+<span class="normal">131</span>
+<span class="normal">132</span>
+<span class="normal">133</span>
+<span class="normal">134</span>
+<span class="normal">135</span>
+<span class="normal">136</span>
+<span class="normal">137</span>
+<span class="normal">138</span>
+<span class="normal">139</span>
+<span class="normal">140</span>
+<span class="normal">141</span>
+<span class="normal">142</span>
+<span class="normal">143</span>
+<span class="normal">144</span>
+<span class="normal">145</span>
+<span class="normal">146</span>
+<span class="normal">147</span>
+<span class="normal">148</span>
+<span class="normal">149</span>
+<span class="normal">150</span>
+<span class="normal">151</span>
+<span class="normal">152</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">embed_for_matching</span><span class="p">(</span>
     <span class="n">df</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">entity_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"patient"</span><span class="p">,</span> <span class="s2">"trial"</span><span class="p">],</span>
@@ -2778,8 +2830,13 @@ See docs/api/embedding.md.</p>
 
 <span class="sd">    Returns the identifier and one embedding vector per row. ``config.embedding``</span>
 <span class="sd">    selects the checkpoint, device and context. A TrialSpace model that saves</span>
-<span class="sd">    patient and cohort prompts gets them for each side. With</span>
-<span class="sd">    ``return_metadata=True``, also return the configuration and model fingerprint.</span>
+<span class="sd">    patient and cohort prompts gets them for each side. A patient summary longer</span>
+<span class="sd">    than the encoder's input (``embedding.max_seq_length``) loses the fewest</span>
+<span class="sd">    middle lines of its Treatment history, replaced by a ``&lt;history truncated&gt;``</span>
+<span class="sd">    line, or when that is not enough, middle words of its Current extent</span>
+<span class="sd">    (``&lt;extent truncated&gt;``), so its most recent treatment is still read. With</span>
+<span class="sd">    ``return_metadata=True``, also return the configuration and model fingerprint</span>
+<span class="sd">    (and, for patients, ``patient_text_fit``: that rule and its counts).</span>
 <span class="sd">    See docs/api/embedding.md.</span>
 <span class="sd">    """</span>
     <span class="n">summaries</span> <span class="o">=</span> <span class="n">_resolve_texts</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">entity_type</span><span class="p">)</span>
@@ -2793,7 +2850,9 @@ See docs/api/embedding.md.</p>
 
     <span class="n">resolved_config</span> <span class="o">=</span> <span class="n">config</span> <span class="ow">or</span> <span class="n">load_default_preset</span><span class="p">()</span>
     <span class="n">output</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-    <span class="n">embeddings</span><span class="p">,</span> <span class="n">model_metadata</span> <span class="o">=</span> <span class="n">embed_texts</span><span class="p">(</span><span class="n">summaries</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">resolved_config</span><span class="p">,</span> <span class="n">entity_type</span><span class="o">=</span><span class="n">entity_type</span><span class="p">)</span>
+    <span class="n">fit_report</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="n">embeddings</span><span class="p">,</span> <span class="n">model_metadata</span> <span class="o">=</span> <span class="n">embed_texts</span><span class="p">(</span><span class="n">summaries</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">resolved_config</span><span class="p">,</span> <span class="n">entity_type</span><span class="o">=</span><span class="n">entity_type</span><span class="p">,</span>
+                                             <span class="n">fit_report</span><span class="o">=</span><span class="n">fit_report</span><span class="p">)</span>
     <span class="n">output</span><span class="p">[</span><span class="s2">"embedding"</span><span class="p">]</span> <span class="o">=</span> <span class="n">embeddings</span>
     <span class="n">result</span> <span class="o">=</span> <span class="n">output</span><span class="p">[</span><span class="n">id_cols</span> <span class="o">+</span> <span class="p">[</span><span class="s2">"embedding"</span><span class="p">]]</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
     <span class="k">if</span> <span class="n">return_metadata</span><span class="p">:</span>
@@ -2804,6 +2863,8 @@ See docs/api/embedding.md.</p>
                 <span class="s2">"embed_for_matching"</span><span class="p">:</span> <span class="n">model_metadata</span><span class="p">,</span>
             <span class="p">},</span>
         <span class="p">}</span>
+        <span class="k">if</span> <span class="n">entity_type</span> <span class="o">==</span> <span class="s2">"patient"</span><span class="p">:</span>
+            <span class="n">metadata_payload</span><span class="p">[</span><span class="s2">"patient_text_fit"</span><span class="p">]</span> <span class="o">=</span> <span class="n">fit_report</span>
         <span class="k">return</span> <span class="n">result</span><span class="p">,</span> <span class="n">metadata_payload</span>
     <span class="k">return</span> <span class="n">result</span>
 </code></pre></div></td></tr></table></div>
@@ -2820,7 +2881,7 @@ See docs/api/embedding.md.</p>
 
 
 <a href="#matchminer_ai.embedding.embed.embed_texts" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">embed_texts</span><span class="p">(</span><span class="n">texts</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="o">*</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">MMAIConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">entity_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'patient'</span><span class="p">,</span> <span class="s1">'trial'</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]],</span> <span class="nb">dict</span><span class="p">]</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">embed_texts</span><span class="p">(</span><span class="n">texts</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="o">*</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">MMAIConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">entity_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'patient'</span><span class="p">,</span> <span class="s1">'trial'</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">fit_report</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]],</span> <span class="nb">dict</span><span class="p">]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -2829,15 +2890,15 @@ See docs/api/embedding.md.</p>
 <p>Accepts patient or trial text without identifiers or DataFrames. Uses the
 default preset when config is omitted and reuses the cached inference model.
 <code>entity_type</code> selects the TrialSpace model's patient or cohort prompt when
-it has them. Model metadata includes model_name and model_sha.</p>
+it has them. Model metadata includes model_name and model_sha. Patient text
+over the encoder's input limit is shortened in the middle of its treatment
+history, or its current extent, first (<code>inference.fit_patient_texts</code>;
+counts added to <code>fit_report</code>).</p>
 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/embedding/embed.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">35</span>
-<span class="normal">36</span>
-<span class="normal">37</span>
-<span class="normal">38</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">38</span>
 <span class="normal">39</span>
 <span class="normal">40</span>
 <span class="normal">41</span>
@@ -2854,21 +2915,36 @@ it has them. Model metadata includes model_name and model_sha.</p>
 <span class="normal">52</span>
 <span class="normal">53</span>
 <span class="normal">54</span>
-<span class="normal">55</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">embed_texts</span><span class="p">(</span>
+<span class="normal">55</span>
+<span class="normal">56</span>
+<span class="normal">57</span>
+<span class="normal">58</span>
+<span class="normal">59</span>
+<span class="normal">60</span>
+<span class="normal">61</span>
+<span class="normal">62</span>
+<span class="normal">63</span>
+<span class="normal">64</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">embed_texts</span><span class="p">(</span>
     <span class="n">texts</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">config</span><span class="p">:</span> <span class="n">MMAIConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">entity_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"patient"</span><span class="p">,</span> <span class="s2">"trial"</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">fit_report</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]],</span> <span class="nb">dict</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Embed summary strings in input order and return vectors plus model metadata.</span>
 
 <span class="sd">    Accepts patient or trial text without identifiers or DataFrames. Uses the</span>
 <span class="sd">    default preset when config is omitted and reuses the cached inference model.</span>
 <span class="sd">    ``entity_type`` selects the TrialSpace model's patient or cohort prompt when</span>
-<span class="sd">    it has them. Model metadata includes model_name and model_sha.</span>
+<span class="sd">    it has them. Model metadata includes model_name and model_sha. Patient text</span>
+<span class="sd">    over the encoder's input limit is shortened in the middle of its treatment</span>
+<span class="sd">    history, or its current extent, first (``inference.fit_patient_texts``;</span>
+<span class="sd">    counts added to ``fit_report``).</span>
 <span class="sd">    """</span>
     <span class="n">resolved_config</span> <span class="o">=</span> <span class="n">config</span> <span class="ow">or</span> <span class="n">load_default_preset</span><span class="p">()</span>
     <span class="n">embedding_config</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">resolved_config</span><span class="p">,</span> <span class="s2">"embedding"</span><span class="p">,</span> <span class="p">{}))</span>
+    <span class="k">if</span> <span class="n">entity_type</span> <span class="o">==</span> <span class="s2">"patient"</span><span class="p">:</span>
+        <span class="n">texts</span> <span class="o">=</span> <span class="n">_fit_patient_texts</span><span class="p">(</span><span class="n">texts</span><span class="p">,</span> <span class="n">embedding_config</span><span class="p">,</span> <span class="n">fit_report</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">generate_embeddings</span><span class="p">(</span>
         <span class="n">texts</span><span class="p">,</span>
         <span class="n">embedding_config</span><span class="o">=</span><span class="n">embedding_config</span><span class="p">,</span>

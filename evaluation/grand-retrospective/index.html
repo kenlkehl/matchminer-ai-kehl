@@ -2232,13 +2232,18 @@ lasts as long as its longest chain, and once only those chains are left, most of
 idle. <code>--batch-order longest_first</code> puts the patients with the most timepoints in the first batches, which start
 first. With <code>--parallel-batches</code> above 1, summaries run as continuous batching across batches:
 - each batch has at most <code>--batch-concurrency</code> requests in flight (default: the larger of <code>--concurrency</code> divided
-  by the number of parallel batches and a quarter of <code>--concurrency</code>);
-- its demand is the number of its patients with chunks left, read from its checkpoint journal;
-- the next batch starts whenever the running batches' total demand falls below <code>--concurrency</code>.</p>
+  by the number of parallel batches and a quarter of <code>--concurrency</code>; with <code>--llm-servers</code>, the registry's
+  <code>upstream_concurrency</code>, summed, followed live as servers are added or dropped);
+- its load is the smaller of that limit and the number of its patients with chunks left, read from its checkpoint
+  journal;
+- the next batch starts once the running batches' load leaves at least <code>--llm-floor</code> of a batch's limit free
+  under <code>--concurrency</code>. It starts with the requests that are free, not its whole limit, and grows toward its limit
+  only while the server has room, so starting a batch does not push the server past the target.</p>
 <p>On a shared server, writing a number into <code>&lt;root&gt;/llm_concurrency.txt</code> changes that target while the run is going.
 Every LLM stage also reads the server's vLLM <code>/metrics</code> every 15 seconds. While the server queues requests, its
-KV cache is nearly full, or it preempts requests, each client halves its limit, down to an eighth of its
-starting value. Limits grow again only when nothing is waiting, so a run gives way to the server's other users.
+KV cache is nearly full, or it preempts requests, each client halves its limit, down to <code>--llm-floor</code> of its
+limit (default an eighth). Limits grow again only when nothing is waiting and the KV cache is under 80% full, so a
+run gives way to the server's other users.
 To stop a run, stop its main process. Its batch workers check for it every 5 seconds and exit once it is gone,
 so killing the main process doesn't leave workers sending requests.
 A later run can link the pilot's trial stages with <code>--reuse-trials-from</code>.</p>
@@ -2282,7 +2287,7 @@ python<span class="w"> </span>-m<span class="w"> </span>matchminer_ai.evaluation
 </tr>
 <tr>
 <td><code>matching</code></td>
-<td>Patient-centric: TrialSpace top 30 among the cohorts open on the timepoint's date, MatchEval reasonableness, then MatchEval's per-criterion check of the reasonable pairs (potentially eligible = reasonable and no line clearly failed). Trial-centric, per cohort and year: each patient's most similar qualifying timepoint, ranked, scored above the package's adaptive cutoff (<code>find_trial_centric_cutoff</code>) or exhaustively; enrollees' timepoints in the 90 days before enrolling are always scored.</td>
+<td>Patient-centric: TrialSpace top 30 among the cohorts open on the timepoint's date (a summary over TrialSpace's 4,096-token input has the middle of its treatment history replaced by a <code>&lt;history truncated&gt;</code> line, or when that is not enough the middle of its current extent by <code>&lt;extent truncated&gt;</code>, instead of losing its end; counts in <code>embeddings/summaries.fit.json</code>), MatchEval reasonableness, then MatchEval's per-criterion check of the reasonable pairs (potentially eligible = reasonable and no line clearly failed). Trial-centric, per cohort and year: each patient's most similar qualifying timepoint, ranked, scored above the package's adaptive cutoff (<code>find_trial_centric_cutoff</code>) or exhaustively; enrollees' timepoints in the 90 days before enrolling are always scored.</td>
 </tr>
 <tr>
 <td><code>analysis</code></td>
