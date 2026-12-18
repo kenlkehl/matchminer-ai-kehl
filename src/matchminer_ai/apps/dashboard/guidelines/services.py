@@ -107,7 +107,7 @@ class Corpora:
             return found
         found = self.by_id.get(corpus)
         if found is None:
-            raise InputError("This guideline source is not offered by this dashboard. Reload the page.")
+            raise InputError("This dashboard does not offer that guideline source.")
         if workup and not found.has_workup():
             raise InputError(NO_WORKUP)
         return found

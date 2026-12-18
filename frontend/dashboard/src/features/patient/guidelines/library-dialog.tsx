@@ -18,33 +18,47 @@ import { api } from "@/lib/api";
 
 import type { CatalogList } from "../types";
 
-/** The completed guideline catalogs (each with a passing stored audit). */
-export const catalogsOptions = () =>
+/** `/api/guidelines/catalogs` for a guideline source ("": the server's default; never named to an older server,
+ * which lists no sources). */
+export const catalogsPath = (corpus: string, refresh = false) => {
+  const params = new URLSearchParams();
+  if (refresh) params.set("refresh", "true");
+  if (corpus) params.set("corpus", corpus);
+  const query = params.toString();
+  return `/api/guidelines/catalogs${query ? `?${query}` : ""}`;
+};
+
+/** A guideline source's completed catalogs (each with a passing stored audit), and the sources the server offers. */
+export const catalogsOptions = (corpus = "") =>
   queryOptions({
-    queryKey: ["guideline-catalogs"],
-    queryFn: () => api.get<CatalogList>("/api/guidelines/catalogs"),
+    queryKey: ["guideline-catalogs", corpus],
+    queryFn: () => api.get<CatalogList>(catalogsPath(corpus)),
     staleTime: 60_000,
   });
 
-/** The guideline library: the completed catalogs, filterable, each selectable for the next search. */
+/** The guideline library: a source's completed catalogs, filterable, each selectable for the next search. */
 export function LibraryDialog({
+  corpus,
   disabled,
   onSelect,
   onClose,
 }: {
+  /** The guideline source ("" for the server's default). */
+  corpus: string;
   disabled: boolean;
   onSelect: (catalogId: string) => void;
   onClose: () => void;
 }) {
   const client = useQueryClient();
-  const library = useQuery(catalogsOptions());
+  const library = useQuery(catalogsOptions(corpus));
   const [q, setQ] = useState("");
   const refresh = useMutation({
-    mutationFn: () => api.get<CatalogList>("/api/guidelines/catalogs?refresh=true"),
+    mutationFn: () => api.get<CatalogList>(catalogsPath(corpus, true)),
     onSuccess: (data) => {
-      client.setQueryData(catalogsOptions().queryKey, data);
+      client.setQueryData(catalogsOptions(corpus).queryKey, data);
     },
   });
+  const source = library.data?.corpora?.find((c) => c.id === library.data?.corpus);
   const query = q.trim().toLowerCase();
   const rows = (library.data?.catalogs ?? []).filter((r) =>
     `${r.title} ${r.disease}`.toLowerCase().includes(query),
@@ -58,7 +72,10 @@ export function LibraryDialog({
     >
       <DialogContent className="max-h-[85svh] sm:max-w-2xl" bodyClassName="gap-3 auto-rows-min">
         <DialogHeader>
-          <DialogTitle>Guideline library</DialogTitle>
+          <DialogTitle>
+            Guideline library
+            {source && library.data?.corpora?.length !== 1 ? ` · ${source.label}` : ""}
+          </DialogTitle>
           <DialogDescription className="text-gray-600">
             Only completed catalogs with a passing stored audit appear here. Refresh as more
             guidelines finish processing.
@@ -95,6 +112,7 @@ export function LibraryDialog({
                     <h3 className="text-sm font-medium text-gray-900">{r.label || r.title}</h3>
                     <p className="text-xs text-gray-600">
                       {r.version} · {r.spaces} spaces · Stored audit passed
+                      {r.workup_available === false ? " · No recommended workup" : ""}
                     </p>
                   </div>
                   <Button

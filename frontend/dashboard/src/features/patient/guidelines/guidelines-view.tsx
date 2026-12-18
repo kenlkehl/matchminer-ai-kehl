@@ -1,12 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { BookOpenIcon, DownloadIcon, InfoIcon, SearchIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { Accordion } from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { saveBlob } from "@/lib/api";
+import { ApiError, saveBlob } from "@/lib/api";
 import { useScorer } from "@/lib/llm-decisions";
 import { llmOptions } from "@/lib/queries";
 
@@ -40,13 +40,29 @@ export function GuidelinesView() {
   );
 }
 
+/** The guideline source's catalogs while another source's load (the source select stays put meanwhile). */
+function useLibrary(corpus: string) {
+  return useQuery({ ...catalogsOptions(corpus), placeholderData: keepPreviousData });
+}
+
 function SearchScope() {
   const s = usePatient();
   const id = useId();
-  const library = useQuery(catalogsOptions());
+  const library = useLibrary(s.corpus);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const busy = isBusy(s);
-  const catalogs = library.data?.catalogs ?? [];
+  const loaded = !!library.data && !library.isPlaceholderData;
+  const catalogs = loaded ? library.data.catalogs : [];
+  // The sources the server offers (an older server lists none: no choice, and no source is ever sent).
+  const corpora = library.data?.corpora ?? [];
+  const chosenSource = corpora.find((c) => c.id === (s.corpus || library.data?.corpus));
+  const failed = library.error;
+  useEffect(() => {
+    // A source this server no longer offers (it restarted with other sources): back to its default.
+    if (s.corpus && failed instanceof ApiError && failed.status === 400) {
+      setPatient({ corpus: "", catalog: "" });
+    }
+  }, [s.corpus, failed]);
   const scorer = useScorer();
   const decisions = useQuery(llmOptions()).data?.decisions;
   const usingLLM = scorer === "llm";
@@ -69,18 +85,38 @@ function SearchScope() {
       className="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4"
     >
       <div className="flex flex-wrap items-end gap-3">
+        {corpora.length > 1 ? (
+          <Field label="Guideline source" htmlFor={`${id}-corpus`}>
+            <NativeSelect
+              id={`${id}-corpus`}
+              value={s.corpus || library.data?.corpus || ""}
+              disabled={busy}
+              onChange={(e) => {
+                // Another source's catalogs: the catalog choice starts over.
+                setPatient({ corpus: e.target.value, catalog: "" });
+              }}
+            >
+              {corpora.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                  {c.catalogs ? "" : " (no completed catalogs)"}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        ) : null}
         <Field label="Guideline collection" htmlFor={`${id}-catalog`} className="min-w-64 flex-1">
           <div className="flex gap-2">
             <NativeSelect
               id={`${id}-catalog`}
               className="min-w-0 flex-1"
               value={s.catalog}
-              disabled={busy || !library.data}
+              disabled={busy || !loaded}
               onChange={(e) => {
                 setPatient({ catalog: e.target.value });
               }}
             >
-              {library.data ? (
+              {loaded ? (
                 <>
                   <option value="">All completed guidelines ({catalogs.length})</option>
                   {catalogs.map((row) => (
@@ -103,7 +139,7 @@ function SearchScope() {
             >
               <BookOpenIcon />
               Library
-              {library.data ? <Badge variant="secondary">{catalogs.length}</Badge> : null}
+              {loaded ? <Badge variant="secondary">{catalogs.length}</Badge> : null}
             </Button>
           </div>
         </Field>
@@ -180,9 +216,16 @@ function SearchScope() {
             ? "Matched to the population and ranked by the LLM: TrialSpace retrieves candidate spaces and the LLM answers the decision model's five match questions (the teacher prompt) for each; spaces are ranked by its 0–6 match score, then TrialSpace similarity. The summary and each space's key criteria go to the LLM connection."
             : "Matched to the population and ranked by match quality: TrialSpace retrieves candidate spaces and the decision model's match questions rank their clinical fit. The candidate count must cover the spaces returned. Search uses local TrialSpace and decision models."}
       </p>
+      {chosenSource && !chosenSource.workup && chosenSource.catalogs ? (
+        <p className="text-xs text-gray-500">
+          {chosenSource.label} lists treatment options for each space; this source has no
+          recommended workup to check in the notes.
+        </p>
+      ) : null}
       {library.isError ? <p className="text-sm text-red-700">{library.error.message}</p> : null}
       {libraryOpen ? (
         <LibraryDialog
+          corpus={s.corpus}
           disabled={busy}
           onSelect={(catalog) => {
             setPatient({ catalog });
@@ -203,6 +246,16 @@ function Results({ result }: { result: RetrieveResult }) {
   const rows = result.spaces;
   const stale = result.summary.trim() !== s.summary.trim();
   const searched = result.provenance.catalog?.catalog_spaces;
+  // Which source these results came from, and whether another one is chosen now (a server that offers sources).
+  const library = useLibrary(s.corpus);
+  const source = result.search?.corpus_label;
+  const chosen = s.corpus || library.data?.corpus;
+  const otherSource =
+    !!result.search?.corpus &&
+    !!chosen &&
+    !library.isPlaceholderData &&
+    chosen !== result.search.corpus;
+  const chosenLabel = library.data?.corpora?.find((c) => c.id === chosen)?.label;
   return (
     <section aria-labelledby="guideline-results" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -212,6 +265,7 @@ function Results({ result }: { result: RetrieveResult }) {
         <Badge variant="secondary">
           {rows.length} ranked {rows.length === 1 ? "space" : "spaces"}
         </Badge>
+        {source ? <Badge variant="outline">Source: {source}</Badge> : null}
         {result.ranking ? (
           <Badge variant="outline">
             Ranked by the LLM ({result.ranking.model}) of {result.ranking.candidates} candidates
@@ -242,6 +296,12 @@ function Results({ result }: { result: RetrieveResult }) {
         <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
           The patient summary has changed since this search. Find guideline spaces again to search
           with the current summary.
+        </p>
+      ) : null}
+      {otherSource ? (
+        <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          These results are from {source ?? "another guideline source"}. Find guideline spaces again
+          to search {chosenLabel ?? "the source now selected"}.
         </p>
       ) : null}
       <p className="flex items-start gap-2 text-sm text-gray-600">

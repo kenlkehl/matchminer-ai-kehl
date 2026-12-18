@@ -123,6 +123,9 @@ export interface PatientState {
   loading: boolean;
   syntheticCase: string;
 
+  /** The guideline source to search ("" for the server's default; always "" with an older server). */
+  corpus: string;
+  /** A catalog of that source ("" for all of its catalogs). */
   catalog: string;
   topN: number;
   candidateK: number;
@@ -160,6 +163,7 @@ export function initialPatientState(): PatientState {
     recordsJob: false,
     loading: false,
     syntheticCase: "",
+    corpus: "",
     catalog: "",
     topN: 1,
     candidateK: 5,

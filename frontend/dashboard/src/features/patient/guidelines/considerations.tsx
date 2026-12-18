@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import type { ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -72,6 +73,15 @@ export function SourceEvidence({ items }: { items: SourceExcerpt[] | null | unde
   );
 }
 
+/** DFCI Pathways' treatment categories ("On-pathway regimen", "Chosen off pathway"), told apart at a glance; other
+ * sources' categories (NCCN's "Preferred", PDQ's evidence levels, ...) keep the plain badge. */
+function categoryClass(category: string): string | undefined {
+  if (/^on[- ]pathway\b/i.test(category))
+    return "border-brand-blue/40 bg-brand-blue/10 text-brand-midnight";
+  if (/\boff[- ]pathway\b/i.test(category)) return "border-gray-300 bg-gray-50 text-gray-700";
+  return undefined;
+}
+
 /** A space's workup items or treatment options, each with its category, conditions and sources. */
 export function Considerations({ items }: { items: Consideration[] }) {
   if (!items.length) {
@@ -88,7 +98,10 @@ export function Considerations({ items }: { items: Consideration[] }) {
           <span className="font-mono text-xs text-gray-400">{String(i + 1).padStart(2, "0")}</span>
           <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
             <h5 className="font-medium text-gray-900">{item.name}</h5>
-            <Badge variant="outline" className="h-auto whitespace-normal">
+            <Badge
+              variant="outline"
+              className={cn("h-auto whitespace-normal", categoryClass(item.category))}
+            >
               {item.category}
             </Badge>
             <Conditions value={item.conditions} />

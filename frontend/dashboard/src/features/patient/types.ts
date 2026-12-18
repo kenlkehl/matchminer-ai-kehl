@@ -39,11 +39,31 @@ export interface Catalog {
   version: string;
   spaces: number;
   updated: string;
+  /** Its guideline source's id (absent from an older server). */
+  corpus?: string;
+  /** False for a catalog without recommended workup (DFCI Pathways); absent from an older server. */
+  workup_available?: boolean;
 }
 
+/** A guideline source the server offers (NCCN Guidelines, NCI PDQ, DFCI Pathways, ...). */
+export interface GuidelineCorpus {
+  id: string;
+  label: string;
+  /** Whether any of its catalogs has recommended workup. */
+  workup: boolean;
+  catalogs: number;
+  spaces: number;
+}
+
+/** `/api/guidelines/catalogs`: one source's catalogs. An older server sends neither `corpus` nor `corpora`
+ * (one catalog library, no source to choose). */
 export interface CatalogList {
   catalogs: Catalog[];
   spaces: number;
+  /** The source these catalogs belong to. */
+  corpus?: string;
+  /** Every source the server offers (with `?workup=true`, those with recommended workup); the first is the default. */
+  corpora?: GuidelineCorpus[];
 }
 
 /** A guideline source passage that supports a catalog item. */
@@ -89,9 +109,15 @@ export interface GuidelineSpace {
   clinical_space_summary?: string | null;
   evidence?: SourceExcerpt[] | null;
   citation_review?: CitationReview | null;
+  /** False when its source has no recommended workup (DFCI Pathways); absent from an older server. */
+  workup_available?: boolean;
 }
 
 export interface SearchScope {
+  /** The guideline source searched and its label (absent from an older server, or a search saved by one: the
+   * default source). */
+  corpus?: string;
+  corpus_label?: string;
   catalogs: string[];
   top_n: number;
   candidate_k: number;

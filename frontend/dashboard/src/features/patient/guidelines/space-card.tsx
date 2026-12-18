@@ -49,6 +49,8 @@ export function SpaceCard({ space, index }: { space: GuidelineSpace; index: numb
   const job = usePatient().job;
   const reviewing = job?.kind === "workup" && job.space === index ? job : null;
   const caveats = space.uncertainties.length;
+  // A source without recommended workup (DFCI Pathways): its treatment options only, no workup review.
+  const noWorkup = space.workup_available === false;
   const [answer, setAnswer] = useState<LLMAnswer | null>(null);
   return (
     <AccordionItem
@@ -83,7 +85,10 @@ export function SpaceCard({ space, index }: { space: GuidelineSpace; index: numb
                 </span>
               )}
               <span className="text-gray-600">
-                {space.diagnostic_workup.length} workup · {space.treatment_options.length} treatment
+                {noWorkup
+                  ? "No recommended workup"
+                  : `${String(space.diagnostic_workup.length)} workup`}{" "}
+                · {space.treatment_options.length} treatment
                 {caveats ? ` · ${String(caveats)} ${caveats === 1 ? "caveat" : "caveats"}` : ""}
               </span>
             </span>
@@ -106,7 +111,7 @@ export function SpaceCard({ space, index }: { space: GuidelineSpace; index: numb
             </Button>
           </p>
         ) : null}
-        <Tabs defaultValue="workup">
+        <Tabs defaultValue={noWorkup ? "treatment" : "workup"}>
           <TabsList variant="line" className="w-full justify-start border-b">
             <TabsTrigger value="workup" className="flex-none">
               Workup
@@ -122,10 +127,18 @@ export function SpaceCard({ space, index }: { space: GuidelineSpace; index: numb
             </TabsTrigger>
           </TabsList>
           <TabsContent value="workup" className="flex flex-col gap-3 pt-2">
-            {space.diagnostic_workup.length ? (
-              <WorkupReviewPanel index={index} space={space} />
-            ) : null}
-            <Considerations items={space.diagnostic_workup} />
+            {noWorkup ? (
+              <p className="text-sm text-gray-500 italic">
+                This source has no recommended workup. See the Treatment tab for its options.
+              </p>
+            ) : (
+              <>
+                {space.diagnostic_workup.length ? (
+                  <WorkupReviewPanel index={index} space={space} />
+                ) : null}
+                <Considerations items={space.diagnostic_workup} />
+              </>
+            )}
           </TabsContent>
           <TabsContent value="treatment" className="pt-2">
             <Considerations items={space.treatment_options} />

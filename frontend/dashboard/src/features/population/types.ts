@@ -34,6 +34,17 @@ export interface CatalogInfo {
   version: string;
   spaces: number;
   updated: string;
+  /** False for a catalog without recommended workup (absent from an older server). */
+  workup_available?: boolean;
+}
+
+/** A guideline source with recommended workup (`/api/guidelines/catalogs?workup=true`'s `corpora`). */
+export interface CorpusInfo {
+  id: string;
+  label: string;
+  workup: boolean;
+  catalogs: number;
+  spaces: number;
 }
 
 /** A retrieved patient's scores (the active cohort's `matches`): the decision model's, or (an LLM-selected

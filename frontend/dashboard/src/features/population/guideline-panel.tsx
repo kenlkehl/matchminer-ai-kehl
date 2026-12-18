@@ -1,33 +1,47 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCwIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useScorer } from "@/lib/llm-decisions";
 import { llmOptions } from "@/lib/queries";
 
 import { ScorerToggle } from "../matching/scorer-toggle";
 import { Helper, LabeledField, SELECT, Step } from "./controls";
 import { useRemembered } from "./remember";
-import type { CatalogInfo, GuidelineSpace } from "./types";
+import type { CatalogInfo, CorpusInfo, GuidelineSpace } from "./types";
 import { errorMessage, type PopulationController } from "./use-population";
 
-type Catalogs = { catalogs: CatalogInfo[]; spaces: number };
+/** An older server sends neither `corpus` nor `corpora` (one library, no source to choose). */
+type Catalogs = {
+  catalogs: CatalogInfo[];
+  spaces: number;
+  corpus?: string;
+  corpora?: CorpusInfo[];
+};
 
 const CATALOGS_KEY = ["population", "catalogs"] as const;
+
+/** The catalogs of a guideline source with recommended workup ("": the server's first such source). An older server
+ * ignores `workup` and `corpus`, and the page names no source to it. */
+const catalogsPath = (corpus: string, refresh: boolean) =>
+  `/api/guidelines/catalogs?refresh=${String(refresh)}&workup=true` +
+  (corpus ? `&corpus=${encodeURIComponent(corpus)}` : "");
 
 const spaceText = (s: GuidelineSpace) => s.cohort_key_criteria || s.clinical_space_summary || "";
 
 /** 02: choose a finalized guideline space and fetch the loaded population's matching patients. */
 export function GuidelinePanel({ pop }: { pop: PopulationController }) {
   const client = useQueryClient();
+  const [corpus, setCorpus] = useRemembered("population.corpus", "");
   const catalogs = useQuery({
-    queryKey: CATALOGS_KEY,
-    queryFn: () => api.get<Catalogs>("/api/guidelines/catalogs?refresh=false"),
+    queryKey: [...CATALOGS_KEY, corpus],
+    queryFn: () => api.get<Catalogs>(catalogsPath(corpus, false)),
     staleTime: 60_000,
+    placeholderData: keepPreviousData,
   });
   const [catalogId, setCatalogId] = useRemembered("population.catalog", "");
   const [filter, setFilter] = useRemembered("population.filter", "");
@@ -36,8 +50,17 @@ export function GuidelinePanel({ pop }: { pop: PopulationController }) {
   const [threshold, setThreshold] = useRemembered("population.threshold", "0.75");
   const [refreshing, setRefreshing] = useState(false);
 
-  const listed = catalogs.data?.catalogs ?? [];
+  // Workup review needs recommended workup: only those sources and catalogs (the server lists no others).
+  const corpora = catalogs.data?.corpora ?? [];
+  const listed = catalogs.isPlaceholderData
+    ? []
+    : (catalogs.data?.catalogs ?? []).filter((c) => c.workup_available !== false);
   const catalog = listed.some((c) => c.id === catalogId) ? catalogId : "";
+  const failed = catalogs.error;
+  useEffect(() => {
+    // A source this server no longer offers (it restarted with other sources): back to its default.
+    if (corpus && failed instanceof ApiError && failed.status === 400) setCorpus("");
+  }, [corpus, failed, setCorpus]);
   const spaces = useQuery({
     queryKey: ["population", "spaces", catalog],
     queryFn: () =>
@@ -59,8 +82,8 @@ export function GuidelinePanel({ pop }: { pop: PopulationController }) {
   const refresh = async () => {
     setRefreshing(true);
     try {
-      const fresh = await api.get<Catalogs>("/api/guidelines/catalogs?refresh=true");
-      client.setQueryData(CATALOGS_KEY, fresh);
+      const fresh = await api.get<Catalogs>(catalogsPath(corpus, true));
+      client.setQueryData([...CATALOGS_KEY, corpus], fresh);
       await client.invalidateQueries({ queryKey: ["population", "spaces"] });
     } catch (err) {
       pop.setError(errorMessage(err));
@@ -101,6 +124,27 @@ export function GuidelinePanel({ pop }: { pop: PopulationController }) {
           });
         }}
       >
+        {corpora.length > 1 ? (
+          <LabeledField label="Guideline source" htmlFor="pop-corpus">
+            <select
+              id="pop-corpus"
+              className={SELECT}
+              value={corpus || catalogs.data?.corpus || ""}
+              onChange={(e) => {
+                // Another source's catalogs: the catalog and space choices start over.
+                setCorpus(e.target.value);
+                setCatalogId("");
+                setSpaceId("");
+              }}
+            >
+              {corpora.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </LabeledField>
+        ) : null}
         <LabeledField label="Finalized guideline catalog" htmlFor="pop-catalog">
           <div className="flex gap-1.5">
             <select
@@ -113,7 +157,9 @@ export function GuidelinePanel({ pop }: { pop: PopulationController }) {
               }}
             >
               <option value="">
-                {catalogs.isPending ? "Loading catalogs…" : "Choose a catalog"}
+                {catalogs.isPending || catalogs.isPlaceholderData
+                  ? "Loading catalogs…"
+                  : "Choose a catalog"}
               </option>
               {listed.map((c) => (
                 <option key={c.id} value={c.id}>

@@ -185,6 +185,7 @@ export async function clearWorkspace() {
     ...initialPatientState(),
     restored: true,
     syntheticCase: keep.syntheticCase,
+    corpus: keep.corpus,
     catalog: keep.catalog,
     topN: keep.topN,
     candidateK: keep.candidateK,
@@ -230,6 +231,8 @@ function scopeOf(result: RetrieveResult): Partial<PatientState> {
   const search = result.search;
   if (!search) return {};
   return {
+    // A search saved without its source (an older server) searched the default source.
+    corpus: search.corpus ?? "",
     catalog: search.catalogs.length === 1 ? (search.catalogs[0] ?? "") : "",
     topN: search.top_n,
     candidateK: search.candidate_k,
@@ -437,6 +440,8 @@ export function findGuidelineSpaces(confirm = false): boolean {
   foldPatientInput();
   startJob("retrieve", "/api/guidelines/retrieve", {
     summary: s.summary,
+    // Only a chosen source, which only a server that offers sources lists (an older one may refuse the field).
+    ...(s.corpus ? { corpus: s.corpus } : {}),
     catalogs: s.catalog ? [s.catalog] : [],
     top_n: s.topN,
     candidate_k: s.candidateK,
