@@ -295,15 +295,19 @@ class McpEndpoint:
         ) -> str:
             return call("screen_records", lambda: service.screen_records(owner(ctx), cohort_id, patient_ids))
 
-        @tool(read, _about("guideline_spaces", "Each with its treatment and workup menus; verify against the source "
-                                               "guideline."))
+        @tool(read, _about("guideline_spaces", "Each with its treatment and workup menus (a source without "
+                                               "recommended workup, such as DFCI Pathways, has none); verify against "
+                                               "the source guideline."))
         def guideline_spaces(
             ctx: Context,
             description: Annotated[str, Field(min_length=1, max_length=4000, description=_arg(
                 "guideline_spaces", "description"))],
             top_n: Annotated[int, Field(ge=1, le=5)] = 3,
+            corpus: Annotated[str, Field(max_length=64, description=(
+                "The guideline source to search: an id from overview's guideline_sources; '' for the default (the "
+                "first)."))] = "",
         ) -> str:
-            args = {"description": description, "top_n": top_n}
+            args = {"description": description, "top_n": top_n, "corpus": corpus}
             return call("guideline_spaces", lambda: service.read(owner(ctx), "guideline_spaces", args))
 
         # ---- prompt tools: for the client's own model

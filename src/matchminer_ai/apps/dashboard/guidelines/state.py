@@ -25,7 +25,7 @@ from ..core.errors import InputError
 from ..core.jobs import JobManager
 from .extraction_workup import SessionExtractions
 from .population import PopulationSessions
-from .services import Catalogs, Inference, synthetic_note_sources
+from .services import Corpora, Inference, synthetic_note_sources
 from .settings import (
     CLAUDE_BACKENDS, CLAUDE_LABELS, GEMINI_BACKENDS, LLM_TASKS, OPENROUTER, VERTEX_BACKENDS, VERTEX_LABELS,
     Settings, claude_backends, databricks_profile, vertex_profiles, vertex_project,
@@ -44,7 +44,10 @@ class GuidelineState:
     def __init__(self, settings: Settings, inference=None):
         self.settings = settings
         self.inference = inference or Inference(settings)
-        self.catalogs = Catalogs(settings.catalog_root)
+        # The guideline sources (NCCN Guidelines, NCI PDQ, DFCI Pathways, ...), each with its catalogs; ``catalogs``
+        # is the default source's (the Assistant and the MCP server use it).
+        self.corpora = Corpora(settings.guideline_corpora)
+        self.catalogs = self.corpora.default
         # Guideline inference: one job at a time, one active job per session.
         self.jobs = JobManager(ttl=settings.ttl, exclusive=True, name="mmai-guidelines")
         self.session_extractions = SessionExtractions(settings.ttl)

@@ -80,7 +80,7 @@ class PopulationReview(PopulationRequest):
 
 def router(g: GuidelineState) -> APIRouter:
     api = APIRouter()
-    settings, catalogs, jobs, sessions = g.settings, g.catalogs, g.jobs, g.population_sessions
+    settings, corpora, jobs, sessions = g.settings, g.corpora, g.jobs, g.population_sessions
     current_settings = g.current_settings
 
     def submit(owner, kind, run):
@@ -157,7 +157,8 @@ def router(g: GuidelineState) -> APIRouter:
         from matchminer_ai.trials import load_guideline_catalog
 
         try:
-            frame = load_guideline_catalog(catalogs.resolve([catalog_id]))
+            # Any source's catalog with recommended workup (catalog ids are unique across sources).
+            frame = load_guideline_catalog(corpora.resolve_workup(catalog_id))
             columns = [
                 c
                 for c in (
@@ -278,7 +279,7 @@ def router(g: GuidelineState) -> APIRouter:
     def retrieve(body: PopulationSearch, request: Request):
         owner = session_owner(request)
         entry = entry_for(owner, body.version)
-        paths = catalogs.resolve([body.catalog_id])
+        paths = corpora.resolve_workup(body.catalog_id)
         worker = PopulationInference(current_settings(owner))
         llm = None
         if body.scorer == "llm":

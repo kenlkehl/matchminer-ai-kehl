@@ -85,16 +85,19 @@ def concordance_category(status, applicability, *, recommends_against=False):
 
 def catalog_paths(catalogs):
     """Catalog folders: ``catalogs`` is a catalog root (the latest complete, audited catalog of each disease,
-    ``latest_guideline_catalogs``), one catalog folder or ``paradigms.jsonl``, or a list of them."""
+    ``latest_guideline_catalogs``, with recommended workup), one catalog folder or ``paradigms.jsonl``, or a list of
+    them."""
     from matchminer_ai.trials.guideline_catalog import latest_guideline_catalogs
 
     if isinstance(catalogs, (str, Path)):
         root = Path(catalogs)
         if root.suffix == ".jsonl" or (root / "paradigms.jsonl").is_file():
             return [str(root)]
-        rows = latest_guideline_catalogs(root)
+        # Concordance is about workup: a source without it (DFCI Pathways) has nothing to check.
+        rows = [row for row in latest_guideline_catalogs(root) if row["workup_available"]]
         if not rows:
-            raise ValueError("No complete, audited guideline catalogs under the catalog root.")
+            raise ValueError("No complete, audited guideline catalogs with recommended workup under the catalog "
+                             "root.")
         return [row["path"] for row in rows]
     paths = [str(Path(c)) for c in catalogs]
     if not paths:

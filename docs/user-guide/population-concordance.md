@@ -115,8 +115,9 @@ TrialSpace's `candidate_k` nearest spaces get the decision model's match questio
 `match_quality_score` is the patient's.
 
 - **Catalogs.** By default, the latest complete, audited catalog of each disease under the site's catalog root
-  (`trials.latest_guideline_catalogs`, the dashboard's rule). The root is the site config's
-  `dashboard.guideline_catalogs`, else `<data root>/no_phi/space_paradigms_nccn`.
+  (`trials.latest_guideline_catalogs`, the dashboard's rule), leaving out catalogs without recommended workup (such as
+  DFCI Pathways'). The root is the site config's `dashboard.guideline_catalogs`, else the first of its
+  `dashboard.guideline_corpora`, else `<data root>/no_phi/space_paradigms_nccn`.
 - **No reasonable match.** A patient whose top space's P(reasonable) (`match_quality_reasonableness`) is below
   `min_reasonableness` (default 0.5) is excluded with the reason `no_reasonable_guideline_match`. The candidate and
   its scores are kept in `matches/guideline_matches.parquet`.

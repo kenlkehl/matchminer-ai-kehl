@@ -108,7 +108,8 @@ other's folders); shared values sit directly under `dashboard`.
 | `real.mcp`, `synthetic.mcp` | real: false; synthetic: true | Whether the dashboard serves its [MCP endpoint](../apps/dashboard.md#connect-your-own-llm-mcp) at `/mcp` (as `--mcp` and `--no-mcp`; `MMAI_DASH_MCP` and the command line win). In real mode its tool results carry patient data to the client's model |
 | `real.local_server`, `synthetic.local_server` | none | The [local model server](../apps/dashboard.md#local-model-server): `only` (the local server is the only model connection), `autostart` (a known model's ID, a server spec, or a JSON or YAML file), `url` (a server you run, used in place of an autostart), `api_key_file` (a file with that server's API key), `default`, `llama_server` (the binary), `enabled` (false: no local server on this machine) and, synthetic mode only, `allow_openrouter` (with `only`, also accept [OpenRouter](../apps/dashboard.md#openrouter) with a session's own key; with `enabled: false` too, OpenRouter only), as `--local-server-only`, `--local-server-autostart`, `--local-server-default`, `--llama-server`, `--no-local-server` and `--allow-openrouter` |
 | `synthetic_run` | `<data root>/no_phi/synthetic_run` | TrialSpace rounds, the decision model, synthetic mode's trials and patients; or a published run, `hf://datasets/<org>/<name>@<revision>`, built into `<data root>/no_phi/synthetic_runs/` before the app serves |
-| `guideline_catalogs` | `<data root>/no_phi/space_paradigms_nccn` | Finalized guideline catalogs (also `population.review`'s default); without any, the dashboard hides its guideline views |
+| `guideline_corpora` | one source of `guideline_catalogs` | The [guideline sources](../apps/dashboard.md#guideline-sources) users choose from, such as NCCN Guidelines, NCI PDQ and DFCI Pathways: a list of `id` (letters, digits, `.`, `_`, `-`), `label` (as shown; left out, "NCI PDQ" or "DFCI Pathways" from the catalogs' recorded source kind, else "Guidelines") and `path` (a catalog root, or an `hf://` folder). The first is the default (the Assistant, the MCP server's default and `population.review`'s default root when `guideline_catalogs` is unset); with one source the dashboard shows no choice. Synthetic mode refuses a path under `phi` |
+| `guideline_catalogs` | `<data root>/no_phi/space_paradigms_nccn` | Without `guideline_corpora`: the one guideline source's finalized catalogs (also `population.review`'s default); without any catalogs, the dashboard hides its guideline views |
 | `grouping` | the bundled example rules | Trial-group rules per center |
 | `real.trial_management`, `synthetic.trial_management` | `<data root>/phi/real_time/dashboard_trial_management/trial_management.json`, `<data root>/no_phi/dashboard_trial_management/trial_management.json` | The file of each mode's slots, edited criteria, subcohorts and group placements (Clinical trial management's Trial management sidebar), shared by the mode's users; outside the store folder, which is rebuildable; synthetic mode's never under `phi` |
 | `embedding_python` | the server's own Python | Python that runs the query encoder |
@@ -168,7 +169,13 @@ dashboard:
     store_dir: /srv/mmai/data/no_phi/dashboard_synthetic
     benchmark_roots: [/srv/mmai/data/no_phi/benchmarks]
   synthetic_run: /srv/mmai/data/no_phi/synthetic_run
-  guideline_catalogs: /srv/mmai/data/no_phi/space_paradigms_nccn
+  guideline_corpora:                   # the first is the default
+    - id: nccn
+      label: NCCN Guidelines
+      path: /srv/mmai/data/no_phi/space_paradigms_nccn
+    - id: pdq
+      label: NCI PDQ
+      path: /srv/mmai/data/no_phi/pdq/catalogs
   grouping: /srv/mmai/site/grouping.yaml
   trial_table:
     name: trials

@@ -17,9 +17,13 @@ dashboard:
   # published, pinned ksg-dfci/MatchEval-1226.
   synthetic_run: hf://datasets/ksg-dfci/mmai-synthetic-1226@${MMAI_DATASET_REVISION:-main}
 
-  # Guideline catalogs (the Patient-centric Guidelines sub-tab, Guideline concordance reporting): the dataset's NCI
-  # PDQ catalogs. While the dataset has none, the guideline views are hidden.
-  guideline_catalogs: hf://datasets/ksg-dfci/mmai-synthetic-1226@${MMAI_DATASET_REVISION:-main}/guideline_catalogs/pdq
+  # Guideline sources (the Patient-centric Guidelines sub-tab, Guideline concordance reporting): the dataset's NCI
+  # PDQ catalogs only, so the Space offers no source choice. While the dataset has none, the guideline views are
+  # hidden. Never add NCCN-derived catalogs here.
+  guideline_corpora:
+    - id: pdq
+      label: NCI PDQ
+      path: hf://datasets/ksg-dfci/mmai-synthetic-1226@${MMAI_DATASET_REVISION:-main}/guideline_catalogs/pdq
 
   synthetic:
     # The trials shown (Clinical trial management, Patient-centric search): a cohort table and trial tables merged by

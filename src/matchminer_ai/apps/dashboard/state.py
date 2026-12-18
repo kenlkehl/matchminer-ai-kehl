@@ -415,16 +415,25 @@ class DashState:
     # ------------------------------------------------------------------ status
 
     def guidelines_available(self) -> bool:
-        """Whether the guideline library has a finalized catalog (none: the guideline features are hidden)."""
+        """Whether a guideline source has a finalized catalog (none: the guideline features are hidden)."""
         try:
-            return bool(self.guidelines.catalogs.list())
+            return self.guidelines.corpora.available()
         except Exception:  # an unreadable catalog folder: the library is empty
+            return False
+
+    def workup_guidelines_available(self) -> bool:
+        """Whether a guideline source has a finalized catalog with recommended workup (Guideline concordance
+        reporting reviews workup; DFCI Pathways, for one, has none)."""
+        try:
+            return self.guidelines.corpora.workup_available()
+        except Exception:
             return False
 
     def tabs(self) -> list[str]:
         """The frontend's tabs in this mode: Guideline concordance reporting (``population``) only with guideline
-        catalogs, Benchmarking only when there are runs to show; How this works (``docs``) always."""
-        tabs = ["trials", *(["population"] if self.guidelines_available() else []), "patient", "assistant"]
+        catalogs that have recommended workup, Benchmarking only when there are runs to show; How this works
+        (``docs``) always."""
+        tabs = ["trials", *(["population"] if self.workup_guidelines_available() else []), "patient", "assistant"]
         benchmarks = getattr(self, "benchmarks", None)
         if benchmarks is not None and benchmarks.available():
             tabs.append("benchmarking")

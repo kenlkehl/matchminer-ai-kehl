@@ -62,9 +62,10 @@ or text) that the app summarizes. Then:
   management, each on its own criteria.
   Each trial's criteria can be checked one by one, and the GoodOption check weighs the trial's drugs for this
   patient using the published evidence gathered for each drug and drug class.
-- **Guidelines:** the guideline populations (NCCN and NCI PDQ) that fit the patient, with their recommended workup
-  and treatment options and the sources they come from. A workup review checks which recommended steps the notes
-  document, and the results can be saved as a report.
+- **Guidelines:** the guideline populations that fit the patient, from the guideline source chosen (the sources the
+  site offers, such as NCCN Guidelines, NCI PDQ and DFCI Pathways), with their recommended workup and treatment
+  options and the sources they come from. A workup review checks which recommended steps the notes document (DFCI
+  Pathways lists regimens only, with no workup yet), and the results can be saved as a report.
 - **Structured data:** the clinical facts extracted from the notes, such as diagnoses, biomarkers, treatments,
   procedures, imaging, labs, performance status and disease assessments, each with the quotes it rests on. **Disease
   course** puts them on one timeline. A patient without stored records can be extracted on request.

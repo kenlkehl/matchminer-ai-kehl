@@ -47,6 +47,7 @@ from ..core.encoder import EncoderUnavailable
 from ..core.errors import InputError
 from ..core.textsearch import TextIndex, parse_terms
 from ..guidelines import records as rec
+from ..guidelines.services import mark_workup
 from ..guidelines.settings import SQL_TASK
 from ..state import NotFound
 from .actions import Limits
@@ -183,7 +184,7 @@ class Toolbox:
         if self.g.records.get() is None:
             out["screen_records"] = "no structured record store in this mode"
         try:
-            if not self.g.catalogs.list():
+            if not self.g.corpora.available():
                 out["guideline_spaces"] = "no completed guideline catalogs"
         except Exception:
             out["guideline_spaces"] = "the guideline catalogs could not be read"
@@ -201,10 +202,11 @@ class Toolbox:
         shown = [t for t in store["trials"].values() if t["cohort_ids"]]
         records = self.g.records.describe()
         with_drugs = sum(1 for t in shown if t.get("drugs"))
-        try:
+        try:  # the default guideline source's (the one guideline_spaces searches)
             catalogs = [f"{c['title']} ({c['spaces']} spaces)" for c in self.g.catalogs.list()]
+            guideline_source = self.g.catalogs.label
         except Exception:
-            catalogs = []
+            catalogs, guideline_source = [], None
         return {
             "mode": s.settings.mode,
             "patients_are": "real patients (a population sample; PHI)" if s.settings.real else "synthetic patients",
@@ -228,6 +230,7 @@ class Toolbox:
             "goodoption_drugs": (f"{with_drugs} trials have catalog drug lists (names, roles, NCIt classes)"
                                  if with_drugs else "no GoodOption drug catalog in this mode: trials have no drug "
                                                     "lists"),
+            "guideline_source": guideline_source,
             "guideline_catalogs": catalogs[:30],
             "match_requirements": self.requirements_overview(),
             "unavailable_tools": self.unavailable(),
@@ -859,10 +862,14 @@ class Toolbox:
         if not description:
             raise ToolError("give a patient description")
         top_n = max(1, min(int(a["top_n"] or 3), 5))
-        paths = self.g.catalogs.resolve([])
+        # The default guideline source; the MCP server's tool may name another (``corpus``, which is not in the
+        # Assistant's step schema).
+        source = self.g.corpora.get(a.get("corpus") or None)
+        paths = source.resolve([])
         progress("Finding guideline spaces")
-        found = self.g.inference.retrieve(description, paths, top_n, max(10, 3 * top_n),
-                                          lambda *args: progress("Finding guideline spaces"))
+        found = mark_workup(self.g.inference.retrieve(description, paths, top_n, max(10, 3 * top_n),
+                                                      lambda *args: progress("Finding guideline spaces")),
+                            source, paths)
         spaces = []
         for space in found.get("spaces") or []:
             entry = {k: short(space.get(k), 300) for k in ("catalog_title", "disease", "space", "space_name",
@@ -876,10 +883,13 @@ class Toolbox:
             for menu in ("treatment_options", "diagnostic_workup"):
                 entry[menu] = [short(o.get("name"), 160) + (f" ({o['category']})" if o.get("category") else "")
                                for o in (space.get(menu) or [])[:10]]
+            if space.get("workup_available") is False:
+                entry["diagnostic_workup"] = "this source has no recommended workup"
             spaces.append(entry)
         return (f"Found guideline spaces → {len(spaces)}",
-                {"spaces": spaces, "note": "Guideline spaces from the finalized catalogs (LLM-assisted from NCCN "
-                                           "and PDQ sources); verify against the source guideline."}, {})
+                {"spaces": spaces, "guideline_source": source.label,
+                 "note": f"Guideline spaces from the finalized {source.label} catalogs (LLM-assisted from the source "
+                         "documents); verify against the source."}, {})
 
 
 LABELS = {

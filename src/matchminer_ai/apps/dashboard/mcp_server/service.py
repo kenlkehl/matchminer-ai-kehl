@@ -74,6 +74,10 @@ class McpService:
         s = self.state
         view = self.toolbox(owner).overview()
         view.pop("match_requirements", None)
+        try:  # guideline_spaces' corpus argument: one of these ids (guideline_catalogs lists the default's)
+            view["guideline_sources"] = s.guidelines.corpora.describe()
+        except Exception:
+            view["guideline_sources"] = []
         managed = s.management.describe()
         view.update({
             "research_use": RESEARCH_NOTE,

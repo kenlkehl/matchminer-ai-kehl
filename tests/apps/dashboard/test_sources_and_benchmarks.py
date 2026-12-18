@@ -31,7 +31,8 @@ def test_synthetic_mode_shows_the_runs_trials_with_the_rounds_cohort_vectors(dat
     assert found["results"] and found["results"][0]["cohort"]["cohort_id"] in corpus_cohorts
     # No guideline catalogs (the library's folder does not exist): the guideline views are hidden, not broken.
     assert not meta["guidelines"] and "population" not in meta["tabs"]
-    assert client.get("/api/guidelines/catalogs").json() == {"catalogs": [], "spaces": 0}
+    library = client.get("/api/guidelines/catalogs").json()
+    assert library["catalogs"] == [] and library["spaces"] == 0 and library["corpora"][0]["catalogs"] == 0
     import json
 
     folder = state.guidelines.catalogs.root / "fictional"

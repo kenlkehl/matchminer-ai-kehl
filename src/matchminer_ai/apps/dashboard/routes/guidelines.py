@@ -2,8 +2,9 @@
 
 - ``/api/patient/*``: a session's patient notes (upload, synthetic examples in synthetic mode), summarization and
   the saved workspace.
-- ``/api/guidelines/*``: the guideline library, guideline-space retrieval for a summary, and workup reviews
-  (with an extraction-cost estimate that makes no model calls).
+- ``/api/guidelines/*``: the guideline library (per guideline source: ``dashboard.guideline_corpora``),
+  guideline-space retrieval for a summary in one source, and workup reviews (with an extraction-cost estimate that
+  makes no model calls; a source without recommended workup, such as DFCI Pathways, has none to review).
 - ``/api/models*``: the session's connection per LLM task (``guidelines.settings.LLM_TASKS``) and connection
   checks. Vertex, Claude and OpenRouter destinations are built on the server, never from browser input; Claude
   through the Databricks gateway serves every task (since 2026-11-21). With ``--local-server-only`` both refuse
@@ -21,14 +22,14 @@ import os
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, File, Request, UploadFile
+from fastapi import APIRouter, File, Query, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from matchminer_ai.llm import connections, openrouter
 
 from ..core.errors import InputError
-from ..guidelines.services import parse_upload, synthetic_notes
+from ..guidelines.services import NO_WORKUP, mark_workup, parse_upload, synthetic_notes
 from ..guidelines.settings import (
     CLAUDE_BACKENDS, CLAUDE_ENDPOINT_NAME, VERTEX_BACKENDS, VERTEX_LABELS, claude_backends,
     databricks_profile, normalize_endpoint, vertex_profiles, vertex_project,
@@ -106,6 +107,9 @@ class NotesRequest(BaseModel):
 
 class SearchRequest(BaseModel):
     summary: str = Field(min_length=1, max_length=100_000)
+    # The guideline source (``/api/guidelines/catalogs``' corpora); None: the default (the first).
+    corpus: str | None = Field(default=None, max_length=64)
+    # Catalog ids of that source; empty: all of its catalogs.
     catalogs: list[str] = Field(default_factory=list, max_length=100)
     top_n: int = Field(default=1, ge=1, le=20)
     candidate_k: int = Field(default=5, ge=1, le=100)
@@ -142,7 +146,7 @@ class ExtractionCostRequest(NotesRequest):
 
 def router(g: GuidelineState) -> APIRouter:
     api = APIRouter()
-    settings, jobs, catalogs = g.settings, g.jobs, g.catalogs
+    settings, jobs, corpora = g.settings, g.jobs, g.corpora
 
     def submit(owner, kind, label, run, restore=None):
         job = jobs.submit(kind, label, run, owner=owner, restore=restore, device=settings.device)
@@ -329,26 +333,35 @@ def router(g: GuidelineState) -> APIRouter:
     # ------------------------------------------------------------------ guideline spaces and workup
 
     @api.get("/api/guidelines/catalogs")
-    def library(refresh: bool = False):
-        rows = catalogs.list(refresh)
-        return {"catalogs": [{k: v for k, v in row.items() if k != "path"} for row in rows],
+    def library(refresh: bool = False, corpus: str | None = Query(default=None, max_length=64),
+                workup: bool = False):
+        """One guideline source's catalogs (``corpus``; none: the default) and every source the app offers
+        (``corpora``). ``workup``: only sources and catalogs with recommended workup, and by default the first such
+        source (Guideline concordance reporting)."""
+        chosen = corpora.get(corpus, workup=workup)
+        rows = [row for row in chosen.list(refresh) if row["workup_available"] or not workup]
+        return {"corpus": chosen.corpus, "corpora": corpora.describe(workup=workup),
+                "catalogs": [{k: v for k, v in row.items() if k != "path"} for row in rows],
                 "spaces": sum(row["spaces"] for row in rows)}
 
     @api.post("/api/guidelines/retrieve", status_code=202)
     def retrieve(body: SearchRequest, request: Request):
         owner = session_owner(request)
-        paths = catalogs.resolve(body.catalogs)
+        source = corpora.get(body.corpus)
+        paths = source.resolve(body.catalogs)
         worker = g.inference
         # LLM ranking: every TrialSpace candidate is asked about, then the top N kept (llm_decisions).
         llm = search_connection(g, owner, body.candidate_k, body.confirm) if body.scorer == "llm" else None
-        search = {"catalogs": body.catalogs, "top_n": body.top_n, "candidate_k": body.candidate_k,
-                  "scorer": body.scorer}
+        # The source is part of the search (saved with the job; a restored search without one used the default).
+        search = {"corpus": source.corpus, "corpus_label": source.label, "catalogs": body.catalogs,
+                  "top_n": body.top_n, "candidate_k": body.candidate_k, "scorer": body.scorer}
 
         def retrieve_job(progress):
             result = worker.retrieve(body.summary, paths, body.candidate_k if llm else body.top_n, body.candidate_k,
                                      progress)
             if llm:
                 result = g.llm_decisions.rank_guideline_spaces(owner, result, body.top_n, llm, progress)
+            result = mark_workup(result, source, paths)
             result["search"] = search
             return result
 
@@ -363,6 +376,8 @@ def router(g: GuidelineState) -> APIRouter:
         if space_index >= len(spaces):
             raise InputError("The selected guideline space is unavailable.")
         space = spaces[space_index]
+        if space.get("workup_available") is False:
+            raise InputError(NO_WORKUP)
         if not space["diagnostic_workup"]:
             raise InputError("This space has no cataloged diagnostic/workup items.")
         return retrieval, space

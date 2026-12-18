@@ -460,11 +460,16 @@ def load_guideline_catalog(
 
 
 def default_guideline_catalog_root() -> Path:
-    """The site's finalized guideline catalogs: the site config's ``dashboard.guideline_catalogs``, else the data
-    root's ``no_phi/space_paradigms_nccn`` (raises without either)."""
-    from matchminer_ai.site import data_root, load_site_config
+    """The site's finalized guideline catalogs: the site config's ``dashboard.guideline_catalogs``, else the path of
+    the first of its ``dashboard.guideline_corpora`` (the dashboard's default guideline source), else the data root's
+    ``no_phi/space_paradigms_nccn`` (raises without any)."""
+    from matchminer_ai.site import data_root, load_site_config, resolve_hub_value
 
-    value = load_site_config().get("dashboard.guideline_catalogs")
+    site = load_site_config()
+    value = site.get("dashboard.guideline_catalogs")
+    corpora = site.get("dashboard.guideline_corpora", resolve=False)
+    if not value and isinstance(corpora, list) and corpora and isinstance(corpora[0], dict):
+        value = resolve_hub_value(corpora[0].get("path"))
     return (Path(value).expanduser() if value else data_root() / "no_phi" / "space_paradigms_nccn").resolve()
 
 
@@ -478,8 +483,11 @@ def latest_guideline_catalogs(root: str | Path) -> list[dict]:
     ``disease``), the one updated last (``status.json``'s ``updated_utc``) is kept.
     Unreadable or in-progress folders are skipped. Each row has ``disease``,
     ``title``, ``label`` (``source_label``), ``source_kind``, ``version``, ``spaces``,
-    ``updated`` and ``path``; pass the paths to
+    ``workup_available``, ``updated`` and ``path``; pass the paths to
     :func:`load_guideline_catalog`, which verifies the export hashes.
+    ``workup_available`` is False when ``sources.json`` says ``"workup_available": false``
+    (a source with treatment options but no recommended workup, such as DFCI Pathways:
+    its records' ``diagnostic_workup`` lists are empty), else True.
     """
     root = Path(root)
     candidates: dict[str, dict] = {}
@@ -500,6 +508,7 @@ def latest_guideline_catalogs(root: str | Path) -> list[dict]:
                 source_kind=source.get("source_kind"),
                 version=source["version"],
                 spaces=audit["paradigms"],
+                workup_available=source.get("workup_available") is not False,
                 updated=status.get("updated_utc", ""),
                 path=str(folder),
             )

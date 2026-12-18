@@ -7,8 +7,9 @@ mode reads the synthetic population and never a ``phi`` folder.
 
 Paths default to folders under the data root (``matchminer_ai.site.data_root``). Institution-specific values come
 from the site config, read when a value is needed (never at import, so ``--site-config`` applies):
-``dashboard.<mode>.<key>`` for a mode's data (``real`` or ``synthetic``), ``dashboard.guideline_catalogs``, and
-``vertex`` and ``databricks`` for the connection profiles; see the site-config reference in the docs.
+``dashboard.<mode>.<key>`` for a mode's data (``real`` or ``synthetic``), ``dashboard.guideline_corpora`` (else
+``dashboard.guideline_catalogs``), and ``vertex`` and ``databricks`` for the connection profiles; see the site-config
+reference in the docs.
 """
 
 import re
@@ -17,7 +18,7 @@ from pathlib import Path
 
 from matchminer_ai.devices import AUTO, resolve_device
 from matchminer_ai.llm import connections, openrouter
-from matchminer_ai.site import data_root, load_site_config
+from matchminer_ai.site import data_root, load_site_config, resolve_hub_value
 
 
 def data_path(relative):
@@ -40,10 +41,61 @@ POPULATION_ARCHIVE_LIMIT = 8 * 1024**3
 
 
 def default_catalog_root():
-    """The finalized NCCN catalogs both modes use (site config ``dashboard.guideline_catalogs``)."""
+    """The finalized catalogs of a site without ``dashboard.guideline_corpora`` (site config
+    ``dashboard.guideline_catalogs``, else the data root's NCCN catalogs)."""
     from matchminer_ai.trials.guideline_catalog import default_guideline_catalog_root
 
     return default_guideline_catalog_root()
+
+
+# The guideline sources (corpora) the app offers, such as NCCN Guidelines, NCI PDQ and DFCI Pathways: site config
+# ``dashboard.guideline_corpora``, a list of {id, label, path}, the first the default (the Assistant, the MCP server and
+# clients that name none use it). Without it, one corpus of the site's catalog root (default_catalog_root).
+DEFAULT_CORPUS = "default"
+CORPUS_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+CORPUS_KEYS = {"id", "label", "path"}
+
+
+@dataclass(frozen=True)
+class GuidelineCorpus:
+    """One guideline source: the root of its catalogs (``latest_guideline_catalogs``) and how the views name it
+    (``label``; None: from its catalogs' recorded source kind, ``services.Catalogs.label``)."""
+    id: str
+    label: str | None
+    path: Path
+
+
+def parse_guideline_corpora(entries) -> tuple[GuidelineCorpus, ...]:
+    """The site config's ``dashboard.guideline_corpora`` entries (unresolved: a path may be a Hub reference) as
+    corpora; ``ValueError`` names what is wrong."""
+    what = "dashboard.guideline_corpora"
+    if not isinstance(entries, list) or not entries:
+        raise ValueError(f"{what} must list at least one guideline source as {{id, label, path}}.")
+    corpora, seen = [], set()
+    for number, entry in enumerate(entries, 1):
+        if not isinstance(entry, dict) or not set(entry) <= CORPUS_KEYS:
+            raise ValueError(f"{what} entry {number} must be a mapping of id, label and path only.")
+        key, label, path = entry.get("id"), entry.get("label"), entry.get("path")
+        if not isinstance(key, str) or not CORPUS_ID.fullmatch(key):
+            raise ValueError(f"{what} entry {number} needs an id of letters, digits, '.', '_' or '-' (at most 64).")
+        if key in seen:
+            raise ValueError(f"{what} lists the id {key!r} twice.")
+        if label is not None and (not isinstance(label, str) or not label.strip()):
+            raise ValueError(f"{what} entry {key!r}: the label must be text (or left out).")
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError(f"{what} entry {key!r} needs a path (a folder, or an hf:// folder reference).")
+        seen.add(key)
+        corpora.append(GuidelineCorpus(key, label.strip() if label else None,
+                                       Path(resolve_hub_value(path.strip())).expanduser().resolve()))
+    return tuple(corpora)
+
+
+def default_guideline_corpora() -> tuple[GuidelineCorpus, ...]:
+    """The site's guideline sources (``dashboard.guideline_corpora``), else one of the site's catalog root."""
+    configured = load_site_config().get("dashboard.guideline_corpora", resolve=False)
+    if configured is None:
+        return (GuidelineCorpus(DEFAULT_CORPUS, None, default_catalog_root()),)
+    return parse_guideline_corpora(configured)
 
 
 def default_population_duckdb():
@@ -214,8 +266,10 @@ class Settings:
     phi: bool = False
     # The default connection; a task's own connection overrides it (task_connections, for_task).
     llm_backend: str = field(default_factory=default_backend)
-    # Both modes use the same finalized NCCN catalogs.
-    catalog_root: Path = field(default_factory=default_catalog_root)
+    # The guideline sources (GuidelineCorpus each; the first is the default). None: one source of ``catalog_root``
+    # when it is given, else the site's (default_guideline_corpora). ``catalog_root`` is then the default source's root.
+    catalog_root: Path | None = None
+    guideline_corpora: tuple[GuidelineCorpus, ...] | None = None
     endpoint: str = "http://localhost:8000/v1"
     model: str = "Qwen/Qwen3.8-27B-FP8"
     tokenizer: str = "Qwen/Qwen3.8-27B-FP8"
@@ -261,6 +315,19 @@ class Settings:
 
     def __post_init__(self):
         self.task_connections = migrate_task_connections(self.task_connections)
+        if self.guideline_corpora is None:
+            self.guideline_corpora = (default_guideline_corpora() if self.catalog_root is None
+                                      else (GuidelineCorpus(DEFAULT_CORPUS, None, Path(self.catalog_root)),))
+        self.guideline_corpora = tuple(self.guideline_corpora)
+        if not self.guideline_corpora or len({c.id for c in self.guideline_corpora}) != len(self.guideline_corpora):
+            raise ValueError("Give at least one guideline source, each with its own id.")
+        self.catalog_root = Path(self.guideline_corpora[0].path)
+        for corpus in self.guideline_corpora:
+            # Guideline catalogs hold no patient data, so real mode may read a no_phi folder; synthetic mode never
+            # reads a phi folder.
+            if not self.phi and mode_side_error(False, corpus.path):
+                raise ValueError(f"Synthetic mode never uses a phi folder: choose another folder for the guideline "
+                                 f"source {corpus.id!r}.")
         if self.cache is None:
             self.cache = data_path(PHI_CACHE if self.phi else NO_PHI_CACHE)
         self.cache = Path(self.cache)

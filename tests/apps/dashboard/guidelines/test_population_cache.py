@@ -194,8 +194,10 @@ def test_cached_population_routes_load_notes_only_for_matched_patients(built, tm
                        "min_reasonableness": kwargs["min_reasonableness"]}
 
     monkeypatch.setattr("matchminer_ai.matching.retrieve_guideline_patients", retrieve)
+    from dataclasses import replace
+
     catalog(tmp_path / "catalogs")
-    settings.catalog_root = tmp_path / "catalogs"
+    settings = replace(settings, catalog_root=tmp_path / "catalogs", guideline_corpora=None)
     client = make_client(settings)
     assert client.get("/api/population").json()["defaults"]["cache"] == str(output)
     assert client.get("/api/population/cache").json()["notes"] == 6

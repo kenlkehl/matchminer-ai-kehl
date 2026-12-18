@@ -6,7 +6,7 @@ import pytest
 from matchminer_ai.apps.dashboard.guidelines.services import Catalogs, InputError, display_considerations, parse_upload
 from matchminer_ai.apps.dashboard.guidelines.settings import Settings
 
-from .conftest import FakeInference, catalog, peer, wait
+from .conftest import FakeInference, WorkupInference, catalog, job, peer, wait
 
 
 @pytest.fixture
@@ -42,6 +42,91 @@ def test_pdq_derived_catalogs_are_labeled_by_their_recorded_source(tmp_path):
     assert [s["label"] for s in shown.source] == ["Derived from PDQ®: Cervical (PDQ®)", "NCCN Cervical"]
 
 
+def test_guideline_sources_from_the_site_config_and_their_fallback(tmp_path, site_config):
+    """dashboard.guideline_corpora lists the sources (the first is the default); without it, one source of the
+    catalog root. Synthetic mode refuses a source in a phi folder; real mode may read no_phi catalogs."""
+    import yaml
+
+    from matchminer_ai.apps.dashboard.guidelines.settings import DEFAULT_CORPUS, GuidelineCorpus
+
+    root = tmp_path / "data" / "no_phi" / "space_paradigms_nccn"
+    fallback = Settings(device="cpu").guideline_corpora
+    assert fallback == (GuidelineCorpus(DEFAULT_CORPUS, None, root.resolve()),)
+
+    def configure(entries):
+        values = yaml.safe_load(site_config.read_text())
+        values.setdefault("dashboard", {})["guideline_corpora"] = entries
+        site_config.write_text(yaml.safe_dump(values))
+
+    configure([{"id": "nccn", "label": "NCCN Guidelines", "path": str(tmp_path / "no_phi" / "nccn")},
+               {"id": "dfci_pathways", "path": str(tmp_path / "no_phi" / "pathways")}])
+    settings = Settings(device="cpu")
+    assert [(c.id, c.label) for c in settings.guideline_corpora] == [("nccn", "NCCN Guidelines"),
+                                                                     ("dfci_pathways", None)]
+    assert settings.catalog_root == (tmp_path / "no_phi" / "nccn").resolve()
+    for bad in ([], [{"id": "a b", "path": "x"}], [{"id": "a", "path": "x"}, {"id": "a", "path": "y"}],
+                [{"id": "a"}], [{"id": "a", "path": "x", "extra": 1}]):
+        configure(bad)
+        with pytest.raises(ValueError, match="guideline_corpora"):
+            Settings(device="cpu")
+    phi = [GuidelineCorpus("nccn", None, tmp_path / "phi" / "catalogs")]
+    with pytest.raises(ValueError, match="phi folder"):
+        Settings(device="cpu", guideline_corpora=phi)
+    no_phi = [GuidelineCorpus("nccn", None, tmp_path / "no_phi" / "catalogs")]
+    assert Settings(phi=True, device="cpu", guideline_corpora=no_phi, population_duckdb=tmp_path / "phi" / "db",
+                    extraction_records=tmp_path / "phi" / "records", cache=tmp_path / "phi" / "cache")
+
+
+def test_guideline_sources_and_catalogs_without_workup(tmp_path, make_client):
+    """Each source lists its own catalogs (ids differ across sources); a catalog whose sources.json says
+    workup_available: false (DFCI Pathways) is searchable, its spaces are marked, and workup-based views refuse it."""
+    import json
+
+    from matchminer_ai.apps.dashboard.guidelines.settings import GuidelineCorpus
+
+    catalog(tmp_path / "nccn", "breast")
+    pathways = catalog(tmp_path / "pathways", "breast")
+    (pathways / "sources.json").write_text(json.dumps({
+        "disease": "breast", "title": "Breast", "version": "2026-12", "source_kind": "dfci_pathways",
+        "workup_available": False}))
+    class PathwaysInference(WorkupInference):
+        def retrieve(self, summary, paths, top_n, candidate_k, progress):
+            return {"summary": summary, "spaces": [{"name": "Fabricated space", "source": {"disease": "breast"},
+                                                    "diagnostic_workup": [], "treatment_options": []}]}
+
+    inference = PathwaysInference()
+    settings = Settings(device="cpu", guideline_corpora=(
+        GuidelineCorpus("nccn", "NCCN Guidelines", tmp_path / "nccn"),
+        GuidelineCorpus("dfci_pathways", None, tmp_path / "pathways")))
+    client = make_client(settings, inference)
+    default = client.get("/api/guidelines/catalogs").json()
+    assert default["corpus"] == "nccn" and default["catalogs"][0]["workup_available"] is True
+    assert default["corpora"] == [
+        {"id": "nccn", "label": "NCCN Guidelines", "workup": True, "catalogs": 1, "spaces": 2},
+        {"id": "dfci_pathways", "label": "DFCI Pathways", "workup": False, "catalogs": 1, "spaces": 2}]
+    listed = client.get("/api/guidelines/catalogs", params={"corpus": "dfci_pathways"}).json()
+    assert listed["corpus"] == "dfci_pathways" and listed["catalogs"][0]["workup_available"] is False
+    pathways_id = listed["catalogs"][0]["id"]
+    assert pathways_id != default["catalogs"][0]["id"]  # the same folder name in two sources
+    workup = client.get("/api/guidelines/catalogs", params={"workup": True}).json()
+    assert [c["id"] for c in workup["corpora"]] == ["nccn"]
+    assert client.get("/api/guidelines/catalogs", params={"corpus": "dfci_pathways", "workup": True}).status_code == 400
+    assert client.get("/api/guidelines/catalogs", params={"corpus": "other"}).status_code == 400
+    # A search in one source: its search names it, its spaces say whether the catalog has workup.
+    done = job(client, "/api/guidelines/retrieve", {"summary": "Fabricated", "corpus": "dfci_pathways",
+                                                   "catalogs": [pathways_id]})
+    assert done["result"]["search"]["corpus"] == "dfci_pathways"
+    assert done["result"]["spaces"][0]["workup_available"] is False
+    response = client.post("/api/guidelines/workup", json={"text": "Fabricated note", "retrieval_job_id": done["id"],
+                                                           "space_index": 0})
+    assert response.status_code == 400 and "no recommended workup" in response.json()["error"]
+    assert client.post("/api/guidelines/retrieve", json={
+        "summary": "Fabricated", "catalogs": [pathways_id]}).status_code == 400  # not the default source's catalog
+    # Guideline concordance reporting reviews workup: not a catalog without it.
+    response = client.get("/api/population/spaces", params={"catalog_id": pathways_id})
+    assert response.status_code == 400 and "no recommended workup" in response.json()["error"]
+
+
 def test_category_display_clarifies_absence_without_rewriting_evidence():
     import pandas as pd
 
@@ -66,7 +151,8 @@ def test_retrieval_defaults_parameters_and_session_isolation(setup):
     b = peer(a)
     # The default search reranks five candidates and returns one space.
     default = a.post("/api/guidelines/retrieve", json={"summary": "Synthetic"}).json()["job"]
-    assert wait(a, default["id"])["result"]["search"] == {"catalogs": [], "top_n": 1, "candidate_k": 5,
+    assert wait(a, default["id"])["result"]["search"] == {"corpus": "default", "corpus_label": "Guidelines",
+                                                          "catalogs": [], "top_n": 1, "candidate_k": 5,
                                                           "scorer": "decision_model"}
     assert inference.calls[0][2:] == (1, 5)
     info = a.get("/api/guidelines/catalogs").json()

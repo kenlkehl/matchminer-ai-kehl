@@ -95,9 +95,10 @@ folder the revision does not have reads as a missing path, so that feature is un
   and folders of the dataset. A new extraction store in another folder is a change of that line.
 - `dashboard.synthetic.biliary_synthetic_notes`: the dataset's `examples/biliary_patient_notes.csv`, Patient-centric
   search's biliary example case beside the SCLC demo.
-- `dashboard.guideline_catalogs`: the dataset's `guideline_catalogs/pdq/`, the NCI PDQ catalogs, shown in the
-  Patient-centric Guidelines sub-tab and Guideline concordance reporting. While the dataset has none, both are
-  hidden. Catalogs derived from licensed guidelines (NCCN) must never be published there.
+- `dashboard.guideline_corpora`: one [guideline source](dashboard.md#guideline-sources), NCI PDQ (id `pdq`), the
+  dataset's `guideline_catalogs/pdq/`, shown in the Patient-centric Guidelines sub-tab and Guideline concordance
+  reporting with no source choice. While the dataset has none, both are hidden. Catalogs derived from licensed
+  guidelines (NCCN) must never be published there.
 - `dashboard.synthetic.local_server`: the only model connection, started once the decision model has loaded: vLLM
   serving Nemotron 3.5 Super NVFP4 (below).
 - `dashboard.synthetic.frame_ancestors`: `https://huggingface.co`, so the Space page can show the app.

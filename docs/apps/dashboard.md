@@ -45,7 +45,8 @@ TrialSpace model and says so on Data and models if they differ.
   the Patient-centric Trials view. **Trial management** opens a sidebar beside the groups for the trials' enrollment
   slots, edited criteria, subcohorts and group placements (see [Trial management](#trial-management) below); each
   group row shows its slots.
-- **Guideline concordance reporting:** load a population, choose a guideline space, fetch its matching patients (TrialSpace and the
+- **Guideline concordance reporting:** load a population, choose a guideline space (of a [guideline source](#guideline-sources)
+  with recommended workup), fetch its matching patients (TrialSpace and the
   decision model's reasonableness, 0.75 by default, or the LLM's reasonableness answer), and check guideline concordance across the
   cohort (full-note review, compiled extraction queries, or the SQL agent over extraction records). Drill into a
   workup item or a patient, and export the cohort and its results. In synthetic mode the sample comes from
@@ -65,8 +66,9 @@ TrialSpace model and says so on Data and models if they differ.
     filters), in order (see [Downloads](#downloads)): the PDF has the search, the patient's summary, a results table
     and a section per trial (its facts, scores, the LLM's reasons in LLM mode, all key criteria); the CSV has one row
     per trial.
-  - *Guidelines:* guideline spaces for the patient's summary (TrialSpace's candidates ranked by the decision model
-    or the LLM), their workup and treatment menus with sources, a workup review, and a Markdown report.
+  - *Guidelines:* guideline spaces for the patient's summary in the chosen [guideline source](#guideline-sources)
+    (TrialSpace's candidates ranked by the decision model or the LLM), their workup and treatment menus with sources,
+    a workup review, and a Markdown report.
   - *Structured data:* the clinical facts extracted from the notes, patient level or note by note, each with its
     quotes and its raw JSON (each item, each note's record, the patient record). Imaging, labs and counseling are
     extracted note by note; Patient level lists each study or test once, merged from the notes in code.
@@ -134,6 +136,41 @@ with `'`.
 In real mode the files hold patient information: every PDF page carries the site's confidentiality notice, file
 names begin with `phi-`, and a Trials file's name leaves out the patient's ID (`phi-trials-<date>-<time>`). As with
 the population export, the app keeps no copy and logs no content.
+
+## Guideline sources
+
+The Patient-centric Guidelines sub-tab and Guideline concordance reporting read finalized guideline catalogs (the
+latest complete, audited catalog of each disease under a root: `trials.latest_guideline_catalogs`). A site may offer
+several sources of them, the site config's `dashboard.guideline_corpora`, a list of `id`, `label` and `path` whose
+first entry is the default:
+
+```yaml
+dashboard:
+  guideline_corpora:
+    - {id: nccn, label: NCCN Guidelines, path: /srv/mmai/data/no_phi/space_paradigms_nccn}
+    - {id: pdq, label: NCI PDQ, path: /srv/mmai/data/no_phi/pdq/catalogs}
+    - {id: dfci_pathways, label: DFCI Pathways, path: /srv/mmai/data/no_phi/dfci_pathways}
+```
+
+Without it there is one source, `dashboard.guideline_catalogs` (else the data root's NCCN catalogs), named "NCI PDQ"
+when its catalogs were built from PDQ summaries, else "Guidelines". The Hugging Face Space lists NCI PDQ only.
+Synthetic mode refuses a source under a `phi` folder.
+
+- **Choosing:** with more than one source, a **Guideline source** select comes before the guideline collection;
+  changing it starts the collection choice over. Results name their source, and say so when another source is
+  selected since. A search saved with the session keeps its source (one saved without it searched the default).
+- **Sources without recommended workup:** a catalog whose `sources.json` records `"workup_available": false`, such
+  as DFCI Pathways (clinical spaces with their regimens, on pathway or chosen off pathway, and no workup yet), is
+  searched like the others. Its spaces open on their treatment options and say that the source has no recommended
+  workup, in place of the workup review. Guideline concordance reporting reviews workup, so it offers only sources
+  and catalogs with it (and the tab shows only when one exists).
+- **Assistant and MCP:** the Assistant searches the default source. The MCP server's `guideline_spaces` takes an
+  optional `corpus`, one of `overview`'s `guideline_sources`.
+- **API:** `GET /api/guidelines/catalogs?corpus=<id>` returns that source's catalogs (`catalogs`, `spaces`, `corpus`)
+  and every source (`corpora`: `id`, `label`, `workup`, `catalogs`, `spaces`); `workup=true` lists only sources and
+  catalogs with workup, defaulting to the first such source. `POST /api/guidelines/retrieve` takes `corpus` (default:
+  the first) with `catalogs`, that source's catalog ids (empty: all of them); catalog ids differ across sources. The
+  frontend names a source only to a server that lists them.
 
 ## Trial management
 
@@ -324,8 +361,8 @@ mode: it reaches connectors over the internet, and real mode serves on this mach
 
 | Tool | What it does |
 | --- | --- |
-| `overview` | Start here: the mode and its data (counts, centers, cancer-type filter keys, the record store, guideline catalogs), which tools are available, how to read the decision model's answers, the trial management file's state. Also the resource `matchminer://overview` |
-| `search_trials`, `match_trials`, `trial_details`, `search_patients`, `match_patients`, `patient_details`, `score_pairs`, `guideline_spaces` | The [Assistant's tools](#assistant), run the same way on the server: TrialSpace retrieval, the decision model (the only scorer here; the LLM scorer is the client's own model, below) and lookups. `match_trials`, `match_patients` and `score_pairs` take `requirements`, the [Match requirements](#match-requirements) (default: reasonable consideration and no likely common exclusion; `[]` for none) |
+| `overview` | Start here: the mode and its data (counts, centers, cancer-type filter keys, the record store, guideline catalogs and `guideline_sources`), which tools are available, how to read the decision model's answers, the trial management file's state. Also the resource `matchminer://overview` |
+| `search_trials`, `match_trials`, `trial_details`, `search_patients`, `match_patients`, `patient_details`, `score_pairs`, `guideline_spaces` | The [Assistant's tools](#assistant), run the same way on the server: TrialSpace retrieval, the decision model (the only scorer here; the LLM scorer is the client's own model, below) and lookups. `match_trials`, `match_patients` and `score_pairs` take `requirements`, the [Match requirements](#match-requirements) (default: reasonable consideration and no likely common exclusion; `[]` for none). `guideline_spaces` takes `corpus`, a [guideline source](#guideline-sources) id (default: the first) |
 | `screen_records` | Screen with structured data for a cohort's own criteria, on queries already compiled and cached by the dashboard (writing a query needs an LLM, so this server writes none); lines without a cached query are listed under `not_compiled` |
 | `llm_decision_prompt` | The LLM decision checks of one pair: the match-label request (five yes/no labels under their JSON schema, combined into the 0-6 score) and the common-exclusion request (an answer ending in Yes! or No!) |
 | `criteria_check_prompt` | The per-criterion LLM checks of one pair: one request per tagged criteria line (up to 10 per call) and the answer's JSON schema |
@@ -453,7 +490,8 @@ Paths come from the command line, `MMAI_DASH_*` variables (for example `MMAI_DAS
 | `dashboard.synthetic.trial_cohorts`, `dashboard.synthetic.trial_tables` | synthetic | the run's corpus cohorts and trial tables | Another trial set: a cohort table (or corpus JSON lines) and trial tables merged by `nct_id`; cohorts without the round's vectors are embedded at startup (`--embedding-device`) |
 | `dashboard.synthetic.trial_vectors` | synthetic | none | Published TrialSpace vectors of that trial set's cohorts (the store's own `cohort_vectors_*.npz` format, `vectors.write_vectors`), taken at startup when the round's encoder made them; cohorts they lack are embedded |
 | `dashboard.real.population_cache` | real | beside the population database | The real patients (see below) |
-| `dashboard.guideline_catalogs` | both | `no_phi/space_paradigms_nccn` | Finalized guideline catalogs; without any, the Guidelines sub-tab and Guideline concordance reporting are hidden |
+| `dashboard.guideline_corpora` | both | one source of `dashboard.guideline_catalogs` | The [guideline sources](#guideline-sources) (`id`, `label`, `path` each; the first is the default) |
+| `dashboard.guideline_catalogs` | both | `no_phi/space_paradigms_nccn` | Without `guideline_corpora`: the finalized guideline catalogs; without any, the Guidelines sub-tab and Guideline concordance reporting are hidden |
 
 **Published data.** A site config value may name a file or folder on the Hugging Face Hub at a pinned revision,
 `hf://datasets/<org>/<name>@<revision>/<path>`; the app reads it from the Hugging Face cache, downloading it on first

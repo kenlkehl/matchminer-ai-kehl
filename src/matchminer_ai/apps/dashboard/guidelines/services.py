@@ -12,16 +12,28 @@ from tempfile import TemporaryDirectory
 import pandas as pd
 
 from matchminer_ai.patients.workup import is_history_and_physical
-from matchminer_ai.trials.guideline_catalog import latest_guideline_catalogs, source_label
+from matchminer_ai.trials.guideline_catalog import PDQ_SOURCE_KIND, latest_guideline_catalogs, source_label
 
 from ..core.errors import InputError  # noqa: F401  (raised here; imported from here by the routes)
+from .settings import DEFAULT_CORPUS
+
+# How a source without a configured label is named, by its catalogs' recorded source kind (all of one kind).
+SOURCE_KIND_LABELS = {PDQ_SOURCE_KIND: "NCI PDQ", "dfci_pathways": "DFCI Pathways"}
+NO_WORKUP = "This guideline source has no recommended workup."
 
 
 class Catalogs:
-    """Discover complete editions; validate their export hashes in the public loader."""
+    """One guideline source's (corpus's) catalogs: discover complete editions; validate their export hashes in the
+    public loader.
 
-    def __init__(self, root):
+    A catalog's id is a hash of the source's id and the catalog's folder under the source's root, so ids differ
+    across sources. Each row also names its source (``corpus``) and whether it has recommended workup
+    (``workup_available``, from ``latest_guideline_catalogs``)."""
+
+    def __init__(self, root, corpus=DEFAULT_CORPUS, label=None):
         self.root = Path(root)
+        self.corpus = corpus
+        self.configured_label = label
         self.lock = threading.Lock()
         self.rows = []
         self.expires = 0
@@ -32,14 +44,27 @@ class Catalogs:
                 return list(self.rows)
             # One completed catalog per disease, the latest run (the package's discovery rule).
             self.rows = [
-                {"id": hashlib.sha256(str(Path(row["path"]).relative_to(self.root)).encode()).hexdigest()[:20],
-                 **row}
+                {"id": hashlib.sha256(f"{self.corpus}/{Path(row['path']).relative_to(self.root)}".encode())
+                 .hexdigest()[:20], "corpus": self.corpus, **row}
                 for row in latest_guideline_catalogs(self.root)
             ]
             self.expires = time.monotonic() + 60
             return list(self.rows)
 
+    @property
+    def label(self):
+        """The site config's label, else "NCI PDQ" or "DFCI Pathways" when every catalog records that source kind,
+        else "Guidelines"."""
+        if self.configured_label:
+            return self.configured_label
+        kinds = {row.get("source_kind") for row in self.list()}
+        return SOURCE_KIND_LABELS.get(kinds.pop(), "Guidelines") if len(kinds) == 1 else "Guidelines"
+
+    def has_workup(self):
+        return any(row["workup_available"] for row in self.list())
+
     def resolve(self, selected):
+        """The catalog folders of the selected ids (none selected: every catalog of this source)."""
         rows = self.list()
         available = {r["id"]: r for r in rows}
         if selected and any(key not in available for key in selected):
@@ -50,6 +75,83 @@ class Catalogs:
         if not paths:
             raise InputError("No completed catalogs are available yet.")
         return paths
+
+    def describe(self):
+        """This source as ``/api/guidelines/catalogs`` lists it."""
+        rows = self.list()
+        return {"id": self.corpus, "label": self.label, "workup": any(r["workup_available"] for r in rows),
+                "catalogs": len(rows), "spaces": sum(r["spaces"] for r in rows)}
+
+
+class Corpora:
+    """The guideline sources the app offers (``Settings.guideline_corpora``), each a ``Catalogs``. The first is the
+    default: the Assistant, the MCP server and clients that name no source use it."""
+
+    def __init__(self, corpora):
+        self.items = [Catalogs(c.path, c.id, c.label) for c in corpora]
+        self.by_id = {c.corpus: c for c in self.items}
+
+    @property
+    def default(self):
+        return self.items[0]
+
+    def get(self, corpus=None, *, workup=False):
+        """The named source (none: the default; with ``workup``, the first source with workup). ``InputError`` for a
+        source the app does not offer, or (``workup``) one without recommended workup."""
+        if not corpus:
+            if not workup:
+                return self.default
+            found = next((c for c in self.items if c.has_workup()), None)
+            if found is None:
+                raise InputError("No guideline source has recommended workup.")
+            return found
+        found = self.by_id.get(corpus)
+        if found is None:
+            raise InputError("This guideline source is not offered by this dashboard. Reload the page.")
+        if workup and not found.has_workup():
+            raise InputError(NO_WORKUP)
+        return found
+
+    def describe(self, *, workup=False):
+        """Each source's id, label, whether it has workup, and its catalog and space counts (``workup``: only the
+        sources with workup)."""
+        views = [c.describe() for c in self.items]
+        return [v for v in views if v["workup"]] if workup else views
+
+    def find(self, catalog_id):
+        """The source and catalog row of a catalog id (ids are unique across sources)."""
+        for catalogs in self.items:
+            for row in catalogs.list():
+                if row["id"] == catalog_id:
+                    return catalogs, row
+        raise InputError("A selected catalog is no longer available. Refresh the library.")
+
+    def resolve_workup(self, catalog_id):
+        """One catalog's folder for a workup review (Guideline concordance reporting); ``InputError`` for a catalog
+        without recommended workup."""
+        _, row = self.find(catalog_id)
+        if not row["workup_available"]:
+            raise InputError(NO_WORKUP)
+        return [row["path"]]
+
+    def available(self):
+        return any(c.list() for c in self.items)
+
+    def workup_available(self):
+        return any(c.has_workup() for c in self.items)
+
+
+def mark_workup(result, catalogs, paths):
+    """Mark each space of a guideline search (``Inference.retrieve``'s result over ``paths`` of ``catalogs``) with
+    whether its catalog has recommended workup (``workup_available``), by its source's disease (a source has one
+    catalog per disease)."""
+    chosen = {str(p) for p in paths}
+    by_disease = {row["disease"]: row["workup_available"] for row in catalogs.list() if row["path"] in chosen}
+    for space in result.get("spaces") or []:
+        source = space.get("source") if isinstance(space.get("source"), dict) else {}
+        space["workup_available"] = bool(by_disease.get(source.get("disease"), True)
+                                         and source.get("workup_available") is not False)
+    return result
 
 
 def pdf_pages(content):
