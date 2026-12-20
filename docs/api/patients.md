@@ -65,9 +65,8 @@ treatment. Suspected progression or recurrence counts as progression; a suspecte
 The complete summary holds the cancer-history fields (age, sex, cancer type, histology, current extent, biomarkers,
 treatment history; one block per active cancer) and ends with the boilerplate section. Current extent is the present
 picture in a few sentences (about 100 words at most): the extent, the current sites of disease, the status at the latest
-assessment with its date, and the latest tumor marker value and trend. Each update rewrites it with new findings
-instead of appending them, and condenses a prior summary's extent that lists past scans. Before 2026-12-20 the prompt
-did not say so, and over a long record the section could grow into a log of every scan, pushing a summary past
+assessment with its date, and the latest tumor marker value and trend; it is not a log of past scans. Before 2026-12-20
+the prompt set no such limit, and over a long record the section could grow into a log of every scan, pushing a summary past
 TrialSpace's input limit (see [long patient summaries](embedding.md#long-patient-summaries)).
 
 ```text

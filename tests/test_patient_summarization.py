@@ -362,16 +362,13 @@ def test_get_serial_patient_prompt_includes_prior_summary_and_chunk_text():
 
 
 def test_serial_prompt_keeps_current_extent_to_the_present_picture():
-    """Current extent is rewritten at each update, not appended to, so it does not grow into a log of scans."""
+    """Current extent stays short and current, so it does not grow into a log of scans."""
     from matchminer_ai.patients.prompt_builder import load_prompt_text
 
     primer = load_prompt_text("patient.serial.user.primer.txt")
-    question = load_prompt_text("patient.serial.user.question.txt")
     rule = next(line for line in primer.splitlines() if line.startswith("Current extent: (patient's"))
-    assert "about 100 words at most" in rule and "not a log of past scans" in rule
-    assert "instead of appending them" in rule and "condense it" in rule
-    assert "lesion measurements or SUV values" in rule and "most recent value and its trend" in rule
-    assert "rewrite it with the new findings rather than appending them" in question
+    assert "about 100 words at most" in rule and "not, however, a log of past scans" in rule
+    assert "most recent value and its trend" in rule
     example = primer.split("Here is an example of the desired output format:", 1)[1]
     extent = next(line for line in example.splitlines() if line.startswith("Current extent:"))
     assert 5 < len(extent.split()) <= 30
