@@ -367,7 +367,8 @@ def test_serial_prompt_keeps_current_extent_to_the_present_picture():
 
     primer = load_prompt_text("patient.serial.user.primer.txt")
     rule = next(line for line in primer.splitlines() if line.startswith("Current extent: (patient's"))
-    assert "about 100 words at most" in rule and "not, however, a log of past scans" in rule
+    assert "about 100 words at most" in rule and "not, however, a log of past scans" in rule.lower()
+    assert "without just appending each new restaging scan" in rule.lower()
     assert "most recent value and its trend" in rule
     example = primer.split("Here is an example of the desired output format:", 1)[1]
     extent = next(line for line in example.splitlines() if line.startswith("Current extent:"))
