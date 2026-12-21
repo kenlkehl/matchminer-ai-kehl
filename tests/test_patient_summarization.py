@@ -375,6 +375,16 @@ def test_serial_prompt_keeps_current_extent_to_the_present_picture():
     assert 5 < len(extent.split()) <= 30
 
 
+def test_serial_prompt_keeps_treatment_lines_to_a_cycle_count():
+    """A regimen's line gives its cycle count, so it does not grow into a log of every administration."""
+    from matchminer_ai.patients.prompt_builder import load_prompt_text
+
+    primer = load_prompt_text("patient.serial.user.primer.txt")
+    rule = next(line for line in primer.splitlines() if line.startswith("Treatment history: (anti-cancer"))
+    assert "Do NOT write one line per cycle" in rule
+    assert "give the cycle count" in rule and "do NOT list every single administration" in rule
+
+
 def test_build_prompt_worker_leaves_response_token_margin(monkeypatch):
     """Leave a small generation margin for remote chat-template token drift."""
 

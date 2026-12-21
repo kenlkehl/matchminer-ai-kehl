@@ -77,7 +77,8 @@ ECOG 1. Chronic kidney disease. Remote inactive prostate cancer.
 ```
 
 - **Treatment history** lists anti-cancer treatment only, one line per regimen (dates, agents, cycles, best
-  response). Each update carries every earlier regimen forward.
+  response). Each update carries every earlier regimen forward. A line gives the regimen's cycle count (eg "cycle 4
+  as of 3/2021"), not each administration, hold or dose change.
 - **Other relevant history** records, with dates, the evidence for the general criteria most trials share:
   performance status, measurable disease, brain and other CNS metastases and their treatment, the most recent
   routine labs (blood counts, coagulation, kidney and liver function), ejection fraction and QTc, toxicities of
