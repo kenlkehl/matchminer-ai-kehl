@@ -24,7 +24,7 @@ python -m matchminer_ai.evaluation.grand_retro.run --root <data root>/phi/grand_
     --sample-patients 100 --llm-url http://<server>:8000/v1 --device cuda:1
 ```
 
-Without `--sample-patients` every eligible patient is included. `--stages` picks stages (comma-separated) and
+Without `--sample-patients` every eligible patient is included. With `--sample-part k` as well, the patients are put in one seeded random order and part k is its k-th block of N, so parts 0, 1, ... never share a patient (a second sample of the same size is `--sample-part 1` in a new run folder). `--stages` picks stages (comma-separated) and
 `--until` stops after one. Each stage writes a path-free `stage_receipt.json` last, is skipped once complete,
 refuses to overwrite a stage made with other settings, and resumes from its checkpoints. The LLM is any
 OpenAI-compatible server approved for PHI; its model is read from `/v1/models` unless `--llm-model` names it.

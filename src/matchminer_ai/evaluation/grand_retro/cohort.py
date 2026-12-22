@@ -75,8 +75,19 @@ def timepoints_from_notes(clinical: pd.DataFrame) -> pd.DataFrame:
             .groupby(["dfci_mrn", "timepoint_date"]).size().rename("n_clinical_notes").reset_index())
 
 
-def sample_patients(patients, sample: int | None, seed: int) -> np.ndarray:
+def sample_patients(patients, sample: int | None, seed: int, part: int | None = None) -> np.ndarray:
+    """A seeded random sample of ``sample`` patients (all of them without ``sample``).
+
+    With ``part`` (0, 1, ...), the patients are put in one seeded random order and part k is its k-th block of
+    ``sample``, so different parts never share a patient and a later part adds new patients to an earlier one's."""
     patients = np.sort(np.asarray(patients, dtype=np.int64))
+    if part is not None:
+        if sample is None or sample < 1 or part < 0:
+            raise ValueError("a sample part needs a positive sample size and a part number from 0")
+        chosen = np.random.default_rng(seed).permutation(patients)[part * sample:(part + 1) * sample]
+        if not len(chosen):
+            raise ValueError(f"part {part} of {sample} is past the {len(patients)} patients")
+        return np.sort(chosen)
     if sample is None or sample >= len(patients):
         return patients
     return np.sort(np.random.default_rng(seed).choice(patients, size=int(sample), replace=False))
@@ -124,7 +135,7 @@ def finish_batch_notes(frame: pd.DataFrame, timepoints: pd.DataFrame) -> pd.Data
 
 
 def build_cohort(root, *, sample: int | None = None, seed: int = 23, batch_patients: int = 500,
-                 threads: int = 12, batch_order: str = "random") -> dict:
+                 threads: int = 12, batch_order: str = "random", sample_part: int | None = None) -> dict:
     """Run the stage into ``root/cohort``; returns its receipt."""
     if batch_order not in BATCH_ORDERS:
         raise ValueError(f"batch_order must be one of {BATCH_ORDERS}")
@@ -134,6 +145,8 @@ def build_cohort(root, *, sample: int | None = None, seed: int = 23, batch_patie
                 "inputs": {s: file_stamp(p) for s, p in files.items()}}
     if batch_order != "random":           # absent for random, so earlier runs' identities are unchanged
         identity["batch_order"] = batch_order
+    if sample_part is not None:           # likewise absent without a part
+        identity["sample_part"] = sample_part
     out = stage_dir(root, COHORT)
 
     def work():
@@ -143,7 +156,7 @@ def build_cohort(root, *, sample: int | None = None, seed: int = 23, batch_patie
         con = _connect(threads, temp / "duckdb")
         log("Listing patients with clinical notes in the window")
         all_patients = window_patients(con, files[d.TIMEPOINT_SOURCE])
-        chosen = sample_patients(all_patients, sample, seed)
+        chosen = sample_patients(all_patients, sample, seed, sample_part)
         sizes = window_days(con, files[d.TIMEPOINT_SOURCE]) if batch_order == "longest_first" else None
         batch_of = assign_batches(chosen, batch_patients, seed, sizes)
         log(f"{len(all_patients)} patients have clinical notes in the window; {len(chosen)} selected, "

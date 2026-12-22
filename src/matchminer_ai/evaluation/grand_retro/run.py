@@ -40,6 +40,9 @@ def parse_args(argv=None):
     p.add_argument("--until", choices=STAGES, help="stop after this stage")
     # cohort
     p.add_argument("--sample-patients", type=int, help="a seeded random sample of this many patients")
+    p.add_argument("--sample-part", type=int,
+                   help="with --sample-patients N: part k (0, 1, ...) of one seeded random order, cut into blocks of "
+                        "N, so different parts never share a patient")
     p.add_argument("--seed", type=int, default=23)
     p.add_argument("--batch-patients", type=int, default=500)
     p.add_argument("--batch-order", choices=["random", "longest_first"], default="random",
@@ -123,7 +126,7 @@ def main(argv=None) -> int:
 
             receipt = build_cohort(root, sample=args.sample_patients, seed=args.seed,
                                    batch_patients=args.batch_patients, threads=args.threads,
-                                   batch_order=args.batch_order)
+                                   batch_order=args.batch_order, sample_part=args.sample_part)
         elif name == SUMMARIES:
             from .summaries import build_summaries
 
