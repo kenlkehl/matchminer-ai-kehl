@@ -1494,6 +1494,8 @@
       
         
       
+        
+      
     
     
     
@@ -2011,6 +2013,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#matchminer_ai.patients.review_patient_workup_with_decision_model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        review_patient_workup_with_decision_model
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#matchminer_ai.patients.review_workups_with_decision_model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        review_workups_with_decision_model
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#matchminer_ai.patients.answer_patient_questions" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2156,6 +2180,34 @@
     
   
     SQL-Agent Workup Checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../workup-decision-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decision-Model Workup Checks
   
 
     
@@ -2825,6 +2877,28 @@
     <span class="md-ellipsis">
       
         review_patient_workup_with_note_search
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#matchminer_ai.patients.review_patient_workup_with_decision_model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        review_patient_workup_with_decision_model
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#matchminer_ai.patients.review_workups_with_decision_model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        review_workups_with_decision_model
       
     </span>
   </a>
@@ -3994,8 +4068,7 @@ metadata dict, and QC report DataFrame.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/patients/__init__.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 56</span>
-<span class="normal"> 57</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 57</span>
 <span class="normal"> 58</span>
 <span class="normal"> 59</span>
 <span class="normal"> 60</span>
@@ -4197,7 +4270,8 @@ metadata dict, and QC report DataFrame.</p>
 <span class="normal">256</span>
 <span class="normal">257</span>
 <span class="normal">258</span>
-<span class="normal">259</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">summarize_patients</span><span class="p">(</span>
+<span class="normal">259</span>
+<span class="normal">260</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">summarize_patients</span><span class="p">(</span>
     <span class="n">notes</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="n">PatientPDFInput</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">config</span><span class="p">:</span> <span class="n">MMAIConfig</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -6517,6 +6591,275 @@ call budget. Backup sampling and reasoning use backup_config independently.</p>
             <span class="s2">"undated_notes"</span><span class="p">:</span> <span class="nb">sum</span><span class="p">(</span><span class="n">n</span><span class="p">[</span><span class="s2">"note_date"</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">source</span><span class="p">),</span>
         <span class="p">},</span>
     <span class="p">}</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="matchminer_ai.patients.review_patient_workup_with_decision_model" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">review_patient_workup_with_decision_model</span>
+
+
+<a href="#matchminer_ai.patients.review_patient_workup_with_decision_model" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">review_patient_workup_with_decision_model</span><span class="p">(</span><span class="n">notes</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">recommendations</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">],</span> <span class="o">*</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">patient_summary</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">population_context</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">progress_callback</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>One patient's workup review with the decision model: <code>{"assessments", "notice", "metadata"}</code>.</p>
+<p>See the module and :func:<code>review_workups_with_decision_model</code>. <code>patient_summary</code> (recommended) settles each
+item's applicability; <code>population_context</code> is the guideline space's population text.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>src/matchminer_ai/patients/workup_decision.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">451</span>
+<span class="normal">452</span>
+<span class="normal">453</span>
+<span class="normal">454</span>
+<span class="normal">455</span>
+<span class="normal">456</span>
+<span class="normal">457</span>
+<span class="normal">458</span>
+<span class="normal">459</span>
+<span class="normal">460</span>
+<span class="normal">461</span>
+<span class="normal">462</span>
+<span class="normal">463</span>
+<span class="normal">464</span>
+<span class="normal">465</span>
+<span class="normal">466</span>
+<span class="normal">467</span>
+<span class="normal">468</span>
+<span class="normal">469</span>
+<span class="normal">470</span>
+<span class="normal">471</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">review_patient_workup_with_decision_model</span><span class="p">(</span>
+    <span class="n">notes</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
+    <span class="n">recommendations</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">],</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">patient_summary</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">population_context</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">progress_callback</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""One patient's workup review with the decision model: ``{"assessments", "notice", "metadata"}``.</span>
+
+<span class="sd">    See the module and :func:`review_workups_with_decision_model`. ``patient_summary`` (recommended) settles each</span>
+<span class="sd">    item's applicability; ``population_context`` is the guideline space's population text.</span>
+<span class="sd">    """</span>
+    <span class="n">results</span><span class="p">,</span> <span class="n">metadata</span> <span class="o">=</span> <span class="n">review_workups_with_decision_model</span><span class="p">(</span>
+        <span class="p">[{</span><span class="s2">"patient_id"</span><span class="p">:</span> <span class="s2">"patient"</span><span class="p">,</span> <span class="s2">"notes"</span><span class="p">:</span> <span class="n">notes</span><span class="p">,</span> <span class="s2">"summary"</span><span class="p">:</span> <span class="n">patient_summary</span><span class="p">}],</span> <span class="n">recommendations</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
+        <span class="n">population_context</span><span class="o">=</span><span class="n">population_context</span><span class="p">,</span> <span class="n">progress_callback</span><span class="o">=</span><span class="n">progress_callback</span><span class="p">)</span>
+    <span class="n">review</span> <span class="o">=</span> <span class="n">results</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"review"</span><span class="p">]</span>
+    <span class="n">review</span><span class="p">[</span><span class="s2">"metadata"</span><span class="p">]</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">requests</span><span class="o">=</span><span class="n">metadata</span><span class="p">[</span><span class="s2">"requests"</span><span class="p">],</span> <span class="n">input_tokens</span><span class="o">=</span><span class="n">metadata</span><span class="p">[</span><span class="s2">"input_tokens"</span><span class="p">],</span>
+                              <span class="n">self_check</span><span class="o">=</span><span class="n">metadata</span><span class="p">[</span><span class="s2">"self_check"</span><span class="p">])</span>
+    <span class="k">return</span> <span class="n">review</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="matchminer_ai.patients.review_workups_with_decision_model" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">review_workups_with_decision_model</span>
+
+
+<a href="#matchminer_ai.patients.review_workups_with_decision_model" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">review_workups_with_decision_model</span><span class="p">(</span><span class="n">patients</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">recommendations</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">],</span> <span class="o">*</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">population_context</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">progress_callback</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">],</span> <span class="nb">dict</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Review the workup items of many patients at once (batched on the model).</p>
+<p><code>patients</code>: mappings with <code>patient_id</code>, <code>notes</code> (raw text or a single-patient DataFrame with
+<code>note_text</code> and optional <code>note_date</code>, <code>note_type</code>, <code>note_id</code>) and optional <code>summary</code> (the patient
+summary, for applicability). Returns <code>(patients, metadata)</code>: <code>patients</code> is a list of <code>{"patient_id",
+"review": {"assessments", "notice", "metadata"}}</code> with one assessment per item, in order; see the module for
+the statuses.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>src/matchminer_ai/patients/workup_decision.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">362</span>
+<span class="normal">363</span>
+<span class="normal">364</span>
+<span class="normal">365</span>
+<span class="normal">366</span>
+<span class="normal">367</span>
+<span class="normal">368</span>
+<span class="normal">369</span>
+<span class="normal">370</span>
+<span class="normal">371</span>
+<span class="normal">372</span>
+<span class="normal">373</span>
+<span class="normal">374</span>
+<span class="normal">375</span>
+<span class="normal">376</span>
+<span class="normal">377</span>
+<span class="normal">378</span>
+<span class="normal">379</span>
+<span class="normal">380</span>
+<span class="normal">381</span>
+<span class="normal">382</span>
+<span class="normal">383</span>
+<span class="normal">384</span>
+<span class="normal">385</span>
+<span class="normal">386</span>
+<span class="normal">387</span>
+<span class="normal">388</span>
+<span class="normal">389</span>
+<span class="normal">390</span>
+<span class="normal">391</span>
+<span class="normal">392</span>
+<span class="normal">393</span>
+<span class="normal">394</span>
+<span class="normal">395</span>
+<span class="normal">396</span>
+<span class="normal">397</span>
+<span class="normal">398</span>
+<span class="normal">399</span>
+<span class="normal">400</span>
+<span class="normal">401</span>
+<span class="normal">402</span>
+<span class="normal">403</span>
+<span class="normal">404</span>
+<span class="normal">405</span>
+<span class="normal">406</span>
+<span class="normal">407</span>
+<span class="normal">408</span>
+<span class="normal">409</span>
+<span class="normal">410</span>
+<span class="normal">411</span>
+<span class="normal">412</span>
+<span class="normal">413</span>
+<span class="normal">414</span>
+<span class="normal">415</span>
+<span class="normal">416</span>
+<span class="normal">417</span>
+<span class="normal">418</span>
+<span class="normal">419</span>
+<span class="normal">420</span>
+<span class="normal">421</span>
+<span class="normal">422</span>
+<span class="normal">423</span>
+<span class="normal">424</span>
+<span class="normal">425</span>
+<span class="normal">426</span>
+<span class="normal">427</span>
+<span class="normal">428</span>
+<span class="normal">429</span>
+<span class="normal">430</span>
+<span class="normal">431</span>
+<span class="normal">432</span>
+<span class="normal">433</span>
+<span class="normal">434</span>
+<span class="normal">435</span>
+<span class="normal">436</span>
+<span class="normal">437</span>
+<span class="normal">438</span>
+<span class="normal">439</span>
+<span class="normal">440</span>
+<span class="normal">441</span>
+<span class="normal">442</span>
+<span class="normal">443</span>
+<span class="normal">444</span>
+<span class="normal">445</span>
+<span class="normal">446</span>
+<span class="normal">447</span>
+<span class="normal">448</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">review_workups_with_decision_model</span><span class="p">(</span>
+    <span class="n">patients</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span>
+    <span class="n">recommendations</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">],</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">population_context</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">progress_callback</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">],</span> <span class="nb">dict</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Review the workup items of many patients at once (batched on the model).</span>
+
+<span class="sd">    ``patients``: mappings with ``patient_id``, ``notes`` (raw text or a single-patient DataFrame with</span>
+<span class="sd">    ``note_text`` and optional ``note_date``, ``note_type``, ``note_id``) and optional ``summary`` (the patient</span>
+<span class="sd">    summary, for applicability). Returns ``(patients, metadata)``: ``patients`` is a list of ``{"patient_id",</span>
+<span class="sd">    "review": {"assessments", "notice", "metadata"}}`` with one assessment per item, in order; see the module for</span>
+<span class="sd">    the statuses.</span>
+<span class="sd">    """</span>
+    <span class="n">_check_items</span><span class="p">(</span><span class="n">recommendations</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">population_context</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">population_context</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s2">"population_context must be guideline population text or None."</span><span class="p">)</span>
+    <span class="n">settings</span> <span class="o">=</span> <span class="n">workup_decision_settings</span><span class="p">(</span><span class="n">config</span><span class="p">)</span>
+    <span class="n">cut</span> <span class="o">=</span> <span class="n">settings</span><span class="p">[</span><span class="s2">"cutoffs"</span><span class="p">]</span>
+    <span class="n">progress</span> <span class="o">=</span> <span class="n">progress_callback</span> <span class="ow">or</span> <span class="p">(</span><span class="k">lambda</span> <span class="n">_</span><span class="p">:</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="n">prepared</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">patient</span> <span class="ow">in</span> <span class="n">patients</span><span class="p">:</span>
+        <span class="n">summary</span> <span class="o">=</span> <span class="n">patient</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"summary"</span><span class="p">)</span>
+        <span class="n">prepared</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="nb">str</span><span class="p">(</span><span class="n">patient</span><span class="p">[</span><span class="s2">"patient_id"</span><span class="p">]),</span> <span class="n">_note_rows</span><span class="p">(</span><span class="n">patient</span><span class="p">[</span><span class="s2">"notes"</span><span class="p">]),</span>
+                         <span class="n">summary</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">summary</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="n">summary</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">else</span> <span class="kc">None</span><span class="p">))</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">({</span><span class="n">pid</span> <span class="k">for</span> <span class="n">pid</span><span class="p">,</span> <span class="o">*</span><span class="n">_</span> <span class="ow">in</span> <span class="n">prepared</span><span class="p">})</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">prepared</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"patient_ids repeat"</span><span class="p">)</span>
+    <span class="n">progress</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Loading the decision model (</span><span class="si">{</span><span class="n">settings</span><span class="p">[</span><span class="s1">'model_name'</span><span class="p">]</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
+    <span class="n">model</span> <span class="o">=</span> <span class="n">_load</span><span class="p">(</span><span class="n">settings</span><span class="p">)</span>
+    <span class="n">tokenizer</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">tokenizer</span>
+    <span class="n">item_questions</span> <span class="o">=</span> <span class="n">_item_questions</span><span class="p">(</span><span class="n">recommendations</span><span class="p">)</span>
+    <span class="n">requests</span><span class="p">,</span> <span class="n">owners</span><span class="p">,</span> <span class="n">chunked</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[],</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="n">notes</span><span class="p">,</span> <span class="n">_</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">prepared</span><span class="p">):</span>
+        <span class="n">chunks</span> <span class="o">=</span> <span class="n">excerpts</span><span class="p">(</span><span class="n">notes</span><span class="p">,</span> <span class="n">tokenizer</span><span class="p">,</span> <span class="n">settings</span><span class="p">[</span><span class="s2">"chunk_tokens"</span><span class="p">],</span> <span class="n">settings</span><span class="p">[</span><span class="s2">"chunk_overlap"</span><span class="p">])</span>
+        <span class="n">chunked</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">chunks</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">chunk</span> <span class="ow">in</span> <span class="n">chunks</span><span class="p">:</span>
+            <span class="n">requests</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">chunk</span><span class="o">.</span><span class="n">state</span><span class="p">,</span> <span class="n">item_questions</span><span class="p">))</span>
+            <span class="n">owners</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">index</span><span class="p">)</span>
+    <span class="n">summary_index</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">summary</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">prepared</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">summary</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">summary_index</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">requests</span><span class="p">)</span>
+            <span class="n">requests</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">_applies_request</span><span class="p">(</span><span class="n">summary</span><span class="p">,</span> <span class="n">population_context</span><span class="p">,</span> <span class="n">recommendations</span><span class="p">))</span>
+    <span class="n">against_index</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">requests</span><span class="p">)</span>
+    <span class="n">requests</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">_against_request</span><span class="p">(</span><span class="n">item</span><span class="p">)</span> <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">recommendations</span><span class="p">)</span>
+    <span class="n">answers</span><span class="p">,</span> <span class="n">tokens</span> <span class="o">=</span> <span class="p">[],</span> <span class="mi">0</span>
+    <span class="n">batch</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">settings</span><span class="p">[</span><span class="s2">"batch_size"</span><span class="p">]))</span>
+    <span class="n">excerpt_count</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">c</span><span class="p">)</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">chunked</span><span class="p">)</span>
+    <span class="k">with</span> <span class="n">_LOCK</span><span class="p">:</span>
+        <span class="k">for</span> <span class="n">start</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">requests</span><span class="p">),</span> <span class="n">batch</span><span class="p">):</span>
+            <span class="n">check_cancelled</span><span class="p">()</span>
+            <span class="k">for</span> <span class="n">out</span> <span class="ow">in</span> <span class="n">model</span><span class="o">.</span><span class="n">system_one_batch</span><span class="p">(</span><span class="n">requests</span><span class="p">[</span><span class="n">start</span><span class="p">:</span><span class="n">start</span> <span class="o">+</span> <span class="n">batch</span><span class="p">],</span> <span class="n">set_size</span><span class="o">=</span><span class="n">settings</span><span class="p">[</span><span class="s2">"set_size"</span><span class="p">]):</span>
+                <span class="n">answers</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">out</span><span class="p">)</span>
+                <span class="n">tokens</span> <span class="o">+=</span> <span class="nb">int</span><span class="p">(</span><span class="n">out</span><span class="p">[</span><span class="s2">"usage"</span><span class="p">][</span><span class="s2">"input_tokens"</span><span class="p">])</span>
+            <span class="n">done</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">start</span> <span class="o">+</span> <span class="n">batch</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">requests</span><span class="p">))</span>
+            <span class="n">progress</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Decision model: </span><span class="si">{</span><span class="nb">min</span><span class="p">(</span><span class="n">done</span><span class="p">,</span><span class="w"> </span><span class="n">excerpt_count</span><span class="p">)</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">excerpt_count</span><span class="si">}</span><span class="s2"> note excerpts read"</span>
+                     <span class="o">+</span> <span class="p">(</span><span class="sa">f</span><span class="s2">", </span><span class="si">{</span><span class="n">done</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">excerpt_count</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">requests</span><span class="p">)</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">excerpt_count</span><span class="si">}</span><span class="s2"> applicability and item requests"</span>
+                        <span class="k">if</span> <span class="n">done</span> <span class="o">&gt;</span> <span class="n">excerpt_count</span> <span class="k">else</span> <span class="s2">""</span><span class="p">))</span>
+    <span class="n">check_cancelled</span><span class="p">()</span>
+    <span class="n">against</span> <span class="o">=</span> <span class="p">[</span><span class="n">answers</span><span class="p">[</span><span class="n">against_index</span> <span class="o">+</span> <span class="n">i</span><span class="p">][</span><span class="s2">"answers"</span><span class="p">][</span><span class="s2">"against"</span><span class="p">][</span><span class="s2">"noul"</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">recommendations</span><span class="p">))]</span>
+    <span class="n">identity</span> <span class="o">=</span> <span class="n">model_identity</span><span class="p">(</span><span class="n">settings</span><span class="p">)</span>
+    <span class="n">results</span><span class="p">,</span> <span class="n">cursor</span> <span class="o">=</span> <span class="p">[],</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="p">(</span><span class="n">pid</span><span class="p">,</span> <span class="n">notes</span><span class="p">,</span> <span class="n">summary</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">prepared</span><span class="p">):</span>
+        <span class="n">chunks</span> <span class="o">=</span> <span class="n">chunked</span><span class="p">[</span><span class="n">index</span><span class="p">]</span>
+        <span class="n">own</span> <span class="o">=</span> <span class="n">answers</span><span class="p">[</span><span class="n">cursor</span><span class="p">:</span><span class="n">cursor</span> <span class="o">+</span> <span class="nb">len</span><span class="p">(</span><span class="n">chunks</span><span class="p">)]</span>
+        <span class="n">cursor</span> <span class="o">+=</span> <span class="nb">len</span><span class="p">(</span><span class="n">chunks</span><span class="p">)</span>
+        <span class="n">applies</span> <span class="o">=</span> <span class="n">answers</span><span class="p">[</span><span class="n">summary_index</span><span class="p">[</span><span class="n">index</span><span class="p">]][</span><span class="s2">"answers"</span><span class="p">]</span> <span class="k">if</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">summary_index</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="n">assessments</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">_assessment</span><span class="p">(</span><span class="n">i</span><span class="p">,</span> <span class="n">item</span><span class="p">,</span> <span class="n">own</span><span class="p">,</span> <span class="n">chunks</span><span class="p">,</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">applies</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">applies</span><span class="p">[</span><span class="sa">f</span><span class="s2">"applies_</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">"</span><span class="p">][</span><span class="s2">"noul"</span><span class="p">],</span>
+                        <span class="n">against</span><span class="p">[</span><span class="n">i</span><span class="p">],</span> <span class="n">cut</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">item</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">recommendations</span><span class="p">)]</span>
+        <span class="n">dates</span> <span class="o">=</span> <span class="p">[</span><span class="n">n</span><span class="p">[</span><span class="s2">"note_date"</span><span class="p">]</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">notes</span> <span class="k">if</span> <span class="n">n</span><span class="p">[</span><span class="s2">"note_date"</span><span class="p">]]</span>
+        <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s2">"patient_id"</span><span class="p">:</span> <span class="n">pid</span><span class="p">,</span> <span class="s2">"review"</span><span class="p">:</span> <span class="p">{</span>
+            <span class="s2">"assessments"</span><span class="p">:</span> <span class="n">assessments</span><span class="p">,</span> <span class="s2">"notice"</span><span class="p">:</span> <span class="n">NOTICE</span><span class="p">,</span>
+            <span class="s2">"metadata"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"method"</span><span class="p">:</span> <span class="n">METHOD</span><span class="p">,</span> <span class="o">**</span><span class="n">identity</span><span class="p">,</span> <span class="s2">"note_count"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">notes</span><span class="p">),</span> <span class="s2">"excerpt_count"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">chunks</span><span class="p">),</span>
+                         <span class="s2">"excerpt_tokens"</span><span class="p">:</span> <span class="p">[</span><span class="n">c</span><span class="o">.</span><span class="n">tokens</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">chunks</span><span class="p">],</span>
+                         <span class="s2">"applicability_source"</span><span class="p">:</span> <span class="s2">"patient_summary"</span> <span class="k">if</span> <span class="n">summary</span> <span class="k">else</span> <span class="s2">"not_assessed"</span><span class="p">,</span>
+                         <span class="s2">"patient_summary_used"</span><span class="p">:</span> <span class="n">summary</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">,</span>
+                         <span class="s2">"undated_notes"</span><span class="p">:</span> <span class="nb">sum</span><span class="p">(</span><span class="n">n</span><span class="p">[</span><span class="s2">"note_date"</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">notes</span><span class="p">),</span>
+                         <span class="s2">"note_date_range"</span><span class="p">:</span> <span class="p">[</span><span class="nb">min</span><span class="p">(</span><span class="n">dates</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">),</span> <span class="nb">max</span><span class="p">(</span><span class="n">dates</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">)],</span>
+                         <span class="s2">"scope"</span><span class="p">:</span> <span class="s2">"all_supplied_raw_notes"</span><span class="p">}}})</span>
+    <span class="n">metadata</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">identity</span><span class="p">,</span> <span class="s2">"patients"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">prepared</span><span class="p">),</span> <span class="s2">"requests"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">requests</span><span class="p">),</span> <span class="s2">"excerpts"</span><span class="p">:</span> <span class="n">excerpt_count</span><span class="p">,</span>
+                <span class="s2">"input_tokens"</span><span class="p">:</span> <span class="n">tokens</span><span class="p">,</span> <span class="s2">"self_check"</span><span class="p">:</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="s2">"mmai_self_check"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)}</span>
+    <span class="n">progress</span><span class="p">(</span><span class="s2">"Decision-model workup review complete"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">results</span><span class="p">,</span> <span class="n">metadata</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>

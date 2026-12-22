@@ -864,6 +864,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#decision-model-review" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decision-model review
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#aggregates-and-export" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1635,6 +1646,8 @@
       
         
       
+        
+      
     
     
     
@@ -1863,6 +1876,34 @@
     
   
     SQL-Agent Workup Checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/workup-decision-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decision-Model Workup Checks
   
 
     
@@ -2290,6 +2331,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#decision-model-review" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decision-model review
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#aggregates-and-export" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2345,13 +2397,15 @@ population:</p>
 <li><strong>Cohort.</strong> Wrap the population's summaries and source notes in a <code>PatientCohort</code>.</li>
 <li><strong>Retrieval.</strong> Find the patients who match one guideline space (NCCN or PDQ catalog) with TrialSpace and the
    decision model's reasonableness answer.</li>
-<li><strong>Review.</strong> Check every selected patient against every <code>diagnostic_workup</code> item of the space, by one of three
+<li><strong>Review.</strong> Check every selected patient against every <code>diagnostic_workup</code> item of the space, by one of four
    methods:<ul>
 <li><strong>full-note review</strong> (<code>review_population_workup</code>): an LLM reads each patient's notes;</li>
 <li><strong>compiled queries</strong> (<code>check_population_workup_with_extractions</code>): code runs LLM-compiled queries over
   <a href="../../api/extraction/">structured extraction</a> records;</li>
 <li><strong>SQL agent</strong> (<code>check_population_workup_with_sql</code>): code runs SQL queries that an LLM agent wrote over the
-  same records.</li>
+  same records;</li>
+<li><strong>decision model</strong> (<code>review_population_workup_with_decision_model</code>): a small local model (the base d1-2B, no
+  LLM) answers yes/no questions about each item over excerpts of the notes.</li>
 </ul>
 </li>
 <li><strong>Export and archive</strong> the results.</li>
@@ -2516,6 +2570,12 @@ calls an LLM once per distinct workup item (and is cached); applying them to the
 </ul>
 <p>Statuses are <code>met</code>, <code>not_met</code>, <code>unknown</code>, <code>not_applicable</code> and, for SQL-agent steps the guideline advises against,
 <code>done_not_recommended</code>, each with a <code>reason</code>.</p>
+<h2 id="decision-model-review">Decision-model review<a class="headerlink" href="#decision-model-review" title="Permanent link">&para;</a></h2>
+<p><code>review_population_workup_with_decision_model(cohort, config=config)</code> reads every patient's notes with the
+<a href="../../api/workup-decision-model/">decision model</a>, batched across the cohort, and each patient's summary for
+applicability. Nothing leaves the process. The report has <code>method: decision_model</code>, the extraction aggregate, and
+<code>decision_model</code> (model, revision, prompt digest, cutoffs, excerpts and tokens read). Statuses and reasons are those
+of the extraction checks; each result cites one passage by note and character offsets.</p>
 <h2 id="aggregates-and-export">Aggregates and export<a class="headerlink" href="#aggregates-and-export" title="Permanent link">&para;</a></h2>
 <p><strong>Full-note aggregate</strong> (<code>aggregate_population_workup</code>): for each item, the counts of each status (errors
 included), each applicability value, and their cross-tabulation. <code>documented_completion_fraction</code> is

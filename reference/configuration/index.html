@@ -1533,6 +1533,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#workup_decision_model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        workup_decision_model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#decision-model-cutoffs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1867,6 +1878,8 @@
       
         
       
+        
+      
     
     
     
@@ -2095,6 +2108,34 @@
     
   
     SQL-Agent Workup Checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/workup-decision-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decision-Model Workup Checks
   
 
     
@@ -2677,6 +2718,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#workup_decision_model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        workup_decision_model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#decision-model-cutoffs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2822,7 +2874,7 @@ installed preset file as read-only package data.</p>
 <ul>
 <li><strong>Sections with attributes:</strong> <code>remote</code>, <code>embedding</code>, <code>trial</code>, <code>patient</code> and the other LLM sections are attributes of
   the returned <code>MMAIConfig</code> (<code>config.trial</code>, <code>config.llm_good_option</code>, ...).</li>
-<li><strong>Sections read from <code>config.raw</code>:</strong> <code>decision_model</code>, <code>match_quality</code>, <code>exclusion_criteria</code>, <code>criteria_check</code>,
+<li><strong>Sections read from <code>config.raw</code>:</strong> <code>decision_model</code>, <code>workup_decision_model</code>, <code>match_quality</code>, <code>exclusion_criteria</code>, <code>criteria_check</code>,
   <code>llm_criteria_check</code>, <code>good_option_prompt</code>, <code>good_option_check</code> and <code>good_option_checker</code>. Change them through
   <code>config.raw[...]</code>.</li>
 <li><strong>Required keys:</strong> a YAML file must contain <code>debug_mode</code>, <code>model_metadata_cache_dir</code>, <code>trial</code>, <code>patient</code> and
@@ -3937,6 +3989,76 @@ with Transformers and the checkpoint's own code (<code>trust_remote_code</code>)
 <td><code>compile</code></td>
 <td><code>false</code></td>
 <td><code>torch.compile</code> the model before use</td>
+</tr>
+</tbody>
+</table>
+<h2 id="workup_decision_model"><code>workup_decision_model</code><a class="headerlink" href="#workup_decision_model" title="Permanent link">&para;</a></h2>
+<p>The decision model of <a href="../../api/workup-decision-model/">Decision-Model Workup Checks</a> (workup method
+<code>decision_model</code>): the base <code>LiquidAI/d1-2B</code>, not the match model above. Read from
+<code>config.raw["workup_decision_model"]</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>model_name</code></td>
+<td><code>LiquidAI/d1-2B</code></td>
+<td>Hugging Face model ID, or a local checkpoint directory</td>
+</tr>
+<tr>
+<td><code>revision</code></td>
+<td>d1-2B's pinned commit</td>
+<td>Commit of a Hub model; required because its code runs</td>
+</tr>
+<tr>
+<td><code>backend</code>, <code>device</code>, <code>dtype</code>, <code>token_budget</code>, <code>compile</code>, <code>self_check</code></td>
+<td>as for <code>decision_model</code></td>
+<td>The same meanings; the dashboard puts it on the match model's device</td>
+</tr>
+<tr>
+<td><code>batch_size</code></td>
+<td><code>32</code></td>
+<td>Requests per <code>system_one_batch</code> call</td>
+</tr>
+<tr>
+<td><code>set_size</code></td>
+<td><code>null</code></td>
+<td>Questions read together after one state; <code>null</code> uses the model's trained size (16)</td>
+</tr>
+<tr>
+<td><code>chunk_tokens</code></td>
+<td><code>16384</code></td>
+<td>Most tokens of one note excerpt (one state)</td>
+</tr>
+<tr>
+<td><code>chunk_overlap</code></td>
+<td><code>256</code></td>
+<td>Tokens repeated where a long note is split</td>
+</tr>
+<tr>
+<td><code>cutoffs.met</code>, <code>cutoffs.not_met</code></td>
+<td><code>0.5</code>, <code>0.2</code></td>
+<td>P(done) at or above <code>met</code>: met (done though not recommended for a step the guideline advises against); below <code>not_met</code>: not met; between: unknown</td>
+</tr>
+<tr>
+<td><code>cutoffs.applies</code>, <code>cutoffs.not_applicable</code></td>
+<td><code>0.5</code>, <code>0.2</code></td>
+<td>P(applies), from the patient summary: applies at or above <code>applies</code>; not applicable below <code>not_applicable</code>; else uncertain</td>
+</tr>
+<tr>
+<td><code>cutoffs.planned</code></td>
+<td><code>0.5</code></td>
+<td>A not-met item with P(planned) at or above this is only ordered or planned</td>
+</tr>
+<tr>
+<td><code>cutoffs.recommends_against</code></td>
+<td><code>0.5</code></td>
+<td>P(the guideline advises against the step) at or above this marks the item as advised against</td>
 </tr>
 </tbody>
 </table>

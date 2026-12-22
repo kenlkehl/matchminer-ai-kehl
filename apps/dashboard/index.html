@@ -1712,6 +1712,8 @@
       
         
       
+        
+      
     
     
     
@@ -1940,6 +1942,34 @@
     
   
     SQL-Agent Workup Checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/workup-decision-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decision-Model Workup Checks
   
 
     
@@ -2566,7 +2596,8 @@ TrialSpace model and says so on Data and models if they differ.</p>
 <li><strong>Guideline concordance reporting:</strong> load a population, choose a guideline space (of a <a href="#guideline-sources">guideline source</a>
   with recommended workup), fetch its matching patients (TrialSpace and the
   decision model's reasonableness, 0.75 by default, or the LLM's reasonableness answer), and check guideline concordance across the
-  cohort (full-note review, compiled extraction queries, or the SQL agent over extraction records). Drill into a
+  cohort (full-note review, compiled extraction queries, the SQL agent over extraction records, or the
+  <a href="../../api/workup-decision-model/">decision model</a>, which runs in the app with no LLM). Drill into a
   workup item or a patient, and export the cohort and its results. In synthetic mode the sample comes from
   <code>synthetic.population_split</code> (the run's test split, which the decision model never trained on); <strong>Include training
   patients</strong> samples every split, with the decision model's scores for training patients optimistic.</li>
@@ -2586,7 +2617,8 @@ TrialSpace model and says so on Data and models if they differ.</p>
     per trial.</li>
 <li><em>Guidelines:</em> guideline spaces for the patient's summary in the chosen <a href="#guideline-sources">guideline source</a>
     (TrialSpace's candidates ranked by the decision model or the LLM), their workup and treatment menus with sources,
-    a workup review, and a Markdown report.</li>
+    a workup review (full-note question answering, agentic note search, extraction queries, the SQL agent, or the
+    <a href="../../api/workup-decision-model/">decision model</a> in the app with no LLM), and a Markdown report.</li>
 <li><em>Structured data:</em> the clinical facts extracted from the notes, patient level or note by note, each with its
     quotes and its raw JSON (each item, each note's record, the patient record). Imaging, labs and counseling are
     extracted note by note; Patient level lists each study or test once, merged from the notes in code.
