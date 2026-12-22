@@ -24,7 +24,7 @@ A value may name a file or folder of a Hugging Face Hub repository at a pinned r
 ```yaml
 dashboard:
   synthetic:
-    extraction_records: hf://datasets/ksg-dfci/mmai-synthetic-1226@<commit>/extraction_records/n5000_test1000_nemotron
+    extraction_records: hf://datasets/ksg-dfci/mmai-synthetic-1226@<commit>/extraction_records/n5000_all_nemotron
 ```
 
 `site.get` returns its local path in the Hugging Face cache (`HF_HUB_CACHE`), downloading only that file or folder
