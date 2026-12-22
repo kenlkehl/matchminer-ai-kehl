@@ -116,7 +116,8 @@ TrialSpace model and says so on Data and models if they differ.
 - **Data and models** (the last tab): the data sources, the TrialSpace round, the decision model, background jobs and
   the **model connections**, one per LLM task for this browser session: patient summarization,
   guideline concordance checks, query writing (workup and criteria queries, the SQL agent), the two backup reviews, the
-  GoodOption check, the LLM decision checks, the chat assistant and criteria classification (edited cohort criteria).
+  GoodOption check, the LLM decision checks, the chat assistant, criteria classification (edited cohort criteria)
+  and the guideline treatment checks.
   Three connectors: an OpenAI-compatible server
   (**Detect served model** reads its `/v1/models`), Google Vertex / Agent Platform (Gemini 4 Hydrogen, Gemini 3.8
   Flash or Gemma 4 26B, with the server's Application Default Credentials), and the Databricks AI Gateway (the site's
@@ -166,6 +167,16 @@ Synthetic mode refuses a source under a `phi` folder.
   searched like the others. Its spaces open on their treatment options and say that the source has no recommended
   workup, in place of the workup review. Guideline concordance reporting reviews workup, so it offers only sources
   and catalogs with it (and the tab shows only when one exists).
+- **Is a proposed treatment one of the options?** A retrieved space's Treatment tab (any source, DFCI Pathways
+  included) has a box for a proposed treatment. **Check treatment** asks the session's **Guideline treatment checks**
+  connection (Claude Haiku 5.5 through the gateway by default) which of the space's options the proposal is, or
+  partly is, and whether those options' own conditions hold for the patient, from the search's summary
+  ([Guideline Treatment Check](../api/treatment-check.md)). The result names the matched options with their
+  categories, what differs and which conditions are unmet or unsettled. A proposal listed only among DFCI Pathways'
+  regimens chosen off pathway is reported as not a pathway regimen. The model's answer and reasoning open below it.
+  Checks are background jobs of the session (`POST /api/guidelines/treatment-check` with `retrieval_job_id`,
+  `space_index` and `proposal`); they are kept in the browser tab, newest first, and are not part of the saved
+  workspace. The space, the summary and the proposal go to that connection.
 - **Assistant and MCP:** the Assistant searches the default source. The MCP server's `guideline_spaces` takes an
   optional `corpus`, one of `overview`'s `guideline_sources`.
 - **API:** `GET /api/guidelines/catalogs?corpus=<id>` returns that source's catalogs (`catalogs`, `spaces`, `corpus`)

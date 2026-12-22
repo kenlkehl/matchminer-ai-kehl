@@ -113,6 +113,55 @@ export interface GuidelineSpace {
   workup_available?: boolean;
 }
 
+/** The guideline treatment check's verdict (matching/treatment_check.py), derived from the LLM's matches. */
+export type TreatmentVerdict =
+  | "listed"
+  | "listed_conditions_unclear"
+  | "listed_conditions_not_met"
+  | "off_pathway_only"
+  | "partly_listed"
+  | "not_listed"
+  | "too_vague";
+
+/** One listed option the proposal corresponds to: the same treatment, or partly (with what differs). */
+export interface TreatmentMatch {
+  index: number;
+  option: { name: string; category: string; conditions: string };
+  fit: "same" | "partial";
+  differences: string;
+  conditions: "met" | "not_met" | "unclear" | "none";
+  conditions_note: string;
+}
+
+/** Is a proposed treatment one of a space's treatment options (POST /api/guidelines/treatment-check)? */
+export interface TreatmentCheck {
+  verdict: TreatmentVerdict | null;
+  headline: string;
+  proposal: string;
+  proposal_components: string[];
+  proposal_too_vague: boolean | null;
+  matches: TreatmentMatch[];
+  reason: string;
+  finish_reason: string;
+  attempts: number;
+  parse_status: string;
+  answer_text?: string;
+  reasoning_text?: string;
+  connection: { label: string; backend: string };
+  notice: string;
+  reasoning_note: string;
+  summary_used: boolean;
+}
+
+/** A check of this browser tab: running, done or failed. */
+export interface TreatmentCheckEntry {
+  id: string;
+  proposal: string;
+  status: "running" | "done" | "error";
+  result?: TreatmentCheck;
+  error?: string;
+}
+
 export interface SearchScope {
   /** The guideline source searched and its label (absent from an older server, or a search saved by one: the
    * default source). */

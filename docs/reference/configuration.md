@@ -34,7 +34,8 @@ config = load_preset("default")  # the same as load_default_preset()
 - **Sections with attributes:** `remote`, `embedding`, `trial`, `patient` and the other LLM sections are attributes of
   the returned `MMAIConfig` (`config.trial`, `config.llm_good_option`, ...).
 - **Sections read from `config.raw`:** `decision_model`, `workup_decision_model`, `match_quality`, `exclusion_criteria`, `criteria_check`,
-  `llm_criteria_check`, `good_option_prompt`, `good_option_check` and `good_option_checker`. Change them through
+  `llm_criteria_check`, `guideline_treatment_check`, `good_option_prompt`, `good_option_check` and
+  `good_option_checker`. Change them through
   `config.raw[...]`.
 - **Required keys:** a YAML file must contain `debug_mode`, `model_metadata_cache_dir`, `trial`, `patient` and
   `embedding`. Other sections may be left out; a function that needs a missing section raises an error naming it.
@@ -215,7 +216,8 @@ synthetic mode only ([OpenRouter](../apps/dashboard.md#openrouter)).
 
 These sections each configure one LLM task: `trial`, `patient`, `document_extraction`, `patient_extraction`,
 `workup_query_compile`, `workup_sql_agent`, `protocol_cohort_extraction`, `synthetic_protocol_generation`,
-`llm_criteria_check`, `llm_match_quality`, `llm_exclusion_criteria`, `llm_good_option` and `guideline`. Every one
+`llm_criteria_check`, `guideline_treatment_check`, `llm_match_quality`, `llm_exclusion_criteria`, `llm_good_option` and
+`guideline`. Every one
 except `guideline` (remote only, [below](#guideline)) defaults to `nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4`,
 locally and remotely, with thinking on. In-process, the NVFP4 build needs a GPU with native FP4 (Blackwell); see
 [LLM runtime](llm-runtime.md#nvidia-nemotron-35-super-vl-default). In the section tables, `max_tokens` stands for
@@ -562,6 +564,20 @@ line with the training teacher's per-criterion prompt ([LLM check](../api/criter
 | `chunk_size`, `chunks_in_flight` | `64`, `1` | Request window, as in `trial.cohorts` |
 | `local.engine.max_model_len` | `100000` | Context |
 | `max_tokens` | `32768` | Output budget, reasoning included (the training teacher's) |
+
+## `guideline_treatment_check`
+
+`matching.check_proposed_treatment_with_llm`: is a proposed treatment one of a guideline space's treatment options,
+and do the matched options' own conditions hold ([Guideline Treatment Check](../api/treatment-check.md)). One request
+per check. Read from `config.raw["guideline_treatment_check"]`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `structured_outputs` | `true` | Constrain each remote answer to `treatment_check.ANSWER_SCHEMA` |
+| `max_attempts` | `3` | Attempts for an answer that fails validation, each retry naming the error |
+| `reasoning_effort` | `high` | The reasoning effort requested |
+| `local.engine.max_model_len` | `100000` | Context |
+| `max_tokens` | `16384` | Output budget, reasoning included |
 
 ## `llm_match_quality` and `llm_exclusion_criteria`
 

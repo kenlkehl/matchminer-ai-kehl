@@ -1,0 +1,15 @@
+GUIDELINE SOURCE
+{source}
+
+GUIDELINE SPACE
+{space_name}
+Population: {population}
+
+TREATMENT OPTIONS ({option_count})
+{options}
+
+PATIENT SUMMARY
+{patient_summary}
+
+PROPOSED TREATMENT
+{proposal}

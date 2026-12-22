@@ -603,6 +603,43 @@ llm_criteria_check:
       skip_special_tokens: false
       chat_template_kwargs:
         enable_thinking: true
+# check_proposed_treatment_with_llm (matching.treatment_check): is a proposed treatment one of a guideline space's
+# treatment options, and do the matched options' own conditions hold (prompts guideline.treatment_check.*.txt).
+guideline_treatment_check:
+  # Constrain each remote answer to treatment_check.ANSWER_SCHEMA (structured outputs, after the reasoning).
+  structured_outputs: true
+  # Attempts for an answer that fails validation (each retry names the validation error).
+  max_attempts: 3
+  sampling_profile: auto
+  reasoning_effort: high
+  reasoning_parser: auto
+  local:
+    model_name: nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4
+    engine:
+      max_model_len: 100000
+      tensor_parallel_size: 1
+      gpu_memory_utilization: 0.9
+      language_model_only: true
+      trust_remote_code: true
+      enable_prefix_caching: true
+      mamba_backend: flashinfer
+      mamba_ssm_cache_dtype: float16
+      enable_mamba_cache_stochastic_rounding: true
+      mamba_cache_philox_rounds: 5
+      mamba_cache_mode: align
+    chat_template_kwargs:
+      enable_thinking: true
+    generation:
+      max_tokens: 16384
+      skip_special_tokens: false
+  remote:
+    model_name: nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4
+    request_params:
+      max_tokens: 16384
+    extra_body:
+      skip_special_tokens: false
+      chat_template_kwargs:
+        enable_thinking: true
 llm_match_quality:
   sampling_profile: auto
   reasoning_effort: xhigh

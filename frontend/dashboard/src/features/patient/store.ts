@@ -7,6 +7,7 @@ import type {
   GuidelineJobKind,
   GuidelineNote,
   RetrieveResult,
+  TreatmentCheckEntry,
   WorkupMethod,
   WorkupReview,
 } from "./types";
@@ -133,6 +134,8 @@ export interface PatientState {
   retrievalJobId: string | null;
   /** Completed workup reviews by space index (of `retrieval`). */
   reviews: Partial<Record<number, WorkupReview>>;
+  /** Treatment checks by `<retrieval job id>:<space index>`, newest first (this tab only; not restored). */
+  treatmentChecks: Partial<Record<string, TreatmentCheckEntry[]>>;
   workupMethod: WorkupMethod;
   extractionLevels: ExtractionLevels;
   /** The space cards that are open. */
@@ -170,6 +173,7 @@ export function initialPatientState(): PatientState {
     retrieval: null,
     retrievalJobId: null,
     reviews: {},
+    treatmentChecks: {},
     workupMethod: "full_notes",
     extractionLevels: "document",
     openSpaces: [],

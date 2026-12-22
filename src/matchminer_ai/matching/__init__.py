@@ -30,6 +30,7 @@ from .guideline_patients import (
     reverify_patient_embeddings,
 )
 from .guideline_report import write_guideline_considerations_report
+from .treatment_check import check_proposed_treatment_with_llm
 
 __all__ = [
     "DEFAULT_CUTOFF_PATIENTS_PER_SIDE",
@@ -41,6 +42,7 @@ __all__ = [
     "assess_trial_centric_cutoff_stability",
     "check_eligibility_criteria",
     "check_eligibility_criteria_with_llm",
+    "check_proposed_treatment_with_llm",
     "exclusion_criteria_check",
     "exclusion_criteria_check_pairs",
     "exclusion_criteria_check_with_llm",

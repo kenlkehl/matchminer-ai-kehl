@@ -21,6 +21,7 @@ import type { ExtractionCost, GuidelineSpace, WorkupMethod } from "../types";
 import { Considerations, PopulationTab, SourceTab } from "./considerations";
 import { Findings } from "./findings";
 import { costLine } from "./report";
+import { TreatmentCheckPanel } from "./treatment-check";
 
 const METHODS: { id: WorkupMethod; label: string; help: string }[] = [
   {
@@ -146,7 +147,8 @@ export function SpaceCard({ space, index }: { space: GuidelineSpace; index: numb
               </>
             )}
           </TabsContent>
-          <TabsContent value="treatment" className="pt-2">
+          <TabsContent value="treatment" className="flex flex-col gap-3 pt-2">
+            {space.treatment_options.length ? <TreatmentCheckPanel index={index} /> : null}
             <Considerations items={space.treatment_options} />
           </TabsContent>
           <TabsContent value="population" className="pt-2">

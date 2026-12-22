@@ -19,7 +19,8 @@ export type Task =
   | "good_option"
   | "llm_decisions"
   | "assistant"
-  | "criteria_labels";
+  | "criteria_labels"
+  | "treatment_check";
 
 export interface TaskConnection {
   llm_backend: Backend;
