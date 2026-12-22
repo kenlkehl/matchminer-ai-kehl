@@ -1566,6 +1566,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#guideline_treatment_check" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        guideline_treatment_check
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#llm_match_quality-and-llm_exclusion_criteria" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1841,6 +1852,8 @@
   
     
     
+      
+        
       
         
       
@@ -2380,6 +2393,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../api/treatment-check/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guideline Treatment Check
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../api/good-options/" class="md-nav__link">
         
   
@@ -2751,6 +2792,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#guideline_treatment_check" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        guideline_treatment_check
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#llm_match_quality-and-llm_exclusion_criteria" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2875,7 +2927,8 @@ installed preset file as read-only package data.</p>
 <li><strong>Sections with attributes:</strong> <code>remote</code>, <code>embedding</code>, <code>trial</code>, <code>patient</code> and the other LLM sections are attributes of
   the returned <code>MMAIConfig</code> (<code>config.trial</code>, <code>config.llm_good_option</code>, ...).</li>
 <li><strong>Sections read from <code>config.raw</code>:</strong> <code>decision_model</code>, <code>workup_decision_model</code>, <code>match_quality</code>, <code>exclusion_criteria</code>, <code>criteria_check</code>,
-  <code>llm_criteria_check</code>, <code>good_option_prompt</code>, <code>good_option_check</code> and <code>good_option_checker</code>. Change them through
+  <code>llm_criteria_check</code>, <code>guideline_treatment_check</code>, <code>good_option_prompt</code>, <code>good_option_check</code> and
+  <code>good_option_checker</code>. Change them through
   <code>config.raw[...]</code>.</li>
 <li><strong>Required keys:</strong> a YAML file must contain <code>debug_mode</code>, <code>model_metadata_cache_dir</code>, <code>trial</code>, <code>patient</code> and
   <code>embedding</code>. Other sections may be left out; a function that needs a missing section raises an error naming it.
@@ -3169,7 +3222,8 @@ synthetic mode only (<a href="../../apps/dashboard/#openrouter">OpenRouter</a>).
 <h2 id="llm-sections">LLM sections<a class="headerlink" href="#llm-sections" title="Permanent link">&para;</a></h2>
 <p>These sections each configure one LLM task: <code>trial</code>, <code>patient</code>, <code>document_extraction</code>, <code>patient_extraction</code>,
 <code>workup_query_compile</code>, <code>workup_sql_agent</code>, <code>protocol_cohort_extraction</code>, <code>synthetic_protocol_generation</code>,
-<code>llm_criteria_check</code>, <code>llm_match_quality</code>, <code>llm_exclusion_criteria</code>, <code>llm_good_option</code> and <code>guideline</code>. Every one
+<code>llm_criteria_check</code>, <code>guideline_treatment_check</code>, <code>llm_match_quality</code>, <code>llm_exclusion_criteria</code>, <code>llm_good_option</code> and
+<code>guideline</code>. Every one
 except <code>guideline</code> (remote only, <a href="#guideline">below</a>) defaults to <code>nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4</code>,
 locally and remotely, with thinking on. In-process, the NVFP4 build needs a GPU with native FP4 (Blackwell); see
 <a href="../llm-runtime/#nvidia-nemotron-35-super-vl-default">LLM runtime</a>. In the section tables, <code>max_tokens</code> stands for
@@ -4128,6 +4182,46 @@ line with the training teacher's per-criterion prompt (<a href="../../api/criter
 <td><code>max_tokens</code></td>
 <td><code>32768</code></td>
 <td>Output budget, reasoning included (the training teacher's)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="guideline_treatment_check"><code>guideline_treatment_check</code><a class="headerlink" href="#guideline_treatment_check" title="Permanent link">&para;</a></h2>
+<p><code>matching.check_proposed_treatment_with_llm</code>: is a proposed treatment one of a guideline space's treatment options,
+and do the matched options' own conditions hold (<a href="../../api/treatment-check/">Guideline Treatment Check</a>). One request
+per check. Read from <code>config.raw["guideline_treatment_check"]</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>structured_outputs</code></td>
+<td><code>true</code></td>
+<td>Constrain each remote answer to <code>treatment_check.ANSWER_SCHEMA</code></td>
+</tr>
+<tr>
+<td><code>max_attempts</code></td>
+<td><code>3</code></td>
+<td>Attempts for an answer that fails validation, each retry naming the error</td>
+</tr>
+<tr>
+<td><code>reasoning_effort</code></td>
+<td><code>high</code></td>
+<td>The reasoning effort requested</td>
+</tr>
+<tr>
+<td><code>local.engine.max_model_len</code></td>
+<td><code>100000</code></td>
+<td>Context</td>
+</tr>
+<tr>
+<td><code>max_tokens</code></td>
+<td><code>16384</code></td>
+<td>Output budget, reasoning included</td>
 </tr>
 </tbody>
 </table>

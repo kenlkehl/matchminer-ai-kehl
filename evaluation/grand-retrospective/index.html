@@ -1587,6 +1587,8 @@
       
         
       
+        
+      
     
     
     
@@ -2087,6 +2089,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../api/treatment-check/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guideline Treatment Check
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../api/good-options/" class="md-nav__link">
         
   
@@ -2282,7 +2312,7 @@ trial sample (no training trials in a real evaluation).</p>
 python<span class="w"> </span>-m<span class="w"> </span>matchminer_ai.evaluation.grand_retro.run<span class="w"> </span>--root<span class="w"> </span>&lt;data<span class="w"> </span>root&gt;/phi/grand_retro_&lt;date&gt;/pilot100<span class="w"> </span><span class="se">\</span>
 <span class="w">    </span>--sample-patients<span class="w"> </span><span class="m">100</span><span class="w"> </span>--llm-url<span class="w"> </span>http://&lt;server&gt;:8000/v1<span class="w"> </span>--device<span class="w"> </span>cuda:1
 </code></pre></div>
-<p>Without <code>--sample-patients</code> every eligible patient is included. <code>--stages</code> picks stages (comma-separated) and
+<p>Without <code>--sample-patients</code> every eligible patient is included. With <code>--sample-part k</code> as well, the patients are put in one seeded random order and part k is its k-th block of N, so parts 0, 1, ... never share a patient (a second sample of the same size is <code>--sample-part 1</code> in a new run folder). <code>--stages</code> picks stages (comma-separated) and
 <code>--until</code> stops after one. Each stage writes a path-free <code>stage_receipt.json</code> last, is skipped once complete,
 refuses to overwrite a stage made with other settings, and resumes from its checkpoints. The LLM is any
 OpenAI-compatible server approved for PHI; its model is read from <code>/v1/models</code> unless <code>--llm-model</code> names it.

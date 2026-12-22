@@ -1714,6 +1714,8 @@
       
         
       
+        
+      
     
     
     
@@ -2214,6 +2216,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../api/treatment-check/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guideline Treatment Check
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../api/good-options/" class="md-nav__link">
         
   
@@ -2664,7 +2694,8 @@ TrialSpace model and says so on Data and models if they differ.</p>
 <li><strong>Data and models</strong> (the last tab): the data sources, the TrialSpace round, the decision model, background jobs and
   the <strong>model connections</strong>, one per LLM task for this browser session: patient summarization,
   guideline concordance checks, query writing (workup and criteria queries, the SQL agent), the two backup reviews, the
-  GoodOption check, the LLM decision checks, the chat assistant and criteria classification (edited cohort criteria).
+  GoodOption check, the LLM decision checks, the chat assistant, criteria classification (edited cohort criteria)
+  and the guideline treatment checks.
   Three connectors: an OpenAI-compatible server
   (<strong>Detect served model</strong> reads its <code>/v1/models</code>), Google Vertex / Agent Platform (Gemini 4 Hydrogen, Gemini 3.8
   Flash or Gemma 4 26B, with the server's Application Default Credentials), and the Databricks AI Gateway (the site's
@@ -2707,6 +2738,16 @@ Synthetic mode refuses a source under a <code>phi</code> folder.</p>
   searched like the others. Its spaces open on their treatment options and say that the source has no recommended
   workup, in place of the workup review. Guideline concordance reporting reviews workup, so it offers only sources
   and catalogs with it (and the tab shows only when one exists).</li>
+<li><strong>Is a proposed treatment one of the options?</strong> A retrieved space's Treatment tab (any source, DFCI Pathways
+  included) has a box for a proposed treatment. <strong>Check treatment</strong> asks the session's <strong>Guideline treatment checks</strong>
+  connection (Claude Haiku 5.5 through the gateway by default) which of the space's options the proposal is, or
+  partly is, and whether those options' own conditions hold for the patient, from the search's summary
+  (<a href="../../api/treatment-check/">Guideline Treatment Check</a>). The result names the matched options with their
+  categories, what differs and which conditions are unmet or unsettled. A proposal listed only among DFCI Pathways'
+  regimens chosen off pathway is reported as not a pathway regimen. The model's answer and reasoning open below it.
+  Checks are background jobs of the session (<code>POST /api/guidelines/treatment-check</code> with <code>retrieval_job_id</code>,
+  <code>space_index</code> and <code>proposal</code>); they are kept in the browser tab, newest first, and are not part of the saved
+  workspace. The space, the summary and the proposal go to that connection.</li>
 <li><strong>Assistant and MCP:</strong> the Assistant searches the default source. The MCP server's <code>guideline_spaces</code> takes an
   optional <code>corpus</code>, one of <code>overview</code>'s <code>guideline_sources</code>.</li>
 <li><strong>API:</strong> <code>GET /api/guidelines/catalogs?corpus=&lt;id&gt;</code> returns that source's catalogs (<code>catalogs</code>, <code>spaces</code>, <code>corpus</code>)
