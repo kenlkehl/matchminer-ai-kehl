@@ -4018,7 +4018,7 @@ with Transformers and the checkpoint's own code (<code>trust_remote_code</code>)
 <tr>
 <td><code>backend</code>, <code>device</code>, <code>dtype</code>, <code>token_budget</code>, <code>compile</code>, <code>self_check</code></td>
 <td>as for <code>decision_model</code></td>
-<td>The same meanings; the dashboard puts it on the match model's device</td>
+<td>The same meanings; the dashboard puts it on the match model's device unless its site config's <code>dashboard.&lt;mode&gt;.workup_decision_model</code> names another</td>
 </tr>
 <tr>
 <td><code>batch_size</code></td>

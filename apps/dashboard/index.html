@@ -3159,6 +3159,12 @@ the LLM (Benchmarking always uses it) and runs on <code>--device</code>, by defa
 Apple silicon (<code>mps</code>), an Intel GPU (<code>xpu</code>) or the CPU. Its dtype (<code>--dtype</code>, <code>MMAI_DASH_DTYPE</code>) is <code>auto</code> by default: bfloat16, the checkpoint's own, from Ampere on and on
 the CPU, and float16 on an older GPU such as a T4, which gave the same answers (see the
 <a href="../hf-space/#the-lite-space">lite Space</a>).</p>
+<p>The <a href="../../api/workup-decision-model/">decision-model workup check</a> loads a second model, the base d1-2B, on first use:
+about 4 GB of weights plus the activations of one <code>token_budget</code> (about 18 GB in all at the preset's 65,536 tokens).
+The site config's <code>dashboard.&lt;mode&gt;.workup_decision_model</code> sets it per mode: any key of the preset's
+<a href="../../reference/configuration/#workup_decision_model"><code>workup_decision_model</code></a> section (for example <code>device</code>, to
+put it on another GPU or the CPU, and a smaller <code>token_budget</code>), and <code>enabled: false</code>, which hides the method in
+both views (the routes refuse it). Without the key it is offered, on the decision model's device.</p>
 <p>The default model connection (<code>--llm-backend</code>, <code>--llm-model</code>) is Claude Haiku 5.5 through a Databricks AI Gateway
 when the site config names the gateway (<code>databricks.host</code>, <code>databricks.profile</code>) and a Haiku endpoint
 (<code>databricks.endpoints.haiku</code>), else the Vertex profile Gemini 4 Hydrogen (in the site's <code>vertex.project</code>). Claude
