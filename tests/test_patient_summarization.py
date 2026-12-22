@@ -383,6 +383,11 @@ def test_serial_prompt_keeps_treatment_lines_to_a_cycle_count():
     rule = next(line for line in primer.splitlines() if line.startswith("Treatment history: (anti-cancer"))
     assert "Do NOT write one line per cycle" in rule
     assert "give the cycle count" in rule and "do NOT list every single administration" in rule
+    assert "the line itself records only the start date, the latest or stop date, and the cycle count" in rule
+    assert "rewrite the whole line in this form rather than appending the new administration" in rule
+    assert "including a completed regimen that the new segment does not mention" in rule
+    example = primer.split("Here is an example of the desired output format:", 1)[1]
+    assert "docetaxel, cycle 6 as of 6/2021" in example
 
 
 def test_build_prompt_worker_leaves_response_token_margin(monkeypatch):
