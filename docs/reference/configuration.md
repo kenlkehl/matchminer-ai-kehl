@@ -528,7 +528,7 @@ The decision model of [Decision-Model Workup Checks](../api/workup-decision-mode
 | --- | --- | --- |
 | `model_name` | `LiquidAI/d1-2B` | Hugging Face model ID, or a local checkpoint directory |
 | `revision` | d1-2B's pinned commit | Commit of a Hub model; required because its code runs |
-| `backend`, `device`, `dtype`, `token_budget`, `compile`, `self_check` | as for `decision_model` | The same meanings; the dashboard puts it on the match model's device |
+| `backend`, `device`, `dtype`, `token_budget`, `compile`, `self_check` | as for `decision_model` | The same meanings; the dashboard puts it on the match model's device unless its site config's `dashboard.<mode>.workup_decision_model` names another |
 | `batch_size` | `32` | Requests per `system_one_batch` call |
 | `set_size` | `null` | Questions read together after one state; `null` uses the model's trained size (16) |
 | `chunk_tokens` | `16384` | Most tokens of one note excerpt (one state) |

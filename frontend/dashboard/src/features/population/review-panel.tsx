@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { connectionLabel, modelsOptions } from "@/lib/models";
+import { metaOptions } from "@/lib/queries";
 
 import { CheckStatus, Helper, LabeledField, SELECT, Step, usePathCheck } from "./controls";
 import { isDecisionMethod, isExtractionMethod, METHOD_OPTIONS, storeLine } from "./labels";
@@ -25,6 +26,14 @@ export function ReviewPanel({ pop }: { pop: PopulationController }) {
   const models = useQuery(modelsOptions()).data;
 
   const [method, setMethod] = useRemembered<ReviewMethod>("population.method", "full_notes");
+  // The decision model only where the site offers it (site config workup_decision_model.enabled).
+  const offered = useQuery(metaOptions()).data?.workup_decision_model !== false;
+  const options = offered
+    ? METHOD_OPTIONS
+    : METHOD_OPTIONS.filter((o) => o.value !== "decision_model");
+  useEffect(() => {
+    if (!offered && method === "decision_model") setMethod("full_notes");
+  }, [offered, method, setMethod]);
   const [concurrency, setConcurrency] = useRemembered("population.concurrency", "4");
   const [records, setRecords] = useRemembered<string | null>("population.extractions", null);
   const recordsValue = records ?? pop.defaults?.extraction_records ?? "";
@@ -91,7 +100,7 @@ export function ReviewPanel({ pop }: { pop: PopulationController }) {
               setMethod(e.target.value as ReviewMethod);
             }}
           >
-            {METHOD_OPTIONS.map((o) => (
+            {options.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>

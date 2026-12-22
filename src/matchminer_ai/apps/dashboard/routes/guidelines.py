@@ -395,6 +395,8 @@ def router(g: GuidelineState) -> APIRouter:
 
     @api.post("/api/guidelines/workup", status_code=202)
     def workup(body: WorkupRequest, request: Request):
+        if body.method == "decision_model" and not settings.workup_decision_enabled:
+            raise InputError("The decision-model workup check is turned off on this dashboard.")
         owner = session_owner(request)
         notes = source_notes(body)
         retrieval, space = workup_space(owner, body.retrieval_job_id, body.space_index)

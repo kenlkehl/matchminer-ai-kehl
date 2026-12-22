@@ -278,6 +278,8 @@ export interface Meta {
   sign_in: boolean;
   /** Whether the guideline library has catalogs; without them the Guidelines views are hidden. */
   guidelines: boolean;
+  /** Whether the workup method "decision_model" is offered (site config workup_decision_model.enabled). */
+  workup_decision_model?: boolean;
   built_at: number;
   counts: {
     trials: number;

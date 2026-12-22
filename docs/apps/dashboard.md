@@ -512,6 +512,13 @@ Apple silicon (`mps`), an Intel GPU (`xpu`) or the CPU. Its dtype (`--dtype`, `M
 the CPU, and float16 on an older GPU such as a T4, which gave the same answers (see the
 [lite Space](hf-space.md#the-lite-space)).
 
+The [decision-model workup check](../api/workup-decision-model.md) loads a second model, the base d1-2B, on first use:
+about 4 GB of weights plus the activations of one `token_budget` (about 18 GB in all at the preset's 65,536 tokens).
+The site config's `dashboard.<mode>.workup_decision_model` sets it per mode: any key of the preset's
+[`workup_decision_model`](../reference/configuration.md#workup_decision_model) section (for example `device`, to
+put it on another GPU or the CPU, and a smaller `token_budget`), and `enabled: false`, which hides the method in
+both views (the routes refuse it). Without the key it is offered, on the decision model's device.
+
 The default model connection (`--llm-backend`, `--llm-model`) is Claude Haiku 5.5 through a Databricks AI Gateway
 when the site config names the gateway (`databricks.host`, `databricks.profile`) and a Haiku endpoint
 (`databricks.endpoints.haiku`), else the Vertex profile Gemini 4 Hydrogen (in the site's `vertex.project`). Claude

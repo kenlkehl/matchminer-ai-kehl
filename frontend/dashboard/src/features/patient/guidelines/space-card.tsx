@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
+import { metaOptions } from "@/lib/queries";
 
 import { type LLMAnswer, LLMAnswerDialog, LLMMatchBadge } from "../../matching/llm-score-view";
 import { reviewWorkup } from "../actions";
@@ -172,6 +173,12 @@ export function SpaceCard({ space, index }: { space: GuidelineSpace; index: numb
 function WorkupReviewPanel({ index, space }: { index: number; space: GuidelineSpace }) {
   const s = usePatient();
   const busy = isBusy(s);
+  // The decision model only where the site offers it (site config workup_decision_model.enabled).
+  const offered = useQuery(metaOptions()).data?.workup_decision_model !== false;
+  const methods = offered ? METHODS : METHODS.filter((m) => m.id !== "decision_model");
+  useEffect(() => {
+    if (!offered && s.workupMethod === "decision_model") setPatient({ workupMethod: "full_notes" });
+  }, [offered, s.workupMethod]);
   const extraction = usesExtraction(s.workupMethod);
   const hasNotes = !!s.notesText.trim();
   const tooLong = s.notesText.length > MAX_NOTE_CHARACTERS;
@@ -204,7 +211,7 @@ function WorkupReviewPanel({ index, space }: { index: number; space: GuidelineSp
             setPatient({ workupMethod: value });
           }}
         >
-          {METHODS.map((m) => (
+          {methods.map((m) => (
             <Label key={m.id} className="items-start gap-2 font-normal">
               <RadioGroupItem value={m.id} className="mt-0.5" />
               <span className="flex flex-col gap-0.5 leading-snug">

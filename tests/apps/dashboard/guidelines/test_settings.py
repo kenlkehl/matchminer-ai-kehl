@@ -21,6 +21,21 @@ def test_automatic_device_reaches_both_local_models(monkeypatch, available, expe
     assert resolved.raw["workup_decision_model"]["device"] == expected
 
 
+def test_site_config_moves_or_turns_off_the_workup_decision_model(monkeypatch):
+    def resolved(settings):
+        config = SimpleNamespace(embedding={}, raw={"decision_model": {}}, remote={}, patient={"remote": {}})
+        monkeypatch.setitem(sys.modules, "matchminer_ai", SimpleNamespace(load_default_preset=lambda: config))
+        return settings.inference_config().raw["workup_decision_model"]
+
+    moved = Settings(llm_backend="local", device="cuda:2",
+                     workup_decision_model={"device": "cuda:3", "token_budget": 16384})
+    assert moved.workup_decision_enabled
+    assert resolved(moved) == {"device": "cuda:3", "token_budget": 16384}
+    off = Settings(llm_backend="local", device="cpu", workup_decision_model={"enabled": False})
+    assert not off.workup_decision_enabled
+    assert resolved(off) == {"device": "cpu"}
+
+
 @pytest.mark.parametrize("requested", ["cpu", "cuda:1"])
 def test_explicit_device_does_not_probe_or_override_choice(monkeypatch, requested):
     monkeypatch.setitem(sys.modules, "torch", None)

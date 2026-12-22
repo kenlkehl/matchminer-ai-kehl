@@ -102,6 +102,8 @@ folder the revision does not have reads as a missing path, so that feature is un
 - `dashboard.synthetic.local_server`: the only model connection, started once the decision model has loaded: vLLM
   serving Nemotron 3.5 Super NVFP4 (below).
 - `dashboard.synthetic.frame_ancestors`: `https://huggingface.co`, so the Space page can show the app.
+- `dashboard.synthetic.workup_decision_model`: `enabled: false`, so the
+  [decision-model workup check](../api/workup-decision-model.md) is not offered on the Space for now.
 
 Clinical trial management's file (`no_phi/dashboard_trial_management/` under the data root) starts empty and is shared
 by everyone using the Space.

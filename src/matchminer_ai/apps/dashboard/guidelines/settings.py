@@ -278,6 +278,10 @@ class Settings:
     # The app's decision-model section (model, revision, dtype, budgets), so guideline features score with the
     # model the other tabs use and the package holds one loaded copy. Empty: the preset's.
     decision_model: dict = field(default_factory=dict)
+    # Overrides of the preset's workup_decision_model section (device, token_budget, ...; default device: the
+    # decision model's), and ``enabled`` (default true; false turns the workup method "decision_model" off). From the
+    # site config's dashboard.<mode>.workup_decision_model.
+    workup_decision_model: dict = field(default_factory=dict)
     # None: NO_PHI_CACHE or, in real mode, PHI_CACHE.
     cache: Path | None = None
     # Synthetic mode's population: summaries and notes, sampled from one split (site config
@@ -439,6 +443,11 @@ class Settings:
             and bool(re.search(r"(?:qwen[-_ ]?3|gemma[-_ ]?4|medgemma[-_ ]?2|nemotron-3\.5-bolt)", self.model, re.IGNORECASE))
         )
 
+    @property
+    def workup_decision_enabled(self) -> bool:
+        """Whether the workup method "decision_model" is offered (site config ``enabled``, default true)."""
+        return bool(self.workup_decision_model.get("enabled", True))
+
     def inference_config(self):
         from matchminer_ai import load_default_preset
 
@@ -449,8 +458,11 @@ class Settings:
         c.embedding["device"] = self.device
         c.raw["decision_model"].update(self.decision_model)
         c.raw["decision_model"]["device"] = self.decision_model.get("device", self.device)
-        # The workup decision model (base d1-2B, workup method "decision_model") runs beside it, on the same device.
-        c.raw.setdefault("workup_decision_model", {})["device"] = c.raw["decision_model"]["device"]
+        # The workup decision model (base d1-2B, workup method "decision_model") runs beside it, on the same device
+        # unless the site config names another (or other budgets).
+        workup = c.raw.setdefault("workup_decision_model", {})
+        workup["device"] = c.raw["decision_model"]["device"]
+        workup.update({k: v for k, v in self.workup_decision_model.items() if k != "enabled"})
         c.remote.update(max_concurrent_requests=1, request_timeout=7200)
         connections.connect_patient_section(c, self.llm_connection)
         c.patient["prompt_build_workers"] = 1

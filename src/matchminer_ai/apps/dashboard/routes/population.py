@@ -332,6 +332,8 @@ def router(g: GuidelineState) -> APIRouter:
                 lambda w, c, p: w.review_extractions(c, path, p, method=body.method),
             )
         if body.method == "decision_model":
+            if not settings.workup_decision_enabled:
+                raise InputError("The decision-model workup check is turned off on this dashboard.")
             return stage(session_owner(request), body, "population-review",
                          lambda w, c, p: w.review_decision_model(c, p))
         return stage(

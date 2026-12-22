@@ -58,6 +58,10 @@ dashboard:
     # The MCP endpoint (https://<space host>/mcp): a visitor's own LLM harness (Claude Code, ChatGPT) uses the app's
     # tools, and its own model does the LLM steps. Synthetic mode's default, stated here so the Space keeps it.
     mcp: true
+    # The decision-model workup check (base d1-2B, a second 2B model beside MatchEval) is hidden on the Space for now
+    # (user, 2026-12-22).
+    workup_decision_model:
+      enabled: false
     # No hosted OpenRouter connection (user, 2026-12-10): OpenRouter is offered only with each visitor's own API key.
     # Every LLM task uses the app's own model server on the Space's GPU, started once the decision model has loaded;
     # the only other model connection accepted is OpenRouter with a visitor's own API key (allow_openrouter: while
