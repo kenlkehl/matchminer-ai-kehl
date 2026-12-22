@@ -18,6 +18,7 @@ def test_automatic_device_reaches_both_local_models(monkeypatch, available, expe
     assert settings.device == expected
     assert resolved.embedding["device"] == expected
     assert resolved.raw["decision_model"]["device"] == expected
+    assert resolved.raw["workup_decision_model"]["device"] == expected
 
 
 @pytest.mark.parametrize("requested", ["cpu", "cuda:1"])

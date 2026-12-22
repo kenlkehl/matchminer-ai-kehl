@@ -127,8 +127,9 @@ class SearchRequest(BaseModel):
 class WorkupRequest(NotesRequest):
     retrieval_job_id: str = Field(min_length=1, max_length=100)
     space_index: int = Field(ge=0, le=19)
-    # extractions: compiled extraction queries; extraction_sql: the SQL agent's queries.
-    method: Literal["full_notes", "agentic", "extractions", "extraction_sql"] = "full_notes"
+    # extractions: compiled extraction queries; extraction_sql: the SQL agent's queries; decision_model: the base d1-2B
+    # decision model on the app's device (no LLM).
+    method: Literal["full_notes", "agentic", "extractions", "extraction_sql", "decision_model"] = "full_notes"
     # Extraction methods only: extract each note, or also build a patient-level record.
     extraction_levels: Literal["document", "document_and_patient"] = "document"
     # Extraction methods only: the corpus patient whose notes these are, so the mode's extraction store's records
@@ -401,7 +402,9 @@ def router(g: GuidelineState) -> APIRouter:
         result = retrieval.result
 
         def review_job(progress):
-            options = {"patient_summary": result.get("summary")} if body.method == "agentic" else {}
+            # Agentic search reads the summary for context; the decision model, for each item's applicability.
+            options = {"patient_summary": result.get("summary")} if body.method in ("agentic", "decision_model") \
+                else {}
             if body.method in EXTRACTION_METHODS:
                 options.update(extraction_levels=body.extraction_levels, patient_id=body.patient_id)
             review = worker.review_workup(body.text, notes, space, progress, method=body.method, **options)

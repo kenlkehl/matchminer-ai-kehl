@@ -1,0 +1,4 @@
+Do these notes document that the patient had the workup step below done: performed, resulted, completed or given? Only ordered, scheduled, planned, recommended, offered, declined or discussed does not count. A step the notes report as done earlier in the patient's history counts, as does a result reported from it.
+
+Workup step: {name}
+About this step: {details}

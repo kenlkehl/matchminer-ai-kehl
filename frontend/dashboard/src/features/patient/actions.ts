@@ -36,7 +36,13 @@ import type {
 
 const POLL_MS = 2000;
 const KINDS: GuidelineJobKind[] = ["summarize", "retrieve", "workup"];
-const METHODS: WorkupMethod[] = ["full_notes", "agentic", "extractions", "extraction_sql"];
+const METHODS: WorkupMethod[] = [
+  "full_notes",
+  "agentic",
+  "extractions",
+  "extraction_sql",
+  "decision_model",
+];
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -288,7 +294,9 @@ function jobTitle(kind: GuidelineJobKind, s: PatientState): string {
         ? "Checking workup with the SQL agent"
         : s.workupMethod === "extractions"
           ? "Checking workup with extraction queries"
-          : "Reviewing workup in the notes";
+          : s.workupMethod === "decision_model"
+            ? "Checking workup with the decision model"
+            : "Reviewing workup in the notes";
     case "summarize":
       return "Creating the patient summary from the notes";
   }

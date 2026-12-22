@@ -49,6 +49,23 @@ export const extractionReasonLabels: Record<string, string> = {
   documented_not_recommended: "Documented although the guideline advises against it",
 };
 
+export const decisionStatusLabels: Record<string, string> = {
+  met: "Met · documented in the notes",
+  not_met: "Not documented as done",
+  unknown: "Unknown · the model is unsure",
+  not_applicable: "Not applicable",
+  done_not_recommended: "Done though not recommended",
+};
+
+export const decisionReasonLabels: Record<string, string> = {
+  documented: "A note documents it as done",
+  not_documented: "No note documents it as done",
+  planned_only: "Only ordered or planned",
+  uncertain_probability: "P(done) between the model's cutoffs",
+  documented_not_applicable: "Does not apply, from the patient summary",
+  documented_not_recommended: "Done although the guideline advises against it",
+};
+
 export const stateLabels: Record<string, string> = {
   yes: "yes",
   unknown: "unknown",
@@ -65,8 +82,18 @@ const SQL_REVIEW_AID =
   "extracted items, an LLM extracted the items from the notes, and code ran each query once over the " +
   "cohort. Check each cited quote against its note. Not documented does not mean not done.";
 
+const DECISION_REVIEW_AID =
+  "Review aid, not a determination: a small local decision model (LiquidAI d1-2B, no LLM) answered " +
+  "yes/no questions about each item over excerpts of the notes and read the words it cites. Its " +
+  "probabilities are zero-shot and uncalibrated. Check each cited passage against its note. Not " +
+  "documented does not mean not done.";
+
 export const reviewAid = (method: string | undefined) =>
-  method === "extraction_sql" ? SQL_REVIEW_AID : REVIEW_AID;
+  method === "extraction_sql"
+    ? SQL_REVIEW_AID
+    : method === "decision_model"
+      ? DECISION_REVIEW_AID
+      : REVIEW_AID;
 
 const label = (labels: Record<string, string>, key: string) => labels[key] ?? key;
 
@@ -76,11 +103,17 @@ export function isExtractionReview(review: WorkupReview | undefined): boolean {
   return method === "extraction_queries" || method === "extraction_sql";
 }
 
+/** The decision-model method (the extraction checks' statuses, with probabilities and a cited passage). */
+export function isDecisionReview(review: WorkupReview | undefined): boolean {
+  return review?.metadata.method === "decision_model";
+}
+
 export function isAgentic(review: WorkupReview | undefined): boolean {
   return review?.metadata.method === "agentic" || review?.metadata.scope === "searched_excerpts";
 }
 
 export function reviewMethodLabel(review: WorkupReview): string {
+  if (isDecisionReview(review)) return "Decision model (local, no LLM)";
   if (isExtractionReview(review)) {
     return review.metadata.method === "extraction_sql"
       ? "SQL agent over extraction records"
@@ -95,6 +128,7 @@ export function reviewMethodLabel(review: WorkupReview): string {
 
 export function workupStatusLabel(item: WorkupAssessment, review: WorkupReview): string {
   if (isExtractionReview(review)) return label(extractionStatusLabels, item.status);
+  if (isDecisionReview(review)) return label(decisionStatusLabels, item.status);
   const complete = item.metadata?.followup_review?.full_record?.complete;
   if (isAgentic(review) && item.status === "not_documented") {
     return complete ? "Not documented in supplied notes" : "Not located in searched excerpts";
@@ -149,6 +183,7 @@ export function automaticExcerpts(item: WorkupAssessment, review: WorkupReview):
 
 export function patientEvidenceLabel(item: WorkupAssessment, review: WorkupReview): string {
   if (isExtractionReview(review)) return "Extracted-item evidence";
+  if (isDecisionReview(review)) return "Cited passage";
   return automaticExcerpts(item, review)
     ? "Reviewed patient-note excerpts"
     : "Patient-note evidence";
@@ -162,10 +197,33 @@ export function patientEvidenceCountLabel(item: WorkupAssessment, review: Workup
 
 export function missingEvidenceLabel(item: WorkupAssessment, review: WorkupReview): string {
   if (isExtractionReview(review)) return "No extracted item quotes for this result.";
+  if (isDecisionReview(review)) return "No passage cited for this result.";
   if (item.status === "error") return "No documentation assessment available.";
   return automaticExcerpts(item, review)
     ? "No patient-note excerpts retained for review."
     : "No supporting evidence located in the supplied notes.";
+}
+
+/** The decision model and its excerpt size, in one line. */
+export function decisionModelLabel(review: WorkupReview): string {
+  const m = review.metadata;
+  return `${m.model_name ?? "decision model"}${m.revision ? ` @ ${m.revision.slice(0, 8)}` : ""}${
+    m.chunk_tokens ? ` · excerpts of up to ${m.chunk_tokens.toLocaleString()} tokens` : ""
+  }`;
+}
+
+/** A decision-model result's probabilities, in one line. */
+export function probabilityLine(item: WorkupAssessment): string {
+  const p = item.probabilities;
+  if (!p) return "";
+  const parts = [`P(done) ${p.done.toFixed(2)}`, `P(ordered or planned) ${p.planned.toFixed(2)}`];
+  parts.push(
+    p.applies === null
+      ? "applicability not assessed (no summary)"
+      : `P(applies) ${p.applies.toFixed(2)}`,
+  );
+  parts.push(`P(guideline advises against) ${p.recommends_against.toFixed(2)}`);
+  return parts.join(" · ");
 }
 
 /** What an extraction review would send, in a sentence or two. */
@@ -237,12 +295,17 @@ export function buildExportReport(
     if (metadata.note_count != null) {
       const counted = isExtractionReview(review)
         ? "Notes extracted"
-        : isAgentic(review)
-          ? "Raw notes available to search"
-          : "Raw notes reviewed";
+        : isDecisionReview(review)
+          ? "Raw notes read"
+          : isAgentic(review)
+            ? "Raw notes available to search"
+            : "Raw notes reviewed";
       lines.push(`**${counted}:** ${markdownText(metadata.note_count)}`, "");
     }
     if (metadata.model) lines.push(`**Review model:** ${markdownText(metadata.model)}`, "");
+    if (metadata.model_name) {
+      lines.push(`**Decision model:** ${markdownText(decisionModelLabel(review))}`, "");
+    }
     const backup = workupBackupDetail(metadata);
     if (backup) lines.push(markdownText(backup), "");
     review.assessments.forEach((item, itemIndex) => {
@@ -256,6 +319,9 @@ export function buildExportReport(
         markdownText(item.bottom_line),
         "",
       );
+      if (item.probabilities) {
+        lines.push(`**Probabilities:** ${markdownText(probabilityLine(item))}`, "");
+      }
       const detail = workupReviewDetail(item);
       const itemBackup = workupBackupDetail(item.metadata);
       if (itemBackup) lines.push(markdownText(itemBackup), "");

@@ -11,10 +11,16 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
 
-import { ExtractionAssessment, FullNoteAssessment, type NoteTarget, noteDate } from "./assessments";
+import {
+  DecisionAssessment,
+  ExtractionAssessment,
+  FullNoteAssessment,
+  type NoteTarget,
+  noteDate,
+} from "./assessments";
 import { Helper } from "./controls";
 import { HighlightedText, locateQuote } from "./highlight";
-import { isExtractionMethod, METHOD_NAMES, reviewAid } from "./labels";
+import { isDecisionMethod, isExtractionMethod, METHOD_NAMES, reviewAid } from "./labels";
 import type { Evidence, PatientDrilldown, PopulationNote, PopulationReport } from "./types";
 import { errorMessage } from "./use-population";
 
@@ -72,6 +78,7 @@ export function PatientDialog({
   const review = data?.review ?? null;
   const method = review?.metadata?.method;
   const extraction = isExtractionMethod(method);
+  const decision = isDecisionMethod(method);
   const notes = data?.notes ?? [];
   const byNoteId = useMemo(
     () => new Map(notes.map((n, i) => [n.note_id ?? "", i] as const)),
@@ -89,6 +96,18 @@ export function PatientDialog({
   const locateExtraction = (v: Evidence) => {
     const index = v.note_id ? byNoteId.get(v.note_id) : undefined;
     if (index === undefined) return null;
+    const span =
+      typeof v.start === "number" && typeof v.end === "number"
+        ? { start: v.start, end: v.end }
+        : null;
+    return { target: { index, span }, number: index + 1 };
+  };
+
+  /** A decision-model passage: its note by note id, else by number; the offsets index the note text. */
+  const locateDecision = (v: Evidence) => {
+    const byId = v.note_id ? byNoteId.get(v.note_id) : undefined;
+    const index = byId ?? (v.note_number ? v.note_number - 1 : -1);
+    if (index < 0 || !notes[index]) return null;
     const span =
       typeof v.start === "number" && typeof v.end === "number"
         ? { start: v.start, end: v.end }
@@ -127,6 +146,27 @@ export function PatientDialog({
               <h3 className="text-sm font-semibold">Workup findings</h3>
               {!review ? (
                 <Helper>No workup review available for this patient yet.</Helper>
+              ) : decision ? (
+                <>
+                  <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    {reviewAid(method)}
+                  </p>
+                  <Helper>{review.notice}</Helper>
+                  <Helper>
+                    {METHOD_NAMES.decision_model} · {review.metadata?.note_count ?? 0} notes ·{" "}
+                    {review.metadata?.excerpt_count ?? 0} excerpts ·{" "}
+                    {review.metadata?.model_name ?? "decision model"}
+                  </Helper>
+                  {review.assessments.map((a) => (
+                    <DecisionAssessment
+                      key={a.recommendation_index}
+                      item={a}
+                      open={a.recommendation_index === item}
+                      locate={locateDecision}
+                      onShow={show}
+                    />
+                  ))}
+                </>
               ) : extraction ? (
                 <>
                   <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">

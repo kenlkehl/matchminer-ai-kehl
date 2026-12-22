@@ -21,12 +21,7 @@ import {
 import { api } from "@/lib/api";
 
 import { LabeledField, SELECT } from "./controls";
-import {
-  APPLICABILITY_LABELS,
-  EXTRACTION_REASON_LABELS,
-  isExtractionMethod,
-  methodLabels,
-} from "./labels";
+import { APPLICABILITY_LABELS, methodLabels, reasonLabels, usesExtractionStatuses } from "./labels";
 import type { ItemPatient, PopulationReport } from "./types";
 import { errorMessage } from "./use-population";
 
@@ -64,7 +59,8 @@ export function ItemDialog({
   const [filter, setFilter] = useState("");
   const names = methodLabels(report.method);
   const recommendation = report.aggregate[number]?.recommendation;
-  const extraction = isExtractionMethod(report.method);
+  const extraction = usesExtractionStatuses(report.method);
+  const reasons = reasonLabels(report.method);
   const visible = (patients.data?.patients ?? []).filter((p) => !filter || p.status === filter);
   return (
     <Dialog
@@ -136,7 +132,7 @@ export function ItemDialog({
                     {names[p.status] ?? p.status}
                     {extraction && p.reason ? (
                       <span className="block text-xs text-gray-500">
-                        {EXTRACTION_REASON_LABELS[p.reason] ?? p.reason}
+                        {reasons[p.reason] ?? p.reason}
                       </span>
                     ) : null}
                   </TableCell>

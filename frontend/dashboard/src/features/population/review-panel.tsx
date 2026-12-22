@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { connectionLabel, modelsOptions } from "@/lib/models";
 
 import { CheckStatus, Helper, LabeledField, SELECT, Step, usePathCheck } from "./controls";
-import { isExtractionMethod, METHOD_OPTIONS, storeLine } from "./labels";
+import { isDecisionMethod, isExtractionMethod, METHOD_OPTIONS, storeLine } from "./labels";
 import { useRemembered } from "./remember";
 import type { ExtractionStoreInfo, ReviewMethod } from "./types";
 import type { PopulationController } from "./use-population";
@@ -30,6 +30,7 @@ export function ReviewPanel({ pop }: { pop: PopulationController }) {
   const recordsValue = records ?? pop.defaults?.extraction_records ?? "";
   const store = usePathCheck<ExtractionStoreInfo>("extractions", "/api/population/extractions");
   const extraction = isExtractionMethod(method);
+  const local = isDecisionMethod(method);
 
   // A new cohort or run shows the method its report used (once per version, so a choice made since
   // survives leaving the tab).
@@ -71,11 +72,13 @@ export function ReviewPanel({ pop }: { pop: PopulationController }) {
                   method,
                   extraction_records: recordsValue.trim() || null,
                 }
-              : {
-                  version: population.version,
-                  method,
-                  max_concurrent_patients: Number(concurrency),
-                },
+              : local
+                ? { version: population.version, method }
+                : {
+                    version: population.version,
+                    method,
+                    max_concurrent_patients: Number(concurrency),
+                  },
           );
         }}
       >
@@ -152,6 +155,15 @@ export function ReviewPanel({ pop }: { pop: PopulationController }) {
               </Helper>
             )}
           </>
+        ) : local ? (
+          <Helper>
+            A small decision model (LiquidAI d1-2B, not the match model) runs in this app on its
+            GPU, with no LLM: it reads each patient's notes in excerpts and answers, for every
+            workup item at once, whether it was done, whether it was only ordered or planned, and
+            which words document it. Applicability comes from each patient's summary. No patient
+            text leaves the app. Its probabilities are zero-shot and uncalibrated: check the cited
+            passages.
+          </Helper>
         ) : (
           <>
             <LabeledField label="Patients reviewed at once" htmlFor="pop-concurrency">
@@ -179,8 +191,9 @@ export function ReviewPanel({ pop }: { pop: PopulationController }) {
         </Button>
       </form>
       <Helper>
-        Guideline concordance: {task("workup")}
-        {models?.tasks.workup_full_backup.backup_enabled && !extraction
+        Guideline concordance:{" "}
+        {local ? "the decision model in this app (no model connection)" : task("workup")}
+        {models?.tasks.workup_full_backup.backup_enabled && !extraction && !local
           ? ", with its full-note backup"
           : ""}
         . Set the model connections in{" "}

@@ -9,8 +9,9 @@
 2. **Assess.** Patients are grouped by their space, whose workup items (without history-and-physical items) are
    checked by one method: ``extraction_queries`` (default: compiled queries over the extraction records, compiled
    once per item and cached), ``extraction_sql`` (the SQL agent's queries over a database of the run's records),
-   ``full_notes`` or ``note_search`` (an LLM reads the notes through the anchor). Each patient's evaluation date
-   is the anchor date.
+   ``full_notes`` or ``note_search`` (an LLM reads the notes through the anchor), or ``decision_model`` (the base
+   d1-2B decision model answers yes/no questions over the notes through the anchor, no LLM;
+   :mod:`matchminer_ai.patients.workup_decision`). Each patient's evaluation date is the anchor date.
 3. **Concordance.** Each result maps to met, not met, unknown or not applicable (``concordance_category``);
    concordance is met / (met + not met).
 
@@ -34,10 +35,10 @@ from .prepare import (
     private_files, run_stage, stage_status,
 )
 
-METHODS = ("extraction_queries", "extraction_sql", "full_notes", "note_search")
+METHODS = ("extraction_queries", "extraction_sql", "full_notes", "note_search", "decision_model")
 CATEGORIES = ("met", "not_met", "unknown", "not_applicable")
-#: Raw statuses by category: compiled queries and the SQL agent, then full-note and note-search reviews (plus
-#: ``error`` for a failed review).
+#: Raw statuses by category: compiled queries, the SQL agent and the decision model, then full-note and note-search
+#: reviews (plus ``error`` for a failed review).
 STATUS_CATEGORIES = {
     "met": "met", "completed": "met",
     "not_met": "not_met", "done_not_recommended": "not_met", "partially_completed": "not_met",
@@ -268,6 +269,11 @@ def assess_space(space, patient_ids, prepared, *, method, config, compile_config
     if method == "full_notes":
         result = review_population_workup(cohort, config=config, max_concurrent_patients=max_concurrent_patients)
         return result.report["patients"], None
+    if method == "decision_model":
+        from matchminer_ai.population import review_population_workup_with_decision_model
+
+        result = review_population_workup_with_decision_model(cohort, config=config)
+        return result.report["patients"], None
     return _note_search_reviews(cohort, items, config, max_concurrent_patients), None
 
 
@@ -305,7 +311,7 @@ def assess_concordance(prepared, *, catalogs, output_dir, method="extraction_que
     ``prepared.provenance`` from :func:`~.prepare.load_prepared_population`).
     ``catalogs``: see :func:`catalog_paths`. ``config`` runs TrialSpace and the decision
     model (``embedding``, ``decision_model``) and, for ``full_notes`` and ``note_search``,
-    the ``patient`` endpoint. ``compile_config`` writes the queries
+    the ``patient`` endpoint; for ``decision_model``, ``workup_decision_model``. ``compile_config`` writes the queries
     (``workup_query_compile``, or ``workup_sql_agent`` for ``extraction_sql``).
     ``query_cache``: a folder of compiled queries shared across runs (default: the
     output's ``query_cache/``). ``embedding_cache_dir``: guideline vectors (default: the
@@ -354,8 +360,7 @@ def assess_concordance(prepared, *, catalogs, output_dir, method="extraction_que
         "version": VERSION, "method": method, "extractions": receipts["extractions"],
         "writer": [writer.get("model_name"), compile_config.remote.get("provider")]
         if method.startswith("extraction") else None,
-        "reviewer": [config.patient["remote"].get("model_name"), config.remote.get("provider")]
-        if not method.startswith("extraction") else None,
+        "reviewer": _reviewer(method, config),
     }
     matches_dir = output / MATCHES
     if check:
@@ -443,6 +448,17 @@ def assess_concordance(prepared, *, catalogs, output_dir, method="extraction_que
                   upstream={MATCHES: match_receipt["receipt_id"]})
     completed_receipt(output, "population-concordance")
     return report.read_concordance_report(output)
+
+
+def _reviewer(method, config):
+    """Who reviews the notes: the LLM endpoint, or the decision model with its questions and cutoffs."""
+    if method.startswith("extraction"):
+        return None
+    if method == "decision_model":
+        from matchminer_ai.patients.workup_decision import model_identity, workup_decision_settings
+
+        return model_identity(workup_decision_settings(config))
+    return [config.patient["remote"].get("model_name"), config.remote.get("provider")]
 
 
 def _compile_totals(summary):

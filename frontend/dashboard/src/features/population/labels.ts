@@ -10,6 +10,12 @@ import type {
 export const isExtractionMethod = (method: string | null | undefined) =>
   method === "extraction_queries" || method === "extraction_sql";
 
+export const isDecisionMethod = (method: string | null | undefined) => method === "decision_model";
+
+/** Methods whose results use the extraction checks' statuses (met / not met / unknown / not applicable). */
+export const usesExtractionStatuses = (method: string | null | undefined) =>
+  isExtractionMethod(method) || isDecisionMethod(method);
+
 export const METHOD_OPTIONS: { value: ReviewMethod; label: string }[] = [
   { value: "full_notes", label: "Full-note review · the LLM reads each patient's notes" },
   {
@@ -20,12 +26,17 @@ export const METHOD_OPTIONS: { value: ReviewMethod; label: string }[] = [
     value: "extraction_sql",
     label: "SQL agent · an LLM writes one SQL query per workup item over the extraction records",
   },
+  {
+    value: "decision_model",
+    label: "Decision model · a small local model reads each patient's notes (no LLM)",
+  },
 ];
 
 export const METHOD_NAMES: Record<ReviewMethod, string> = {
   full_notes: "Full-note review",
   extraction_queries: "Extraction queries",
   extraction_sql: "SQL agent over extraction records",
+  decision_model: "Decision model (local, no LLM)",
 };
 
 /** Full-note review statuses, in the report's order. */
@@ -68,6 +79,27 @@ export const EXTRACTION_REASON_LABELS: Record<string, string> = {
   documented_not_recommended: "Documented although the guideline advises against it",
 };
 
+export const DECISION_STATUS_LABELS: Record<string, string> = {
+  met: "Met · documented in the notes",
+  not_met: "Not documented as done",
+  unknown: "Unknown · the model is unsure",
+  not_applicable: "Not applicable",
+  done_not_recommended: "Done though not recommended",
+};
+
+export const DECISION_REASON_LABELS: Record<string, string> = {
+  documented: "A note documents it as done",
+  not_documented: "No note documents it as done",
+  planned_only: "Only ordered or planned",
+  uncertain_probability: "P(done) between the model's cutoffs",
+  documented_not_applicable: "Does not apply, from the patient summary",
+  documented_not_recommended: "Done although the guideline advises against it",
+};
+
+/** The reason labels of a method's results. */
+export const reasonLabels = (method: string | null | undefined) =>
+  isDecisionMethod(method) ? DECISION_REASON_LABELS : EXTRACTION_REASON_LABELS;
+
 export const APPLICABILITY_LABELS: Record<Applicability, string> = {
   applies: "Applies",
   not_applicable: "Not applicable",
@@ -83,12 +115,14 @@ export const STATE_LABELS: Record<string, string> = {
 
 /** The status columns and filter options of a method's report. */
 export function methodLabels(method: string | null | undefined): Record<string, string> {
+  if (isDecisionMethod(method)) return DECISION_STATUS_LABELS;
   return isExtractionMethod(method) ? EXTRACTION_STATUS_LABELS : POPULATION_STATUS_LABELS;
 }
 
 /** One patient's status for an item, as the patient view words it. */
 export function workupStatusLabel(status: string, method: string | undefined) {
   if (isExtractionMethod(method)) return EXTRACTION_STATUS_LABELS[status] ?? status;
+  if (isDecisionMethod(method)) return DECISION_STATUS_LABELS[status] ?? status;
   return STATUS_LABELS[status] ?? status;
 }
 
@@ -97,8 +131,32 @@ const REVIEW_AID =
 const SQL_REVIEW_AID =
   "Review aid, not a determination: an LLM agent wrote each workup item's SQL query after exploring extracted items, an LLM extracted the items from the notes, and code ran each query once over the cohort. Check each cited quote against its note. Not documented does not mean not done.";
 
+const DECISION_REVIEW_AID =
+  "Review aid, not a determination: a small local decision model (LiquidAI d1-2B, no LLM) answered yes/no questions about each item over excerpts of the notes and read the words it cites. Its probabilities are zero-shot and uncalibrated. Check each cited passage against its note. Not documented does not mean not done.";
+
 export const reviewAid = (method: string | undefined) =>
-  method === "extraction_sql" ? SQL_REVIEW_AID : REVIEW_AID;
+  method === "extraction_sql"
+    ? SQL_REVIEW_AID
+    : method === "decision_model"
+      ? DECISION_REVIEW_AID
+      : REVIEW_AID;
+
+/** A decision-model result's probabilities, in one line. */
+export function probabilityLine(p: {
+  done: number;
+  planned: number;
+  applies: number | null;
+  recommends_against: number;
+}): string {
+  return [
+    `P(done) ${p.done.toFixed(2)}`,
+    `P(ordered or planned) ${p.planned.toFixed(2)}`,
+    p.applies === null
+      ? "applicability not assessed (no summary)"
+      : `P(applies) ${p.applies.toFixed(2)}`,
+    `P(guideline advises against) ${p.recommends_against.toFixed(2)}`,
+  ].join(" · ");
+}
 
 // ---------------------------------------------------------------- numbers and file facts
 

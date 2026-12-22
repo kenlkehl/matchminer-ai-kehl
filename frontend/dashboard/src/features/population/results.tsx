@@ -16,7 +16,15 @@ import { fetchAnswer } from "@/lib/llm-decisions";
 
 import { type LLMAnswer, LLMAnswerDialog } from "../matching/llm-score-view";
 import { Helper } from "./controls";
-import { APPLICABILITY_LABELS, count, isExtractionMethod, methodLabels, score } from "./labels";
+import {
+  APPLICABILITY_LABELS,
+  count,
+  isDecisionMethod,
+  isExtractionMethod,
+  methodLabels,
+  score,
+  usesExtractionStatuses,
+} from "./labels";
 import type { AggregateRow, MatchRow, PopulationReport, PopulationView } from "./types";
 import type { PopulationController } from "./use-population";
 
@@ -239,6 +247,10 @@ function MatchesTable({
 /** How the report was made, in one line. */
 function reportStatus(r: PopulationReport | null | undefined): string {
   if (!r) return "Check every active patient against every workup guideline.";
+  if (isDecisionMethod(r.method)) {
+    const d = r.decision_model ?? {};
+    return `${count(r.patient_count)} patients checked with the decision model · ${count(d.excerpts)} note excerpts, ${count(d.input_tokens)} tokens read · ${d.model_name ?? "decision model"}${d.revision ? ` @ ${d.revision.slice(0, 8)}` : ""}, in this app (no LLM). Review aids, not determinations.`;
+  }
   if (isExtractionMethod(r.method)) {
     const x = r.extraction ?? {};
     const c = r.compile ?? {};
@@ -302,7 +314,7 @@ export function Distribution({
       {r?.aggregate.length ? <DistributionTable report={r} onItem={onItem} /> : null}
       <Helper>
         Select a workup guideline to inspect individual patients.{" "}
-        {r && isExtractionMethod(r.method)
+        {r && usesExtractionStatuses(r.method)
           ? "Met / applicable assessed counts met or not documented among patients the item applies to; unknown and not-applicable results stay out."
           : "Completed / applicable assessed excludes uncertain applicability, not applicable findings and review errors."}{" "}
         Counts always include every active patient. Missing documentation means not located in the
@@ -322,12 +334,12 @@ function DistributionTable({
 }) {
   const names = methodLabels(report.method);
   const statuses = Object.keys(names);
-  const extraction = isExtractionMethod(report.method);
+  const extraction = usesExtractionStatuses(report.method);
   return (
     <Table variant="list" className="text-xs">
       <TableCaption className="mt-2 text-left text-xs">
         {extraction
-          ? `${report.method === "extraction_sql" ? "SQL-agent" : "Extraction-query"} results across the active cohort (met / met or not documented, among patients it applies to)`
+          ? `${report.method === "extraction_sql" ? "SQL-agent" : report.method === "decision_model" ? "Decision-model" : "Extraction-query"} results across the active cohort (met / met or not documented, among patients it applies to)`
           : "Documentation statuses across the active cohort"}
       </TableCaption>
       <TableHeader>

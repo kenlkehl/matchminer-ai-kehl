@@ -12,13 +12,15 @@ population:
 1. **Cohort.** Wrap the population's summaries and source notes in a `PatientCohort`.
 2. **Retrieval.** Find the patients who match one guideline space (NCCN or PDQ catalog) with TrialSpace and the
    decision model's reasonableness answer.
-3. **Review.** Check every selected patient against every `diagnostic_workup` item of the space, by one of three
+3. **Review.** Check every selected patient against every `diagnostic_workup` item of the space, by one of four
    methods:
     - **full-note review** (`review_population_workup`): an LLM reads each patient's notes;
     - **compiled queries** (`check_population_workup_with_extractions`): code runs LLM-compiled queries over
       [structured extraction](../api/extraction.md) records;
     - **SQL agent** (`check_population_workup_with_sql`): code runs SQL queries that an LLM agent wrote over the
-      same records.
+      same records;
+    - **decision model** (`review_population_workup_with_decision_model`): a small local model (the base d1-2B, no
+      LLM) answers yes/no questions about each item over excerpts of the notes.
 4. **Export and archive** the results.
 
 Nothing here samples patients, chooses data paths or writes files except an explicit `save_patient_cohort`. The
@@ -206,6 +208,14 @@ checked = check_population_workup_with_sql(active, accepted, document_records=do
 
 Statuses are `met`, `not_met`, `unknown`, `not_applicable` and, for SQL-agent steps the guideline advises against,
 `done_not_recommended`, each with a `reason`.
+
+## Decision-model review
+
+`review_population_workup_with_decision_model(cohort, config=config)` reads every patient's notes with the
+[decision model](../api/workup-decision-model.md), batched across the cohort, and each patient's summary for
+applicability. Nothing leaves the process. The report has `method: decision_model`, the extraction aggregate, and
+`decision_model` (model, revision, prompt digest, cutoffs, excerpts and tokens read). Statuses and reasons are those
+of the extraction checks; each result cites one passage by note and character offsets.
 
 ## Aggregates and export
 

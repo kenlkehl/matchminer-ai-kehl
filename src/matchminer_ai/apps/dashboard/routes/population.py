@@ -74,7 +74,9 @@ class PopulationReview(PopulationRequest):
     # run in code on precomputed extraction records (no patient text reaches an LLM).
     # extraction_sql: the SQL agent explores the store's extracted values (they reach the
     # concordance connection), then each accepted query runs once over the cohort in code.
-    method: Literal["full_notes", "extraction_queries", "extraction_sql"] = "full_notes"
+    # decision_model: the base d1-2B decision model reads every patient's notes on the app's
+    # device (no LLM; no patient text leaves the app).
+    method: Literal["full_notes", "extraction_queries", "extraction_sql", "decision_model"] = "full_notes"
     extraction_records: str | None = Field(default=None, max_length=4096)
 
 
@@ -329,6 +331,9 @@ def router(g: GuidelineState) -> APIRouter:
                 session_owner(request), body, "population-review",
                 lambda w, c, p: w.review_extractions(c, path, p, method=body.method),
             )
+        if body.method == "decision_model":
+            return stage(session_owner(request), body, "population-review",
+                         lambda w, c, p: w.review_decision_model(c, p))
         return stage(
             session_owner(request),
             body,

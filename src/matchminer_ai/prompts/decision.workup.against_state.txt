@@ -1,0 +1,4 @@
+A guideline's workup recommendation, as written in a guideline catalog:
+
+Workup step: {name}
+About this step: {details}

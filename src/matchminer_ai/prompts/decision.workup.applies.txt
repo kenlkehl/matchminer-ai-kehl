@@ -1,0 +1,4 @@
+Does the guideline workup step below apply to this patient, given the patient summary and when the guideline recommends the step? Answer yes when the step's conditions fit the patient, or when the step has no special conditions beyond the guideline population. Answer no only when the patient clearly falls outside the step's conditions.
+
+Workup step: {name}
+When the guideline recommends it: {details}

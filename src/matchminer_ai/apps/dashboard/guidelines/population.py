@@ -582,6 +582,19 @@ class PopulationInference:
             },
         })
 
+    def review_decision_model(self, cohort, progress):
+        """Decision-model review of every patient's original notes (the base d1-2B on the app's device; no LLM),
+        as in the patient view's decision-model method."""
+        from matchminer_ai.patients.workup_decision import model_identity, workup_decision_settings
+        from matchminer_ai.population import review_population_workup_with_decision_model
+
+        config = self.settings.inference_config()
+        result = review_population_workup_with_decision_model(cohort, config=config, progress_callback=progress)
+        identity = model_identity(workup_decision_settings(config))
+        return replace(result, report={**result.report, "connection": {
+            "provider": "decision_model", "model": identity["model_name"], "revision": identity["revision"],
+            "endpoint": None, "reasoning": False}})
+
     def review(self, cohort, progress, *, max_concurrent_patients=4):
         """Full-note review of every patient's original notes, as in the patient view's full-note method."""
         from matchminer_ai.population import review_population_workup

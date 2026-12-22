@@ -18,13 +18,18 @@ import type {
 import { NoteDialog, type NoteView } from "./note-dialog";
 import {
   applicabilityLabels,
+  decisionModelLabel,
+  decisionReasonLabels,
+  decisionStatusLabels,
   extractionReasonLabels,
   extractionStatusLabels,
   isAgentic,
+  isDecisionReview,
   isExtractionReview,
   missingEvidenceLabel,
   patientEvidenceCountLabel,
   patientEvidenceLabel,
+  probabilityLine,
   reviewAid,
   reviewMethodLabel,
   stateLabels,
@@ -42,6 +47,7 @@ const Helper = ({ children }: { children: ReactNode }) =>
 export function Findings({ review, space }: { review: WorkupReview; space: GuidelineSpace }) {
   const [note, setNote] = useState<NoteView | null>(null);
   const extraction = isExtractionReview(review);
+  const decision = isDecisionReview(review);
   const sql = review.metadata.method === "extraction_sql";
   const download = () => {
     const report = {
@@ -69,7 +75,9 @@ export function Findings({ review, space }: { review: WorkupReview; space: Guide
         : ""
     }`;
     const span =
-      extraction && typeof evidence.start === "number" && typeof evidence.end === "number"
+      (extraction || decision) &&
+      typeof evidence.start === "number" &&
+      typeof evidence.end === "number"
         ? { start: evidence.start, end: evidence.end }
         : findQuote(text, evidence.quote);
     setNote({
@@ -92,7 +100,9 @@ export function Findings({ review, space }: { review: WorkupReview; space: Guide
             ? sql
               ? "SQL-agent findings"
               : "Extraction-query findings"
-            : "Documentation findings"}
+            : decision
+              ? "Decision-model findings"
+              : "Documentation findings"}
         </h4>
         <Button size="sm" variant="outline" className="ml-auto" onClick={download}>
           <DownloadIcon />
@@ -100,15 +110,23 @@ export function Findings({ review, space }: { review: WorkupReview; space: Guide
         </Button>
       </div>
       <p className="text-sm font-semibold">{reviewMethodLabel(review)}</p>
-      {extraction ? (
+      {extraction || decision ? (
         <p className="rounded-md bg-gray-100 px-3 py-2 text-xs text-gray-700">
           {reviewAid(review.metadata.method)}
         </p>
       ) : null}
       <Helper>{review.notice}</Helper>
-      {extraction ? <ExtractionStats review={review} /> : <ReviewStats review={review} />}
+      {extraction ? (
+        <ExtractionStats review={review} />
+      ) : decision ? (
+        <DecisionStats review={review} />
+      ) : (
+        <ReviewStats review={review} />
+      )}
       {review.assessments.map((item, i) =>
-        extraction ? (
+        decision ? (
+          <DecisionAssessment key={i} item={item} onShow={show} canShow={canShow} />
+        ) : extraction ? (
           <ExtractionAssessment
             key={i}
             item={item}
@@ -133,7 +151,7 @@ export function Findings({ review, space }: { review: WorkupReview; space: Guide
           />
         ),
       )}
-      {!extraction ? (
+      {!extraction && !decision ? (
         <Helper>
           {review.metadata.note_count ?? 0}{" "}
           {isAgentic(review) ? "notes available to search" : "raw notes reviewed"} ·{" "}
@@ -173,6 +191,80 @@ function ExtractionStats({ review }: { review: WorkupReview }) {
       {x.partial ? `, ${String(x.partial)} partial` : ""}) · {compiled}
       {meta.model ? ` · ${meta.model}` : ""}
     </Helper>
+  );
+}
+
+function DecisionStats({ review }: { review: WorkupReview }) {
+  const m = review.metadata;
+  return (
+    <Helper>
+      {m.note_count ?? 0} notes · {m.excerpt_count ?? 0} excerpt{m.excerpt_count === 1 ? "" : "s"} ·{" "}
+      {(m.input_tokens ?? 0).toLocaleString()} tokens read · {decisionModelLabel(review)}
+      {m.applicability_source === "not_assessed"
+        ? " · applicability not assessed (no patient summary)"
+        : " · applicability from the patient summary"}
+    </Helper>
+  );
+}
+
+/** A decision-model result for one workup item: status, probabilities and the cited passage. */
+function DecisionAssessment({
+  item,
+  onShow,
+  canShow,
+}: {
+  item: WorkupAssessment;
+  onShow: (e: WorkupEvidence) => void;
+  canShow: (e: WorkupEvidence) => boolean;
+}) {
+  const evidence = item.evidence ?? [];
+  return (
+    <details className="rounded-md border border-gray-200 bg-white p-3 text-sm">
+      <summary className="cursor-pointer">
+        {item.name ?? item.recommendation?.name} ·{" "}
+        <strong>{label(decisionStatusLabels, item.status)}</strong>
+      </summary>
+      <div className="mt-2 flex flex-col gap-1.5">
+        <p>
+          <strong>Applicability: {label(applicabilityLabels, item.applicability)}</strong> ·{" "}
+          {label(decisionReasonLabels, item.reason)}
+        </p>
+        <p className="whitespace-pre-wrap text-gray-800">{item.bottom_line}</p>
+        <Helper>{probabilityLine(item)}</Helper>
+        {item.recommends_against ? (
+          <Helper>
+            The guideline advises against this step: a patient who had it is reported as done though
+            not recommended.
+          </Helper>
+        ) : null}
+        {(item.limitations ?? []).map((l, i) => (
+          <Helper key={i}>Limitation: {l}</Helper>
+        ))}
+        {evidence.length ? (
+          evidence.map((e, i) => (
+            <blockquote
+              key={i}
+              className="border-l-2 border-gray-300 pl-3 whitespace-pre-wrap text-gray-800"
+            >
+              {e.quote}
+              <cite className="mt-1 block text-xs text-gray-500 not-italic">
+                <NoteLink evidence={e} onShow={onShow} canShow={canShow} />
+              </cite>
+            </blockquote>
+          ))
+        ) : (
+          <Helper>No passage cited for this result.</Helper>
+        )}
+        <details>
+          <summary className="cursor-pointer text-xs text-brand-blue hover:underline">
+            Guideline recommendation
+          </summary>
+          <pre className="mt-1 overflow-x-auto rounded-md bg-gray-50 p-2 text-xs">
+            {JSON.stringify(item.recommendation, null, 2)}
+          </pre>
+        </details>
+      </div>
+    </details>
   );
 }
 

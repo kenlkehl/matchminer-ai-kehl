@@ -305,6 +305,8 @@ def review_population_workup(
 
 
 EXTRACTION_METHODS = ("extraction_queries", "extraction_sql")
+#: Methods whose results use the extraction checks' statuses (met / not_met / unknown / not_applicable).
+EXTRACTION_STATUS_METHODS = (*EXTRACTION_METHODS, "decision_model")
 
 
 def _linked_extraction_records(cohort, document_records, patient_records):
@@ -495,6 +497,50 @@ def check_population_workup_with_sql(
     )
 
 
+def review_population_workup_with_decision_model(cohort, *, config, note_source="original", progress_callback=None):
+    """Review every selected patient × workup item with the decision model (no LLM).
+
+    Each patient's selected notes, summary (for applicability) and the space's workup items
+    go to ``review_workups_with_decision_model``, batched across the cohort on the model
+    (``workup_decision_model``). Results use the extraction checks' statuses and aggregate.
+    """
+    from matchminer_ai.patients.workup_decision import NOTICE as DECISION_NOTICE, review_workups_with_decision_model
+    from matchminer_ai.patients.workup_queries import aggregate_extraction_workup
+
+    ids = cohort.summaries.patient_id.tolist()
+    if not ids:
+        raise ValueError("Select a nonempty cohort first.")
+    recommendations = (cohort.space or {}).get("diagnostic_workup", [])
+    if not recommendations:
+        raise ValueError("Select a guideline space with workup recommendations.")
+    notes = cohort.selected_notes(note_source)
+    grouped = dict(tuple(notes.groupby("patient_id", sort=False)))
+    summaries = cohort.summaries.set_index("patient_id").cancer_history_summary.to_dict()
+    patients, metadata = review_workups_with_decision_model(
+        [{"patient_id": pid, "notes": grouped[pid].drop(columns="patient_id"), "summary": summaries.get(pid)}
+         for pid in ids],
+        recommendations, config=config,
+        population_context=cohort.space.get("cohort_key_criteria") or cohort.space.get("clinical_space_summary"),
+        progress_callback=progress_callback)
+    check_cancelled()
+    return replace(
+        cohort,
+        report={
+            "version": 2,
+            "method": "decision_model",
+            "note_source": note_source,
+            "patient_count": len(ids),
+            "space": copy.deepcopy(cohort.space),
+            "aggregate": aggregate_extraction_workup(patients, recommendations),
+            "patients": patients,
+            "notice": DECISION_NOTICE + " Research use only; confirm applicability, timing and findings "
+            "with a clinician.",
+            "provenance": copy.deepcopy(cohort.provenance),
+            "decision_model": metadata,
+        },
+    )
+
+
 def population_results_table(cohort):
     """One export row per patient × workup item, including failures and provenance."""
     if cohort.report is None:
@@ -640,7 +686,7 @@ def load_patient_cohort(path, *, max_uncompressed_bytes=16 * 1024**3):
                 p["patient_id"] for p in patients
             ] != cohort.summaries.patient_id.tolist():
                 raise ValueError("Review membership mismatch.")
-            if cohort.report.get("method") in EXTRACTION_METHODS:
+            if cohort.report.get("method") in EXTRACTION_STATUS_METHODS:
                 from matchminer_ai.patients.workup_queries import aggregate_extraction_workup
 
                 aggregate = aggregate_extraction_workup(

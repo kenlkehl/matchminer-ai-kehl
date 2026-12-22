@@ -8,6 +8,7 @@
     {"id": "decision-model", "title": "Decision model: match questions", "source": "api/match-quality.md"},
     {"id": "boilerplate-check", "title": "Decision model: boilerplate question", "source": "api/exclusion-criteria.md"},
     {"id": "criteria-check", "title": "Decision model: per-criterion questions", "source": "api/criteria-check.md"},
+    {"id": "workup-decision-model", "title": "Decision model: guideline workup checks", "source": "api/workup-decision-model.md"},
     {"id": "teacher-labels", "title": "Teacher labels", "source": "api/labeling.md"},
     {"id": "patient-summaries", "title": "Patient summaries", "source": "api/patients.md"},
     {"id": "cohort-extraction", "title": "Cohort extraction", "source": "api/trials.md"},

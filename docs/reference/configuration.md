@@ -33,7 +33,7 @@ config = load_preset("default")  # the same as load_default_preset()
 
 - **Sections with attributes:** `remote`, `embedding`, `trial`, `patient` and the other LLM sections are attributes of
   the returned `MMAIConfig` (`config.trial`, `config.llm_good_option`, ...).
-- **Sections read from `config.raw`:** `decision_model`, `match_quality`, `exclusion_criteria`, `criteria_check`,
+- **Sections read from `config.raw`:** `decision_model`, `workup_decision_model`, `match_quality`, `exclusion_criteria`, `criteria_check`,
   `llm_criteria_check`, `good_option_prompt`, `good_option_check` and `good_option_checker`. Change them through
   `config.raw[...]`.
 - **Required keys:** a YAML file must contain `debug_mode`, `model_metadata_cache_dir`, `trial`, `patient` and
@@ -517,6 +517,26 @@ with Transformers and the checkpoint's own code (`trust_remote_code`). See
 | `token_budget` | `65536` | Padded tokens per forward pass |
 | `batch_size` | `256` | Requests per `system_one_batch` call |
 | `compile` | `false` | `torch.compile` the model before use |
+
+## `workup_decision_model`
+
+The decision model of [Decision-Model Workup Checks](../api/workup-decision-model.md) (workup method
+`decision_model`): the base `LiquidAI/d1-2B`, not the match model above. Read from
+`config.raw["workup_decision_model"]`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `model_name` | `LiquidAI/d1-2B` | Hugging Face model ID, or a local checkpoint directory |
+| `revision` | d1-2B's pinned commit | Commit of a Hub model; required because its code runs |
+| `backend`, `device`, `dtype`, `token_budget`, `compile`, `self_check` | as for `decision_model` | The same meanings; the dashboard puts it on the match model's device |
+| `batch_size` | `32` | Requests per `system_one_batch` call |
+| `set_size` | `null` | Questions read together after one state; `null` uses the model's trained size (16) |
+| `chunk_tokens` | `16384` | Most tokens of one note excerpt (one state) |
+| `chunk_overlap` | `256` | Tokens repeated where a long note is split |
+| `cutoffs.met`, `cutoffs.not_met` | `0.5`, `0.2` | P(done) at or above `met`: met (done though not recommended for a step the guideline advises against); below `not_met`: not met; between: unknown |
+| `cutoffs.applies`, `cutoffs.not_applicable` | `0.5`, `0.2` | P(applies), from the patient summary: applies at or above `applies`; not applicable below `not_applicable`; else uncertain |
+| `cutoffs.planned` | `0.5` | A not-met item with P(planned) at or above this is only ordered or planned |
+| `cutoffs.recommends_against` | `0.5` | P(the guideline advises against the step) at or above this marks the item as advised against |
 
 ## Decision-model cutoffs
 

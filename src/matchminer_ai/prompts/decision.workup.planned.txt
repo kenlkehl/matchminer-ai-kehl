@@ -1,0 +1,4 @@
+Do these notes document that the workup step below was ordered, scheduled, planned, recommended or referred for this patient, whether or not it was done?
+
+Workup step: {name}
+About this step: {details}

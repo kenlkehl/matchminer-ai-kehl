@@ -37,6 +37,7 @@ from .pdf import (
 from .summary_quality import check_patient_summary
 from .summarize import serial_trace, summarize_patient_notes
 from .workup import review_patient_workup
+from .workup_decision import review_patient_workup_with_decision_model, review_workups_with_decision_model
 from .workup_queries import (
     check_workup_with_extractions,
     compile_workup_queries,
@@ -284,7 +285,9 @@ __all__ = [
     "evaluate_workup_query",
     "extraction_items",
     "review_patient_workup",
+    "review_patient_workup_with_decision_model",
     "review_patient_workup_with_note_search",
+    "review_workups_with_decision_model",
     "serial_trace",
     "summarize_patient_notes",
     "summarize_patients",

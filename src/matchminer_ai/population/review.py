@@ -12,7 +12,9 @@ reviews, Sonnet 5.5 for compiling the workup queries. ``--summary-model``, ``--e
 (haiku, sonnet, opus) or a full endpoint name; with ``--<task>-endpoint URL`` the task uses that OpenAI-compatible
 server instead and the model option names its served model. Every note through an anchor reaches the summary and
 extraction endpoints: use only endpoints authorized for the notes. Gateway token counts (never content) go to each
-stage's ``gateway_requests.jsonl``; see ``python -m matchminer_ai.llm.gateway_usage``.
+stage's ``gateway_requests.jsonl``; see ``python -m matchminer_ai.llm.gateway_usage``. ``--method decision_model``
+reads the notes with the base d1-2B decision model on ``--device`` instead (``matchminer_ai.patients.workup_decision``;
+no LLM, nothing leaves the process).
 
 The outputs hold patient data: the process umask is 077, and a real run writes only under the data root's ``phi/``
 or the site config's ``paths.phi_roots``. ``--synthetic`` (synthetic notes only) allows other folders, never a
@@ -103,6 +105,7 @@ def models_config(review, *, device, timeout, concurrency, cache):
     config = summary_config(review, timeout=timeout, concurrency=concurrency, cache=cache)
     config.embedding["device"] = device
     config.raw["decision_model"]["device"] = device
+    config.raw.setdefault("workup_decision_model", {})["device"] = device
     return config
 
 
@@ -207,7 +210,7 @@ def parser():
 
     def part2(p):
         p.add_argument("--method", default="extraction_queries",
-                       choices=["extraction_queries", "extraction_sql", "full_notes", "note_search"])
+                       choices=["extraction_queries", "extraction_sql", "full_notes", "note_search", "decision_model"])
         p.add_argument("--catalogs", help="a guideline catalog root, or one catalog folder (default: the site's "
                        "NCCN catalogs)")
         p.add_argument("--min-reasonableness", type=float, default=0.5,
@@ -217,7 +220,7 @@ def parser():
         p.add_argument("--compile-endpoint", help="an OpenAI-compatible /v1 URL instead of the gateway")
         p.add_argument("--review-model", help="full_notes and note_search (default: haiku)")
         p.add_argument("--review-endpoint", help="an OpenAI-compatible /v1 URL instead of the gateway")
-        p.add_argument("--device", default="cpu", help="TrialSpace and the decision model (default %(default)s)")
+        p.add_argument("--device", default="cpu", help="TrialSpace and the decision models (default %(default)s)")
         p.add_argument("--query-cache", help="compiled queries shared across runs (default: the output's)")
         p.add_argument("--embedding-cache", help="guideline vectors shared across runs (default: the output's)")
         p.add_argument("--max-concurrent-spaces", type=int, default=4)

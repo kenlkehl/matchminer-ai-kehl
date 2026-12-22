@@ -1,0 +1,4 @@
+Which words in these notes best document that the workup step below was done for this patient (performed, resulted, completed or given)?
+
+Workup step: {name}
+About this step: {details}

@@ -449,6 +449,8 @@ class Settings:
         c.embedding["device"] = self.device
         c.raw["decision_model"].update(self.decision_model)
         c.raw["decision_model"]["device"] = self.decision_model.get("device", self.device)
+        # The workup decision model (base d1-2B, workup method "decision_model") runs beside it, on the same device.
+        c.raw.setdefault("workup_decision_model", {})["device"] = c.raw["decision_model"]["device"]
         c.remote.update(max_concurrent_requests=1, request_timeout=7200)
         connections.connect_patient_section(c, self.llm_connection)
         c.patient["prompt_build_workers"] = 1

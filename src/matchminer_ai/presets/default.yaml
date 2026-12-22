@@ -517,6 +517,39 @@ decision_model:
   # (data/decision_model_canary.json; matching.decision_model.check_decision_model): error stops a model
   # whose answers moved (a library or code change), warn logs it, off skips the check.
   self_check: error
+# Guideline workup review with a decision model (patients.workup_decision; workup method "decision_model"): the base
+# LiquidAI/d1-2B (LFM Open License v1.0), not the fine-tuned match model above, answers yes/no questions about every
+# workup item over excerpts of the notes in one pass each, with no LLM. Its own code runs (trust_remote_code), so a
+# Hub model is pinned; a local checkpoint directory needs no revision.
+workup_decision_model:
+  model_name: "LiquidAI/d1-2B"
+  revision: "652f920e544ea37f81e4b0ce89b81d4ed0da90b1"
+  backend: transformers
+  device: auto
+  dtype: auto
+  # Padded tokens per forward pass, and requests per call.
+  token_budget: 65536
+  batch_size: 32
+  # Questions read together after one state; null = the model's trained size (16). Larger is faster.
+  set_size: null
+  compile: false
+  # Canary answers recorded for this checkpoint (data/decision_model_canary.json) are checked on load.
+  self_check: error
+  # Note excerpt size (the model card: answers get less reliable past about 64K tokens of state), and the overlap
+  # where a long note is split.
+  chunk_tokens: 16384
+  chunk_overlap: 256
+  # Zero-shot cutoffs; calibrate on reviewed results. P(done) >= met: met; < not_met: not met; between: unknown.
+  # P(applies) (from the patient summary) >= applies: applies; < not_applicable: not applicable; between: uncertain.
+  # P(planned) >= planned marks a not-met item as only ordered or planned. P(advises against) >= recommends_against:
+  # the guideline advises against the step (done: done_not_recommended).
+  cutoffs:
+    met: 0.5
+    not_met: 0.2
+    applies: 0.5
+    not_applicable: 0.2
+    planned: 0.5
+    recommends_against: 0.5
 match_quality:
   # match_quality_pass: P(reasonable) (the decision model's potentially-eligible answer) at or above this.
   # match_quality_score (the expected 0-6 match score / 6) ranks pairs; it is not a pass criterion

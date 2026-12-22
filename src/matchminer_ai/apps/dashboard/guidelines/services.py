@@ -420,6 +420,16 @@ class Inference:
             review_patient_workup_with_note_search,
         )
 
+        if method == "decision_model":
+            from matchminer_ai.patients import review_patient_workup_with_decision_model
+
+            # The base d1-2B decision model on this app's device: no LLM, no model connection.
+            return review_patient_workup_with_decision_model(
+                pd.DataFrame(notes) if notes else text, space["diagnostic_workup"],
+                config=self.settings.inference_config(), patient_summary=patient_summary,
+                population_context=space.get("cohort_key_criteria") or space.get("clinical_space_summary"),
+                progress_callback=progress,
+            )
         if method in {"extractions", "extraction_sql"}:
             from .extraction_workup import patient_review
 
@@ -433,8 +443,8 @@ class Inference:
         config = self.settings.inference_config()
         options = {}
         if method not in {"full_notes", "agentic"}:
-            raise InputError("Choose full-note review, agentic search, extraction queries or the "
-                             "SQL agent.")
+            raise InputError("Choose full-note review, agentic search, extraction queries, the "
+                             "SQL agent or the decision model.")
         raw = pd.DataFrame(notes) if notes else text
         if method == "agentic":
             review = review_patient_workup_with_note_search

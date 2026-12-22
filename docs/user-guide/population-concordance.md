@@ -134,6 +134,7 @@ population context, and each patient's evaluation date is the anchor date. Metho
 | `extraction_sql` | The [SQL agent](../api/workup-sql.md) explores a database of the run's own records (`sql/exploration.duckdb`); its accepted queries then run once over each space's patients. Exploration results (extracted values, no ids or note text) reach the query-writing endpoint. Accepted queries keep aggregate counts, so a shared `query_cache` follows the outputs' PHI rule |
 | `full_notes` | [`review_population_workup`](population-workup.md#full-note-review) on each patient's notes through the anchor |
 | `note_search` | `review_patient_workup_with_note_search` on the same notes |
+| `decision_model` | The base d1-2B [decision model](../api/workup-decision-model.md) reads the same notes on `--device`, with no LLM: yes/no questions per item over note excerpts, applicability from the summary. Its cutoffs are zero-shot defaults |
 
 For the extraction methods, a patient without any complete or partial extraction record is excluded
 (`no_extraction_records`). A patient matched to a space with no workup items left is excluded too

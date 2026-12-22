@@ -4,7 +4,8 @@
  */
 import type { Job } from "@/lib/api";
 
-export type ReviewMethod = "full_notes" | "extraction_queries" | "extraction_sql";
+export type ReviewMethod =
+  "full_notes" | "extraction_queries" | "extraction_sql" | "decision_model";
 export type Applicability = "applies" | "not_applicable" | "uncertain";
 
 /** One diagnostic-workup item of a guideline space. */
@@ -107,7 +108,21 @@ export interface PopulationReport {
   patient_count: number;
   aggregate: AggregateRow[];
   notice: string;
-  connection?: { provider: string; model: string; endpoint: string; reasoning: boolean };
+  connection?: {
+    provider: string;
+    model: string;
+    endpoint: string | null;
+    reasoning: boolean;
+    revision?: string | null;
+  };
+  /** Decision-model reviews: the model, its excerpts and the tokens it read. */
+  decision_model?: {
+    model_name?: string;
+    revision?: string | null;
+    excerpts?: number;
+    input_tokens?: number;
+    chunk_tokens?: number;
+  };
   extraction?: {
     documents_used?: number;
     documents_ignored?: number;
@@ -250,6 +265,14 @@ export interface Assessment {
   criteria?: QueryCriterion[];
   query_summary?: string | null;
   sql?: string | null;
+  /** Decision-model results: P(yes) of each question (applies is null without a summary). */
+  probabilities?: {
+    done: number;
+    planned: number;
+    applies: number | null;
+    recommends_against: number;
+  } | null;
+  recommends_against?: boolean;
 }
 
 export interface PatientReview {
@@ -258,6 +281,9 @@ export interface PatientReview {
   metadata?: {
     method?: string;
     model?: string;
+    model_name?: string;
+    excerpt_count?: number;
+    note_count?: number;
     coverage?: {
       documents?: number;
       patient_records?: number;

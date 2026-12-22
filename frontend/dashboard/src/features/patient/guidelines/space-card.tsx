@@ -42,6 +42,11 @@ const METHODS: { id: WorkupMethod; label: string; help: string }[] = [
     label: "SQL agent over extractions",
     help: "Extracts each original note into structured items, then an LLM agent explores the extraction record store with read-only SQL and writes one cached query per workup item; code runs it over this patient's items. Each result cites its notes. The agent's query results (extracted values, without patient ids or note text) go to the SQL agent's connection.",
   },
+  {
+    id: "decision_model",
+    label: "Decision model (local, no LLM)",
+    help: "A small decision model (LiquidAI d1-2B, not the match model) runs in this app and answers yes/no questions about every item over excerpts of the notes: was it done, was it only ordered or planned, and which words document it. Applicability comes from the patient summary. No patient text leaves the app. Its probabilities are zero-shot and uncalibrated.",
+  },
 ];
 
 /** One ranked guideline space: its rank and scores, and its workup, treatment, population and source. */
@@ -176,15 +181,18 @@ function WorkupReviewPanel({ index, space }: { index: number; space: GuidelineSp
       ? "Check workup with the SQL agent"
       : s.workupMethod === "extractions"
         ? "Check workup with extraction queries"
-        : "Review workup in the notes";
+        : s.workupMethod === "decision_model"
+          ? "Check workup with the decision model"
+          : "Review workup in the notes";
+  const local = s.workupMethod === "decision_model";
   return (
     <section className="flex flex-col gap-3 rounded-md border border-gray-200 bg-slate-50 p-3">
       <div>
         <h4 className="text-sm font-semibold">Was this workup done?</h4>
         <p className="text-xs text-gray-600">
-          Choose how to review the listed items in the clinical notes. Each method uses the
-          guideline concordance connection and its enabled backup. The patient summary is not used
-          as evidence.
+          Choose how to review the listed items in the clinical notes. The LLM methods use the
+          guideline concordance connection and its enabled backup; the decision model runs in this
+          app. The patient summary is not used as evidence of what was done.
         </p>
       </div>
       <fieldset className="flex flex-col gap-2" disabled={busy}>
@@ -237,10 +245,15 @@ function WorkupReviewPanel({ index, space }: { index: number; space: GuidelineSp
           ? "Conditional items may not apply. Missing documentation does not mean “not done.”"
           : "Add notes under Patient → Clinical notes, or choose a patient with notes, to review the workup."}
         {extraction ? " Structured extraction quotes the original notes." : ""}
+        {local
+          ? " The decision model cites passages of the original notes; check each one in its note."
+          : ""}
       </p>
-      <EndpointNotice
-        tasks={s.workupMethod === "extraction_sql" ? ["workup", "workup_sql"] : ["workup"]}
-      />
+      {local ? null : (
+        <EndpointNotice
+          tasks={s.workupMethod === "extraction_sql" ? ["workup", "workup_sql"] : ["workup"]}
+        />
+      )}
       {review ? <Findings review={review} space={space} /> : null}
     </section>
   );

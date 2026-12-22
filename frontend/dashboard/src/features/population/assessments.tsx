@@ -14,8 +14,11 @@ import { Helper } from "./controls";
 import type { Span } from "./highlight";
 import {
   APPLICABILITY_LABELS,
+  DECISION_REASON_LABELS,
+  DECISION_STATUS_LABELS,
   EXTRACTION_REASON_LABELS,
   EXTRACTION_STATUS_LABELS,
+  probabilityLine,
   STATE_LABELS,
   workupStatusLabel,
 } from "./labels";
@@ -324,6 +327,84 @@ export function ExtractionAssessment({
       >
         <Json value={item.recommendation} />
         {sql ? <SqlQueryDetail entry={sql} /> : compiled != null ? <Json value={compiled} /> : null}
+      </Block>
+    </Block>
+  );
+}
+
+// ---------------------------------------------------------------- decision model
+
+/** A decision-model finding: status and reason, its probabilities and the passage it cites. */
+export function DecisionAssessment({
+  item,
+  open,
+  locate,
+  onShow,
+}: {
+  item: Assessment;
+  open: boolean;
+  locate: (evidence: Evidence) => { target: NoteTarget; number: number } | null;
+  onShow: (target: NoteTarget) => void;
+}) {
+  const evidence = item.evidence ?? [];
+  return (
+    <Block
+      open={open}
+      summary={
+        <>
+          <span className="font-medium">{item.name || item.recommendation.name}</span> ·{" "}
+          <strong>{DECISION_STATUS_LABELS[item.status] ?? item.status}</strong>
+        </>
+      }
+    >
+      <p className="text-sm">
+        <strong>Applicability: {APPLICABILITY_LABELS[item.applicability]}</strong>
+        {item.reason ? ` · ${DECISION_REASON_LABELS[item.reason] ?? item.reason}` : ""}
+      </p>
+      <p className="text-sm break-words whitespace-pre-wrap">{item.bottom_line}</p>
+      {item.probabilities ? <Helper>{probabilityLine(item.probabilities)}</Helper> : null}
+      {item.recommends_against ? (
+        <Helper>
+          The guideline advises against this step: a patient who had it is reported as done though
+          not recommended.
+        </Helper>
+      ) : null}
+      {(item.limitations ?? []).map((l, i) => (
+        <Helper key={i}>Limitation: {l}</Helper>
+      ))}
+      {evidence.length ? (
+        evidence.map((v, i) => {
+          const found = locate(v);
+          const where = `${found ? `Note ${String(found.number)}` : "Note"} · ${noteDate(v.note_date)}`;
+          return (
+            <blockquote
+              key={i}
+              className="flex flex-col gap-1 border-l-2 border-gray-300 pl-3 text-sm"
+            >
+              <p className="break-words whitespace-pre-wrap">{v.quote}</p>
+              <cite className="text-xs text-gray-600 not-italic">
+                {found ? (
+                  <button
+                    type="button"
+                    className={LINK}
+                    onClick={() => {
+                      onShow(found.target);
+                    }}
+                  >
+                    {where} · show in note
+                  </button>
+                ) : (
+                  <span>{where} · note not loaded</span>
+                )}
+              </cite>
+            </blockquote>
+          );
+        })
+      ) : (
+        <Helper>No passage cited for this result.</Helper>
+      )}
+      <Block summary="Guideline recommendation">
+        <Json value={item.recommendation} />
       </Block>
     </Block>
   );

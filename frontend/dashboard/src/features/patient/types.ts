@@ -140,7 +140,8 @@ export interface RetrieveResult {
 
 // ---------------------------------------------------------------- workup reviews
 
-export type WorkupMethod = "full_notes" | "agentic" | "extractions" | "extraction_sql";
+export type WorkupMethod =
+  "full_notes" | "agentic" | "extractions" | "extraction_sql" | "decision_model";
 export type ExtractionLevels = "document" | "document_and_patient";
 
 /** A quote from the patient's notes that a finding rests on. */
@@ -223,10 +224,26 @@ export interface WorkupAssessment {
   criteria?: QueryCriterion[] | null;
   sql?: string | null;
   recommendation_index?: number;
+  // Decision-model reviews: P(yes) of each question (applies is null without a patient summary).
+  probabilities?: {
+    done: number;
+    planned: number;
+    applies: number | null;
+    recommends_against: number;
+  } | null;
+  recommends_against?: boolean;
 }
 
 export interface ReviewMetadata extends BackupMetadata {
   method?: string;
+  // Decision-model reviews:
+  model_name?: string;
+  revision?: string | null;
+  excerpt_count?: number;
+  input_tokens?: number;
+  chunk_tokens?: number;
+  applicability_source?: string;
+  cutoffs?: Record<string, number>;
   scope?: string;
   note_count?: number;
   requests?: number;

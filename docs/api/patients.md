@@ -370,6 +370,8 @@ every chunk. See [note-search question answering](../user-guide/note-search-qa.m
         - NoteCompressionError
         - review_patient_workup
         - review_patient_workup_with_note_search
+        - review_patient_workup_with_decision_model
+        - review_workups_with_decision_model
         - WorkupSearchReviewConfig
         - answer_patient_questions
         - answer_patient_question_batch

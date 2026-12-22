@@ -48,7 +48,8 @@ TrialSpace model and says so on Data and models if they differ.
 - **Guideline concordance reporting:** load a population, choose a guideline space (of a [guideline source](#guideline-sources)
   with recommended workup), fetch its matching patients (TrialSpace and the
   decision model's reasonableness, 0.75 by default, or the LLM's reasonableness answer), and check guideline concordance across the
-  cohort (full-note review, compiled extraction queries, or the SQL agent over extraction records). Drill into a
+  cohort (full-note review, compiled extraction queries, the SQL agent over extraction records, or the
+  [decision model](../api/workup-decision-model.md), which runs in the app with no LLM). Drill into a
   workup item or a patient, and export the cohort and its results. In synthetic mode the sample comes from
   `synthetic.population_split` (the run's test split, which the decision model never trained on); **Include training
   patients** samples every split, with the decision model's scores for training patients optimistic.
@@ -68,7 +69,8 @@ TrialSpace model and says so on Data and models if they differ.
     per trial.
   - *Guidelines:* guideline spaces for the patient's summary in the chosen [guideline source](#guideline-sources)
     (TrialSpace's candidates ranked by the decision model or the LLM), their workup and treatment menus with sources,
-    a workup review, and a Markdown report.
+    a workup review (full-note question answering, agentic note search, extraction queries, the SQL agent, or the
+    [decision model](../api/workup-decision-model.md) in the app with no LLM), and a Markdown report.
   - *Structured data:* the clinical facts extracted from the notes, patient level or note by note, each with its
     quotes and its raw JSON (each item, each note's record, the patient record). Imaging, labs and counseling are
     extracted note by note; Patient level lists each study or test once, merged from the notes in code.
