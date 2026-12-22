@@ -2387,7 +2387,7 @@ or as environment variables).</p>
 <p>A value may name a file or folder of a Hugging Face Hub repository at a pinned revision, in the Hub's own path form:</p>
 <div class="highlight"><pre><span></span><code><span class="nt">dashboard</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">synthetic</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">extraction_records</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">hf://datasets/ksg-dfci/mmai-synthetic-1226@&lt;commit&gt;/extraction_records/n5000_test1000_nemotron</span>
+<span class="w">    </span><span class="nt">extraction_records</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">hf://datasets/ksg-dfci/mmai-synthetic-1226@&lt;commit&gt;/extraction_records/n5000_all_nemotron</span>
 </code></pre></div>
 <p><code>site.get</code> returns its local path in the Hugging Face cache (<code>HF_HUB_CACHE</code>), downloading only that file or folder
 (<code>snapshot_download</code> with <code>allow_patterns</code>) the first time a process reads it. The revision is required: a commit
