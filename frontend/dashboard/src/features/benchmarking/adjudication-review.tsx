@@ -371,6 +371,22 @@ export function ItemHeader({ item }: { item: AdjudicationItem }) {
           the most recent note is dated {v.as_of}. Decide the call yourself under the summarizer's rules; the
           summary's own call and its reason appear only after you decide.
         </p>
+      ) : v.kind === "workup" ? (
+        <>
+          <p className="text-gray-600">
+            The source pane shows the patient's notes through the anchor note ({v.as_of}), oldest
+            first. For each workup item below, decide whether the notes document it as done by that
+            date. The concordance methods' answers appear only after you decide.
+          </p>
+          <div className="flex flex-col gap-0.5 text-[13px]">
+            {v.items.map((entry) => (
+              <p key={entry.index}>
+                <span className="text-gray-500 tabular-nums">[{entry.index}]</span> {entry.name}
+                {entry.about ? <span className="text-gray-600"> ({entry.about})</span> : null}
+              </p>
+            ))}
+          </div>
+        </>
       ) : v.kind === "summary" ? (
         <div className="flex flex-col gap-0.5 text-[13px]">
           {v.statements.map((s, i) => (

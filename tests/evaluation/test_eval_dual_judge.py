@@ -352,3 +352,63 @@ def test_new_treatment_sample_is_proportional_within_a_call_and_long_records_kee
                               note_text=['A' * 500 + '.', 'B' * 500 + '.', 'C' * 500 + '.']))
     text, first = rubric_new_treatment.fit_notes(frame, cap=1300)
     assert first == '2026-02-01' and 'A' * 500 not in text and 'C' * 500 in text
+
+
+def test_workup_items_are_judged_blind_and_score_each_concordance_method(tmp_path):
+    from matchminer_ai.evaluation.dual_judge import rubric_workup
+    import pandas as pd
+
+    notes = rubric_workup.notes_text(pd.DataFrame(dict(
+        note_text=['Breast MRI performed: 2.1 cm mass.', 'Plan: genetic counseling referral.'],
+        note_date=['2024-01-25', '2024-01-05'], note_type=['Radiology', None])))
+    assert notes.index('[Note 1 · 2024-01-05 · note]') < notes.index('[Note 2 · 2024-01-25 · Radiology]')
+
+    def methods(d1, p, queries, claude):
+        return dict(decision_model=dict(raw_status=d1, applicability='applies', category=d1, p_done=p),
+                    queries=dict(raw_status=queries, applicability='applies', category=queries),
+                    full_notes=dict(raw_status=claude, applicability='applies', category='x'))
+    workup = [dict(index=0, name='Breast MRI', conditions='', recommends_against=False,
+                   methods=methods('met', 0.9, 'met', 'completed')),
+              dict(index=1, name='Genetic counseling', conditions='If high risk', recommends_against=False,
+                   methods=methods('met', 0.6, 'not_met', 'planned'))]
+    items = [dict(item_id=f'W00{n}', stratum='mixed', weight=w, as_of='2024-02-01', space='Early breast cancer',
+                  notes=notes, note_rows=2, workup=workup) for n, w in ((1, 1.0), (2, 3.0))]
+    system, user = rubric_workup.render(items[0], {})
+    assert '[1] Genetic counseling' in user and 'If high risk' in user and '2024-02-01' in user
+    assert 'completed' not in user and 'planned' not in user and '0.9' not in user  # the methods stay hidden
+    answer = dict(items=[dict(index=0, answer='done', evidence=[dict(date='2024-01-25', quote='Breast MRI performed')],
+                              reason='r'),
+                         dict(index=1, answer='not_done', evidence=[], reason='only planned')])
+    expected = rubric_workup.expect(items[0])
+    assert rubric_workup.validate(answer, expected) == []
+    assert rubric_workup.validate(dict(items=answer['items'][:1]), expected)  # an item missing
+    assert rubric_workup.validate(dict(items=[dict(answer['items'][0], evidence=[]), answer['items'][1]]), expected)
+    assert rubric_workup.units(items[0], answer)['0'][2]['evidence'][0]['grounded']
+    shown = rubric_workup.pipeline_answer(items[0], '1')
+    assert shown['value'] == 'done' and 'P(done) = 0.60' in shown['label'] and 'not done (planned)' in shown['text']
+    judging.write_jsonl(tmp_path / 'items' / 'workup.jsonl', items)
+    judging.write_jsonl(tmp_path / 'requests' / 'workup.jsonl',
+                        [dict(request_id=str(n), item_id=i['item_id']) for n, i in enumerate(items)])
+    for judge in ('databricks', 'gemini'):
+        judging.write_jsonl(tmp_path / 'responses' / judge / 'workup.jsonl',
+                            [dict(_answer(str(n), judge, i['item_id'], answer), component='workup')
+                             for n, i in enumerate(items)])
+    dj_compare.compare(tmp_path)
+    results = dj_metrics.metrics(tmp_path)['components']['workup']['results']
+    assert results['reference answers'] == dict(done=2, partly_done=0, not_done=2, not_applicable=0)
+    assert results['Decision model (base d1-2B)']['agrees with the reference']['rate'] == 0.5
+    assert results['Compiled extraction queries']['agrees with the reference']['rate'] == 1.0
+    assert results['Claude, full notes']['not done: NPV (reference not done where it says not done)']['rate'] == 1.0
+    assert results['decision model P(done): agreement at each cutoff']['0.70']['rate'] == 1.0
+    assert '## workup' in dj_metrics.report(dj_metrics.metrics(tmp_path))
+
+
+def test_workup_sample_takes_equal_strata_and_shuffles():
+    from matchminer_ai.evaluation.dual_judge import rubric_workup
+
+    shares = {f'p{n}': s for n, s in enumerate([0.1] * 2 + [0.5] * 20 + [0.9] * 30)}
+    chosen, design = rubric_workup.draw(shares, 12, seed=1)
+    assert design['sampled'] == dict(mostly_agree=2, mixed=5, mostly_disagree=5)
+    weights = {stratum: weight for _, stratum, weight in chosen}
+    assert weights == dict(mostly_agree=1.0, mixed=4.0, mostly_disagree=6.0)
+    assert [s for _, s, _ in chosen] != sorted(s for _, s, _ in chosen)  # not grouped by stratum

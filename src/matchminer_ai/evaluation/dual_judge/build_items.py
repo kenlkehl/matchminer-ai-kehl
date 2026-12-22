@@ -26,6 +26,9 @@ built only when named, alone: ``--components new_treatment`` with the OA summari
 ``--synthetic-*`` sources and ``--fidelity-dir`` for a pilot. ``--new-treatment-yes`` and ``--new-treatment-no`` set
 the patients drawn per summary call, ``--recent-days`` the window before the snapshot's latest note. ``--judges``
 names the two judges the dry run prices (default Databricks Opus and Gemini).
+
+The ``workup`` component (user, 2026-12-22: adjudicating the guideline concordance methods) is also built alone:
+``--components workup --concordance-dir <concordance run folder> --workup-patients N`` (``rubric_workup``).
 """
 import argparse
 from pathlib import Path
@@ -81,6 +84,8 @@ def build_component(name, args):
         else:
             items, instructions, design = module.build_oa(args.oa_summaries, args.oa_patients, args.oa_notes,
                                                           args.summarizer_prompts, sizes, args.seed, args.recent_days)
+    elif name == 'workup':
+        items, instructions, design = module.build_concordance(args.concordance_dir, args.workup_patients, args.seed)
     elif args.decision_pairs:
         items, instructions, design = module.build_pairs(args.fidelity_dir, args.decision_pairs)
     else:
@@ -128,6 +133,9 @@ def main(argv=None):
     p.add_argument('--new-treatment-no', type=int, default=100, help='new_treatment: patients drawn with a No call')
     p.add_argument('--recent-days', type=int, default=90,
                    help="new_treatment: a patient's latest note within this many days of the snapshot's latest note")
+    p.add_argument('--concordance-dir', type=Path,
+                   help='workup: a concordance run folder (prepared/ and the three methods\' item results)')
+    p.add_argument('--workup-patients', type=int, default=60, help='workup: patients drawn (equal per stratum)')
     p.add_argument('--judges', nargs=2, default=list(DEFAULT_PAIR), help='the two judges the dry run prices')
     p.add_argument('--rebuild', nargs='+', default=[], choices=COMPONENTS,
                    help='rebuild these components: their items and requests move to superseded/<time>/, and answers to '
@@ -137,7 +145,11 @@ def main(argv=None):
     oa_summaries = 'new_treatment' in args.components and not synthetic
     if 'new_treatment' in args.components and args.components != ['new_treatment']:
         p.error('new_treatment has its own sample: build it alone (--components new_treatment)')
-    if oa_summaries:
+    if 'workup' in args.components:
+        if args.components != ['workup'] or not args.concordance_dir:
+            p.error('workup has its own sample: build it alone (--components workup) with --concordance-dir')
+        args.denominators = Path('concordance')  # no denominators: names the source in the build settings
+    elif oa_summaries:
         if not (args.oa_summaries and args.oa_patients and args.oa_notes and args.summarizer_prompts):
             p.error('new_treatment needs --oa-summaries, --oa-patients, --oa-notes and --summarizer-prompts (or the '
                     '--synthetic-* sources and --fidelity-dir for a pilot)')
@@ -172,6 +184,7 @@ def main(argv=None):
     source = (f'synthetic:{args.synthetic_notes.name}+{args.synthetic_summaries.name}' if synthetic
               else args.denominators.name)
     settings = dict(seed=args.seed, fidelity_dir=args.fidelity_dir.name if args.fidelity_dir else
+                    f'concordance:{args.concordance_dir.name}' if args.concordance_dir else
                     f'oa:{(args.oa_trials or args.oa_summaries).name}', denominators=source,
                     sizes=dict(extraction=args.extraction_trials, summary=args.summary_events,
                                decision=dict(match=args.match_pairs, boilerplate=args.boilerplate_pairs,
@@ -187,6 +200,8 @@ def main(argv=None):
             yes=args.new_treatment_yes, no=args.new_treatment_no, recent_days=None if synthetic else args.recent_days,
             summaries=(args.synthetic_summaries if synthetic else args.oa_summaries).name,
             prompts=sha256((prompts / 'patient.serial.user.primer.txt').read_text()))
+    if 'workup' in args.components:
+        settings['sizes']['workup'] = dict(patients=args.workup_patients, folder=args.concordance_dir.name)
     if args.decision_pairs:
         from matchminer_ai.training.trialspace import stage
         settings['sizes']['decision'] = dict(pairs=stage.receipt_id(args.decision_pairs))

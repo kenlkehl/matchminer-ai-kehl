@@ -22,9 +22,10 @@ import re
 import threading
 import time
 
-COMPONENTS = ('extraction', 'summary', 'decision', 'new_treatment')
+COMPONENTS = ('extraction', 'summary', 'decision', 'new_treatment', 'workup')
 # The components a run builds by default; new_treatment (the summary's New treatment reasonable call alone, user
-# 2026-12-08) has its own sample and is built only when named.
+# 2026-12-08) and workup (guideline workup items against the concordance methods, user 2026-12-22) have their own
+# samples and are built only when named.
 DEFAULT_COMPONENTS = ('extraction', 'summary', 'decision')
 # The judges a run can hold answers from; a run compares the two whose answers it holds (run_judges). judge_worker
 # sends to databricks, gemini and azure: vertex is the Claude route of runs judged before 2026-11-21, kept to read
@@ -360,7 +361,8 @@ def cohen_kappa(pairs):
 
 
 def component_module(name):
-    """The component's rubric module (rubric_extraction, rubric_summary, rubric_decision, rubric_new_treatment)."""
+    """The component's rubric module (rubric_extraction, rubric_summary, rubric_decision, rubric_new_treatment,
+    rubric_workup)."""
     import importlib
     return importlib.import_module(f'matchminer_ai.evaluation.dual_judge.rubric_{name}')
 

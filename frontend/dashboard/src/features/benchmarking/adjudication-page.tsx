@@ -19,7 +19,7 @@ import type { AdjudicationItem, AdjudicationItemRow, Choice, DecideBody, UnitVie
 
 const route = getRouteApi("/_app/benchmarking/judge/$runId/adjudicate");
 
-const COMPONENTS = ["extraction", "summary", "decision", "new_treatment"];
+const COMPONENTS = ["extraction", "summary", "decision", "new_treatment", "workup"];
 
 function hasOpen(row: AdjudicationItemRow): boolean {
   return row.decided < row.queued;

@@ -422,6 +422,14 @@ export type ItemView =
       first_shown?: string | null;
     }
   | {
+      kind: "workup";
+      title: string;
+      source: ItemSource;
+      as_of: string;
+      space: string;
+      items: { index: number; name: string; about: string }[];
+    }
+  | {
       kind: "decision";
       title: string;
       source: ItemSource;

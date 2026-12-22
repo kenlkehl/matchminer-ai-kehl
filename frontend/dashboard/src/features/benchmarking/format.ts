@@ -77,6 +77,7 @@ export const COMPONENT_LABELS: Record<string, string> = {
   summary: "Patient summary",
   decision: "Decision questions",
   new_treatment: "New treatment reasonable calls",
+  workup: "Guideline workup items",
 };
 
 export function componentLabel(component: string): string {

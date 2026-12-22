@@ -54,7 +54,7 @@ DEFAULTS = dict(
 )
 # --dry-run estimates, from the Opus smoke run (2026-11-18): output tokens per request with some margin for a judge
 # that reasons longer, and characters per input token (clinical notes and criteria tokenize densely: ~2.0)
-EXPECTED_OUTPUT = dict(extraction=5000, summary=10000, decision=1000, new_treatment=6000)
+EXPECTED_OUTPUT = dict(extraction=5000, summary=10000, decision=1000, new_treatment=6000, workup=8000)
 CHARS_PER_TOKEN = 2.0
 
 

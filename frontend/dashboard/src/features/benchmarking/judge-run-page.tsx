@@ -46,7 +46,7 @@ import type {
 
 const route = getRouteApi("/_app/benchmarking/judge/$runId/");
 
-const COMPONENTS = ["extraction", "summary", "decision", "new_treatment"];
+const COMPONENTS = ["extraction", "summary", "decision", "new_treatment", "workup"];
 
 /** The rubric modules' unit kinds (rubric_*.py KINDS labels). */
 export const KIND_LABELS: Record<string, string> = {
@@ -60,6 +60,7 @@ export const KIND_LABELS: Record<string, string> = {
   statement: "Statement",
   omission: "Omissions in a section",
   new_treatment: "New treatment reasonable (blind)",
+  workup: "Workup item documented as done (blind)",
   reasonableness: "Reasonableness",
   cancer_type: "Cancer type",
   burden: "Burden",
@@ -344,6 +345,8 @@ function ComponentSection({
           <JudgeAccuracyTable agreement={metrics.agreement} judges={judges} />
           {component === "decision" ? (
             <DecisionResults results={metrics.results} />
+          ) : component === "workup" ? (
+            <WorkupResults results={metrics.results} />
           ) : (
             <RateResults results={metrics.results} />
           )}
@@ -721,6 +724,62 @@ function RateResults({ results }: { results: Record<string, unknown> }) {
             units={false}
           />
         </>
+      ) : null}
+    </div>
+  );
+}
+
+/** The workup component (rubric_workup.results): each concordance method against the reference, then the decision
+ * model's P(done). */
+function WorkupResults({ results }: { results: Record<string, unknown> }) {
+  const methods = Object.entries(results).filter(
+    (e): e is [string, Record<string, Rate | null>] =>
+      !!e[1] &&
+      typeof e[1] === "object" &&
+      !e[0].includes("P(done)") &&
+      Object.values(e[1] as Record<string, unknown>).some(isRate),
+  );
+  const answers = results["reference answers"] as Record<string, number> | undefined;
+  const auc = results["decision model P(done): AUROC, reference done vs not done"] as
+    Scored | undefined;
+  const cutoffs = results["decision model P(done): agreement at each cutoff"] as
+    Record<string, Rate | null> | undefined;
+  return (
+    <div className="flex flex-col gap-1">
+      <Subheading>Results against the reference</Subheading>
+      {answers ? (
+        <p className="text-sm text-gray-600">
+          Reference answers (unclear left out):{" "}
+          {Object.entries(answers)
+            .map(([k, v]) => `${words(k)} ${count(v)}`)
+            .join(", ")}
+          .
+        </p>
+      ) : null}
+      {methods.map(([name, measures]) => (
+        <div key={name} className="flex flex-col gap-1">
+          <p className="mt-2 text-sm font-medium">{name}</p>
+          <RateTable
+            rows={Object.entries(measures).map(([n, r]) => [capitalize(n), r])}
+            first="Measure"
+          />
+        </div>
+      ))}
+      {auc ? (
+        <p className="mt-2 text-sm">
+          Decision model P(done), reference done vs not done: AUROC{" "}
+          <span className="font-medium tabular-nums">{num(auc.value)}</span>{" "}
+          <span className="text-xs text-gray-500">{interval(auc.ci95?.[0], auc.ci95?.[1])}</span>
+        </p>
+      ) : null}
+      {cutoffs ? (
+        <RateTable
+          rows={Object.entries(cutoffs).map(([cut, r]) => [
+            `Agreement at P(done) cutoff ${cut}`,
+            r,
+          ])}
+          first="Decision model"
+        />
       ) : null}
     </div>
   );

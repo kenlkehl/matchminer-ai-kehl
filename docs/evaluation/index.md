@@ -243,6 +243,30 @@ treatment reasonable call alone, blind, on its own sample.
 - **Metrics:** how often the call differs from the reference, the weighted prevalence of a reference Yes, PPV, NPV,
   sensitivity and specificity, the difference rate by note volume, and counts by the rule the reference rests on.
 
+**Guideline workup items** (user, 2026-12-22): the `workup` component judges whether a patient's notes document each
+workup item of their guideline space as done, the question the [anchored concordance
+review](../user-guide/population-concordance.md)'s methods answer, so the methods (compiled extraction queries, Claude
+reading the full notes, the [decision model](../api/workup-decision-model.md)) can be scored against one reference.
+- **Judges:** Claude Opus 5.5 through the Databricks gateway (`--structured`) and Gemini 4 Neon.
+- **What a judge sees:** the patient's notes through the anchor note, verbatim, oldest first, each under its number,
+  date and type; the anchor date; the guideline space's name; and its workup items (history and physical left out, as
+  the review leaves it out), each with its conditions. The methods' answers never appear.
+- **Answer per item:** `done` (the whole item, as it is described, documented as performed or resulted by the anchor
+  date; ordered or planned is not done; one alternative is enough), `partly_done` (some components of a compound item),
+  `not_done` (not documented as done), `not_applicable` (the notes show the item's stated condition does not hold) or
+  `unclear`, with dated verbatim quotes and a reason. Each item is a unit.
+- **Sample:** `build_items --components workup --concordance-dir <concordance run folder> --workup-patients 60`. A
+  concordance run folder holds `prepared/` and the three methods' `item_results.parquet` (`assessment/`,
+  `assessment_full_notes/`, `assessment_decision_model/`). Patients are stratified by the share of their items on
+  which the methods' categories are not all equal (under 1/3, 1/3 to 2/3, over 2/3), the same number drawn from each,
+  weighted back. Records over 1.2M characters are not drawn. The items are in a seeded random order, so
+  `judge_worker --limit N` judges a random few first.
+- **Adjudication:** `compare --audit-fraction 0.1`. After a decision the methods' answers appear: the decision
+  model's with its P(done), then the extraction queries' and Claude's, each with its own status.
+- **Metrics:** per method, agreement with the reference (unclear references left out), done sensitivity and PPV, not
+  done NPV, and how often it gives no decision; for the decision model, the AUROC of P(done) for a reference done
+  against not done and the agreement at cutoffs from 0.2 to 0.7.
+
 Adjudication, browsing runs and rerunning compare and metrics are on the [dashboard](../apps/dashboard.md)'s
 Benchmarking tab, which finds runs under the site config's `dashboard.<mode>.benchmark_roots`. Real mode serves this
 PHI on loopback only, with the access token. Decisions are appended to the run's `adjudications.jsonl` (owner only)

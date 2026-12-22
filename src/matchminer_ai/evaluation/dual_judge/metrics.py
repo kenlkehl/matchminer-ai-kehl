@@ -347,6 +347,8 @@ def metrics(run_dir):
             entry['results'] = summary_results(mine, ref, items)
         elif component == 'new_treatment':
             entry['results'] = new_treatment_results(mine, ref, items)
+        elif component == 'workup':
+            entry['results'] = component_module('workup').results(mine, ref, items)
         else:
             entry['results'] = decision_results(mine, ref, items)
             by_ranker = decision_by_ranker(mine, ref, items)
@@ -423,6 +425,22 @@ def report(result):
                         lines.append(f'| {name} | {family} | {r["n"]} | {r["reference_yes"]} | '
                                      f'{ci(r["teacher_accuracy"])} | {ci(r["model_auroc"], "value")} | '
                                      f'{ci(r["model_brier"], "value")} |')
+        elif component == 'workup':
+            answers = results['reference answers']
+            lines += ['Reference answers (unclear left out): ' + ', '.join(f'{k.replace("_", " ")} {v}'
+                                                                           for k, v in answers.items()) + '.', '',
+                      '| Method | Measure | Units | Items | Rate (95% CI) |', '|---|---|---|---|---|']
+            for name, measures in results.items():
+                if isinstance(measures, dict) and measures and all(isinstance(r, dict) and 'rate' in r
+                                                                   for r in measures.values()) and 'P(done)' not in name:
+                    for measure, r in measures.items():
+                        lines.append(f'| {name} | {measure} | {r["n"]} | {r["items"]} | {ci(r)} |')
+            auc = results.get('decision model P(done): AUROC, reference done vs not done')
+            if auc:
+                lines += ['', f'Decision model P(done), reference done vs not done: AUROC {ci(auc, "value")}.', '',
+                          '| P(done) cutoff | Units | Agreement (95% CI) |', '|---|---|---|']
+                for cut, r in results['decision model P(done): agreement at each cutoff'].items():
+                    lines.append(f'| {cut} | {r["n"]} | {ci(r)} |')
         elif component == 'new_treatment':
             lines += ['| Measure | Units | Items | Rate (95% CI) |', '|---|---|---|---|']
             for name, r in results.items():
