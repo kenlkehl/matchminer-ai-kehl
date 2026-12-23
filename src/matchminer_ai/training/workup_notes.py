@@ -45,7 +45,16 @@ from matchminer_ai.labeling.files import digest, read_jsonl, write_json, write_j
 
 BASE_MODEL = 'ksg-dfci/MatchEval-1226'
 BASE_REVISION = '6de6f5ece6c2ef387f1076a80066d23335fd46f0'
-LORA_TARGETS = r'.*language_model.*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|in_proj|out_proj|w1|w2|w3)'
+LORA_LEAVES = ('q_proj', 'k_proj', 'v_proj', 'o_proj', 'gate_proj', 'in_proj', 'out_proj', 'w1', 'w2', 'w3')
+
+
+def lora_targets(model):
+    """The language model's linear projections (attention, short convolution, feed-forward) by full name: d1's own
+    modules include non-linear ones with the same leaf names, which LoRA cannot wrap."""
+    import torch
+    return sorted(name for name, module in model.named_modules()
+                  if isinstance(module, torch.nn.Linear) and '.language_model.' in f'.{name}.'
+                  and name.rsplit('.', 1)[-1] in LORA_LEAVES)
 SPLITS = ('train', 'validation', 'test')
 
 
@@ -396,8 +405,9 @@ def train(args):
         raise ValueError('No training examples')
     tokenizer = AutoTokenizer.from_pretrained(args.base_model, revision=args.base_revision)
     with checkpoint_lfm3():
+        # The base stays frozen, so it can sit in bfloat16 (its own dtype); the adapter trains in float32.
         model = AutoModel.from_pretrained(args.base_model, revision=args.base_revision, trust_remote_code=True,
-                                          dtype=torch.float32)
+                                          dtype=getattr(torch, args.base_dtype))
     device = f"cuda:{int(os.environ.get('LOCAL_RANK', 0))}" if torch.cuda.is_available() else 'cpu'
     if args.self_check != 'off':
         check_decision_model(model.to(device), model_identity({'model_name': args.base_model,
@@ -414,7 +424,7 @@ def train(args):
 
     model.forward = types.MethodType(slot_forward, model)
     lora = LoraConfig(r=args.lora_rank, lora_alpha=args.lora_alpha, lora_dropout=args.lora_dropout,
-                      target_modules=LORA_TARGETS, bias='none')
+                      target_modules=lora_targets(model), bias='none')
     model = get_peft_model(model, lora)
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
     print(f'LoRA rank {args.lora_rank}: {trainable:,} trainable parameters', flush=True)
@@ -467,7 +477,8 @@ def train(args):
         gradient_checkpointing=True, gradient_checkpointing_kwargs=dict(use_reentrant=False),
         train_sampling_strategy='group_by_length', length_column_name='length', remove_unused_columns=False,
         logging_steps=args.logging_steps, save_steps=args.save_steps, save_total_limit=2, report_to='none',
-        seed=args.seed, dataloader_num_workers=args.loader_workers, ddp_find_unused_parameters=False))
+        seed=args.seed, dataloader_num_workers=args.loader_workers, ddp_find_unused_parameters=False,
+        use_cpu=not torch.cuda.is_available()))  # the CPU only for smoke tests
     trainer.model_accepts_loss_kwargs = False
     trainer.train(resume_from_checkpoint=get_last_checkpoint(str(work)))
     if trainer.is_world_process_zero():
@@ -486,8 +497,9 @@ def save_adapter(model, output, args, prepared, examples, trainable):
                     prompts_sha256=prepared['prompts_sha256'], labels=prepared['labels'], states=prepared['states'],
                     answers=prepared['answers'], trained_examples=examples, trainable_parameters=trainable,
                     lora=dict(rank=args.lora_rank, alpha=args.lora_alpha, dropout=args.lora_dropout,
-                              targets=LORA_TARGETS),
-                    epochs=args.epochs, learning_rate=args.learning_rate, batch_size_per_device=args.batch_size,
+                              targets=sorted(LORA_LEAVES)),
+                    base_dtype=args.base_dtype, epochs=args.epochs, learning_rate=args.learning_rate,
+                    batch_size_per_device=args.batch_size,
                     gradient_accumulation_steps=args.gradient_accumulation_steps, max_length=args.max_length,
                     seed=args.seed, loss=('cross-entropy of the yes/no readout at each answer slot only (as the '
                                           'decision model is read at inference)'),
@@ -558,7 +570,7 @@ def evaluate(args):
     config = load_default_preset()
     section = config.raw[DECISION_SECTION]
     section.update(model_name=args.model, revision=args.revision, adapter=args.adapter, device=args.device,
-                   batch_size=args.batch_size)
+                   batch_size=args.batch_size, token_budget=args.token_budget)
     settings = workup_note_decision_settings(config)
     notes = pd.read_parquet(data / 'notes.parquet')
     notes = notes[notes.patient_id.isin({e['patient_id'] for e in examples})]
@@ -632,6 +644,8 @@ def parser():
     d.add_argument('--base-model', default=BASE_MODEL)
     d.add_argument('--base-revision', default=BASE_REVISION)
     d.add_argument('--self-check', choices=['error', 'warn', 'off'], default='error')
+    d.add_argument('--base-dtype', choices=['bfloat16', 'float32'], default='bfloat16',
+                   help='dtype of the frozen base model (the adapter trains in float32)')
     d.add_argument('--lora-rank', type=int, default=16)
     d.add_argument('--lora-alpha', type=int, default=32)
     d.add_argument('--lora-dropout', type=float, default=0.05)
@@ -657,6 +671,7 @@ def parser():
     e.add_argument('--adapter')
     e.add_argument('--device', default='auto')
     e.add_argument('--batch-size', type=int, default=32)
+    e.add_argument('--token-budget', type=int, default=16384, help='Padded tokens per forward pass')
     e.add_argument('--limit', type=int, help='A seeded sample of this many states')
     e.add_argument('--seed', type=int, default=42)
     return p
