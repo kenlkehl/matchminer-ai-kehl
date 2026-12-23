@@ -1,7 +1,7 @@
 # Grand retrospective
 
 `matchminer_ai.evaluation.grand_retro` runs the v23 pipeline over every patient of an institution's EHR extract who
-had a clinical note in the study window (2024-2025), at **every timepoint** (each day with a new clinical note), and
+had a clinical note in the study window (2025-01-01 through 2026-06-01, `definitions.WINDOW_*`; 2024-2025 before 2026-12-23), at **every timepoint** (each day with a new clinical note), and
 relates its outputs to what happened next:
 
 - Does the summary's **New treatment reasonable** call predict a new treatment start within 30 days, and do

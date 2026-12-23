@@ -5,9 +5,12 @@ Changing any of these changes the stage identities that read them, so finished s
 
 from __future__ import annotations
 
-#: Timepoints: patient-days with a clinical note in this window (inclusive).
-WINDOW_START = "2024-01-01"
-WINDOW_END = "2025-12-31"
+#: Timepoints: patient-days with a clinical note in this window (inclusive). User, 2026-12-23: "sample the patients
+#: from Jan 1 2025 through June 1 2026 so I have follow up data to assess treatment outcomes" (instead of 2024-2025,
+#: given how the held-out trials were separated from training). The extract ends 2026-09-12 (``EXTRACT_END``), so
+#: the last timepoints keep their 90-day outcome window.
+WINDOW_START = "2025-01-01"
+WINDOW_END = "2026-06-01"
 
 #: Report sources (``retro_cohorts.notes.REPORT_FILES`` keys) read for summaries and patient-level records.
 NOTE_SOURCES = ("clinical", "imaging", "path")

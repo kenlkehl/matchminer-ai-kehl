@@ -1,6 +1,7 @@
 """Grand retrospective analysis of the v23 pipeline on real patients (PHI), one summary per note timepoint.
 
-User, 2026-12-15: every patient of the EHR extract with clinical text in 2024 or 2025, without regard to the
+User, 2026-12-15: every patient of the EHR extract with clinical text in the study window (2024-2025 until the
+user moved it to 2025-01-01 through 2026-06-01 on 2026-12-23; ``definitions.WINDOW_*``), without regard to the
 train/validation/test splits, processed as of EACH new clinical note:
 
 - a serial patient summary (the package's ``summarize_patient_notes``, Nemotron on an OpenAI-compatible server)
