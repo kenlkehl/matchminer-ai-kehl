@@ -550,6 +550,74 @@ workup_decision_model:
     not_applicable: 0.2
     planned: 0.5
     recommends_against: 0.5
+# Note-by-note workup review (patients.workup_notes): each note is asked about each workup item on its own, and the
+# patient-level answer is combined from the notes in code. Methods note_llm (this section) and note_decision_model
+# (the next). A note longer than max_note_chars is split into parts overlapping by note_overlap_chars.
+workup_note_llm:
+  max_note_chars: 24000
+  note_overlap_chars: 500
+  # Constrain each remote answer to workup_notes.ANSWER_SCHEMA (explanation, done yes/no; after the reasoning).
+  structured_outputs: true
+  # Attempts for an answer that fails validation (each retry names the validation error).
+  max_attempts: 3
+  # The item is documented as done when at least this many notes say so.
+  min_yes_notes: 1
+  # Requests in flight (or a server registry's ceilings added up, when more).
+  max_concurrent_requests: 16
+  sampling_profile: auto
+  reasoning_effort: high
+  reasoning_parser: auto
+  local:
+    model_name: nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4
+    engine:
+      max_model_len: 100000
+      tensor_parallel_size: 1
+      gpu_memory_utilization: 0.9
+      language_model_only: true
+      trust_remote_code: true
+      enable_prefix_caching: true
+      mamba_backend: flashinfer
+      mamba_ssm_cache_dtype: float16
+      enable_mamba_cache_stochastic_rounding: true
+      mamba_cache_philox_rounds: 5
+      mamba_cache_mode: align
+    chat_template_kwargs:
+      enable_thinking: true
+    generation:
+      max_tokens: 16384
+      skip_special_tokens: false
+  remote:
+    model_name: nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4
+    request_params:
+      max_tokens: 16384
+    extra_body:
+      skip_special_tokens: false
+      chat_template_kwargs:
+        enable_thinking: true
+# The decision model reads each note as one state with one yes/no question per item, all in one pass. The base
+# LiquidAI/d1-2B zero-shot by default; adapter: a LoRA adapter (training.workup_notes) merged into a private copy of
+# model_name (a local directory, or a Hub repository pinned by adapter_revision).
+workup_note_decision_model:
+  model_name: "LiquidAI/d1-2B"
+  revision: "652f920e544ea37f81e4b0ce89b81d4ed0da90b1"
+  adapter: null
+  adapter_revision: null
+  backend: transformers
+  device: auto
+  dtype: auto
+  token_budget: 65536
+  batch_size: 32
+  set_size: null
+  compile: false
+  self_check: error
+  max_note_chars: 24000
+  note_overlap_chars: 500
+  # Each note's P(done) in the results (population reviews keep the five highest).
+  keep_per_note: true
+  # The highest P(done) over the notes >= done: documented as done; < not_done: not documented; between: unknown.
+  cutoffs:
+    done: 0.5
+    not_done: 0.5
 match_quality:
   # match_quality_pass: P(reasonable) (the decision model's potentially-eligible answer) at or above this.
   # match_quality_score (the expected 0-6 match score / 6) ranks pairs; it is not a pass criterion

@@ -1,0 +1,4 @@
+Does this note document that the patient had the workup step below done: performed, resulted, completed or given? A result reported from it, or the note saying it was done earlier in the patient's history, counts. Only ordered, scheduled, planned, recommended, offered, declined, discussed or pending does not count, nor does a different test that only shares a word with the step. When the step requires several tests, all must be documented; when it offers alternatives, one is enough.
+
+Workup step: {name}
+About this step: {details}
