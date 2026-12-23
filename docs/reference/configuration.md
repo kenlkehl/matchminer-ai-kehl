@@ -33,7 +33,8 @@ config = load_preset("default")  # the same as load_default_preset()
 
 - **Sections with attributes:** `remote`, `embedding`, `trial`, `patient` and the other LLM sections are attributes of
   the returned `MMAIConfig` (`config.trial`, `config.llm_good_option`, ...).
-- **Sections read from `config.raw`:** `decision_model`, `workup_decision_model`, `match_quality`, `exclusion_criteria`, `criteria_check`,
+- **Sections read from `config.raw`:** `decision_model`, `workup_decision_model`, `workup_note_llm`,
+  `workup_note_decision_model`, `match_quality`, `exclusion_criteria`, `criteria_check`,
   `llm_criteria_check`, `guideline_treatment_check`, `good_option_prompt`, `good_option_check` and
   `good_option_checker`. Change them through
   `config.raw[...]`.
@@ -216,8 +217,8 @@ synthetic mode only ([OpenRouter](../apps/dashboard.md#openrouter)).
 
 These sections each configure one LLM task: `trial`, `patient`, `document_extraction`, `patient_extraction`,
 `workup_query_compile`, `workup_sql_agent`, `protocol_cohort_extraction`, `synthetic_protocol_generation`,
-`llm_criteria_check`, `guideline_treatment_check`, `llm_match_quality`, `llm_exclusion_criteria`, `llm_good_option` and
-`guideline`. Every one
+`llm_criteria_check`, `guideline_treatment_check`, `workup_note_llm`, `llm_match_quality`, `llm_exclusion_criteria`,
+`llm_good_option` and `guideline`. Every one
 except `guideline` (remote only, [below](#guideline)) defaults to `nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4`,
 locally and remotely, with thinking on. In-process, the NVFP4 build needs a GPU with native FP4 (Blackwell); see
 [LLM runtime](llm-runtime.md#nvidia-nemotron-35-super-vl-default). In the section tables, `max_tokens` stands for
@@ -539,6 +540,26 @@ The decision model of [Decision-Model Workup Checks](../api/workup-decision-mode
 | `cutoffs.applies`, `cutoffs.not_applicable` | `0.5`, `0.2` | P(applies), from the patient summary: applies at or above `applies`; not applicable below `not_applicable`; else uncertain |
 | `cutoffs.planned` | `0.5` | A not-met item with P(planned) at or above this is only ordered or planned |
 | `cutoffs.recommends_against` | `0.5` | P(the guideline advises against the step) at or above this marks the item as advised against |
+
+## `workup_note_llm` and `workup_note_decision_model`
+
+[Note-by-Note Workup Checks](../api/workup-note-by-note.md) (workup methods `note_llm` and `note_decision_model`): each
+note is asked about each workup item on its own, and the patient-level answer is combined in code. Read from
+`config.raw["workup_note_llm"]` and `config.raw["workup_note_decision_model"]`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `max_note_chars`, `note_overlap_chars` (both sections) | `24000`, `500` | A note longer than this is read in parts that overlap by this many characters; a note's answer is its parts' |
+| `workup_note_llm.structured_outputs` | `true` | Constrain each remote answer to `workup_notes.ANSWER_SCHEMA` (explanation, done yes/no) |
+| `workup_note_llm.max_attempts` | `3` | Attempts for an answer that fails validation, each retry naming the error |
+| `workup_note_llm.min_yes_notes` | `1` | Notes that must say yes for the item to be documented as done |
+| `workup_note_llm.max_concurrent_requests` | `16` | Requests in flight (or a server registry's ceilings added up, when more) |
+| `workup_note_llm.reasoning_effort`, `max_tokens` | `high`, `16384` | The reasoning effort requested and the output budget, reasoning included |
+| `workup_note_decision_model.model_name`, `revision` | `LiquidAI/d1-2B`, its pinned commit | The checkpoint; a Hub model's revision is required because its code runs |
+| `workup_note_decision_model.adapter`, `adapter_revision` | `null` | A LoRA adapter (`training.workup_notes train`) merged into a private copy of the checkpoint: a local directory, or a Hub repository pinned by `adapter_revision` |
+| `workup_note_decision_model.backend`, `device`, `dtype`, `token_budget`, `batch_size`, `set_size`, `compile`, `self_check` | as for `workup_decision_model` | The same meanings; with an adapter, the base checkpoint is self-checked before the adapter is merged |
+| `workup_note_decision_model.keep_per_note` | `true` | Each note's P(done) in the results (population reviews keep the five highest notes) |
+| `workup_note_decision_model.cutoffs.done`, `cutoffs.not_done` | `0.5`, `0.5` | The highest P(done) over the notes at or above `done`: documented as done; below `not_done`: not documented; between: unknown |
 
 ## Decision-model cutoffs
 
