@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { NoteByNoteCompact } from "@/components/note-by-note";
 import {
   Dialog,
   DialogContent,
@@ -141,6 +142,7 @@ export function ItemDialog({
                   </TableCell>
                   <TableCell className="align-top break-words whitespace-pre-wrap">
                     {p.bottom_line}
+                    {p.note_by_note ? <NoteByNoteCompact block={p.note_by_note} /> : null}
                   </TableCell>
                 </TableRow>
               ))}

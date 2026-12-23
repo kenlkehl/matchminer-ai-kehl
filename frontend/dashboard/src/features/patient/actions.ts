@@ -42,6 +42,8 @@ const METHODS: WorkupMethod[] = [
   "extractions",
   "extraction_sql",
   "decision_model",
+  "note_llm",
+  "note_decision_model",
 ];
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -296,7 +298,11 @@ function jobTitle(kind: GuidelineJobKind, s: PatientState): string {
           ? "Checking workup with extraction queries"
           : s.workupMethod === "decision_model"
             ? "Checking workup with the decision model"
-            : "Reviewing workup in the notes";
+            : s.workupMethod === "note_llm"
+              ? "Asking the LLM about each note"
+              : s.workupMethod === "note_decision_model"
+                ? "Reading each note with the decision model"
+                : "Reviewing workup in the notes";
     case "summarize":
       return "Creating the patient summary from the notes";
   }

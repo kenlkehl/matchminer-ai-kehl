@@ -16,11 +16,19 @@ import { reviewWorkup } from "../actions";
 import { EndpointNotice } from "../fields";
 import { JobProgress } from "../job-progress";
 import { MAX_NOTE_CHARACTERS } from "../notes";
-import { getPatient, isBusy, recordsBody, setPatient, usePatient, usesExtraction } from "../store";
-import type { ExtractionCost, GuidelineSpace, WorkupMethod } from "../types";
+import {
+  getPatient,
+  isBusy,
+  isNoteMethod,
+  recordsBody,
+  setPatient,
+  usePatient,
+  usesExtraction,
+} from "../store";
+import type { ExtractionCost, GuidelineSpace, NoteCost, WorkupMethod } from "../types";
 import { Considerations, PopulationTab, SourceTab } from "./considerations";
 import { Findings } from "./findings";
-import { costLine } from "./report";
+import { costLine, noteCostLine } from "./report";
 import { TreatmentCheckPanel } from "./treatment-check";
 
 const METHODS: { id: WorkupMethod; label: string; help: string }[] = [
@@ -48,6 +56,16 @@ const METHODS: { id: WorkupMethod; label: string; help: string }[] = [
     id: "decision_model",
     label: "Decision model (local, no LLM)",
     help: "A small decision model (LiquidAI d1-2B, not the match model) runs in this app and answers yes/no questions about every item over excerpts of the notes: was it done, was it only ordered or planned, and which words document it. Applicability comes from the patient summary. No patient text leaves the app. Its probabilities are zero-shot and uncalibrated.",
+  },
+  {
+    id: "note_llm",
+    label: "Note by note: LLM",
+    help: "Asks the LLM about each workup item in each note on its own (a long note in parts): one request per item per note to the guideline concordance connection, so the cost grows with notes × items. Each answer gives an explanation and done yes/no; code counts the notes that say done. Every note goes to that connection.",
+  },
+  {
+    id: "note_decision_model",
+    label: "Note by note: decision model (local, no LLM)",
+    help: "A small decision model runs in this app and reads each note on its own, giving every item's probability that the note documents it as done; the result is the highest probability over the notes, with their distribution. It is the base d1-2B, zero-shot and uncalibrated, unless the site configures a trained adapter. No patient text leaves the app.",
   },
 ];
 
@@ -175,12 +193,23 @@ export function SpaceCard({ space, index }: { space: GuidelineSpace; index: numb
 function WorkupReviewPanel({ index, space }: { index: number; space: GuidelineSpace }) {
   const s = usePatient();
   const busy = isBusy(s);
-  // The decision model only where the site offers it (site config workup_decision_model.enabled).
-  const offered = useQuery(metaOptions()).data?.workup_decision_model !== false;
-  const methods = offered ? METHODS : METHODS.filter((m) => m.id !== "decision_model");
+  // The decision models only where the site offers them (site config workup_decision_model.enabled,
+  // workup_note_decision_model.enabled).
+  const meta = useQuery(metaOptions()).data;
+  const offered = meta?.workup_decision_model !== false;
+  const noteOffered = meta?.workup_note_decision_model !== false;
+  const methods = METHODS.filter(
+    (m) =>
+      (offered || m.id !== "decision_model") && (noteOffered || m.id !== "note_decision_model"),
+  );
   useEffect(() => {
-    if (!offered && s.workupMethod === "decision_model") setPatient({ workupMethod: "full_notes" });
-  }, [offered, s.workupMethod]);
+    if (
+      (!offered && s.workupMethod === "decision_model") ||
+      (!noteOffered && s.workupMethod === "note_decision_model")
+    ) {
+      setPatient({ workupMethod: "full_notes" });
+    }
+  }, [offered, noteOffered, s.workupMethod]);
   const extraction = usesExtraction(s.workupMethod);
   const hasNotes = !!s.notesText.trim();
   const tooLong = s.notesText.length > MAX_NOTE_CHARACTERS;
@@ -192,16 +221,21 @@ function WorkupReviewPanel({ index, space }: { index: number; space: GuidelineSp
         ? "Check workup with extraction queries"
         : s.workupMethod === "decision_model"
           ? "Check workup with the decision model"
-          : "Review workup in the notes";
-  const local = s.workupMethod === "decision_model";
+          : s.workupMethod === "note_llm"
+            ? "Ask the LLM about each note"
+            : s.workupMethod === "note_decision_model"
+              ? "Read each note with the decision model"
+              : "Review workup in the notes";
+  const local = s.workupMethod === "decision_model" || s.workupMethod === "note_decision_model";
   return (
     <section className="flex flex-col gap-3 rounded-md border border-gray-200 bg-slate-50 p-3">
       <div>
         <h4 className="text-sm font-semibold">Was this workup done?</h4>
         <p className="text-xs text-gray-600">
           Choose how to review the listed items in the clinical notes. The LLM methods use the
-          guideline concordance connection and its enabled backup; the decision model runs in this
-          app. The patient summary is not used as evidence of what was done.
+          guideline concordance connection (full-note review and agentic search also its enabled
+          backup); the decision models run in this app. The patient summary is not used as evidence
+          of what was done.
         </p>
       </div>
       <fieldset className="flex flex-col gap-2" disabled={busy}>
@@ -238,6 +272,8 @@ function WorkupReviewPanel({ index, space }: { index: number; space: GuidelineSp
           </Label>
           <CostEstimate index={index} />
         </div>
+      ) : s.workupMethod === "note_llm" ? (
+        <NoteCostEstimate index={index} />
       ) : null}
       <div className="flex flex-wrap items-end gap-2">
         <Button
@@ -254,8 +290,11 @@ function WorkupReviewPanel({ index, space }: { index: number; space: GuidelineSp
           ? "Conditional items may not apply. Missing documentation does not mean “not done.”"
           : "Add notes under Patient → Clinical notes, or choose a patient with notes, to review the workup."}
         {extraction ? " Structured extraction quotes the original notes." : ""}
-        {local
+        {s.workupMethod === "decision_model"
           ? " The decision model cites passages of the original notes; check each one in its note."
+          : ""}
+        {isNoteMethod(s.workupMethod)
+          ? " Note-by-note results cite whole notes; read each cited note."
           : ""}
       </p>
       {local ? null : (
@@ -265,6 +304,49 @@ function WorkupReviewPanel({ index, space }: { index: number; space: GuidelineSp
       )}
       {review ? <Findings review={review} space={space} /> : null}
     </section>
+  );
+}
+
+/** What a note-by-note LLM review of this space would send (the server counts it; no model calls). */
+function NoteCostEstimate({ index }: { index: number }) {
+  const s = usePatient();
+  const ready = !!s.retrievalJobId && !!s.notesText.trim();
+  // Counted once typing in the notes pauses, not at each keystroke.
+  const [version, setVersion] = useState(s.notesVersion);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setVersion(s.notesVersion);
+    }, 600);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [s.notesVersion]);
+  const cost = useQuery({
+    queryKey: ["note-cost", s.retrievalJobId, index, version],
+    queryFn: () => {
+      const now = getPatient();
+      return api.post<NoteCost>("/api/guidelines/workup/note-cost", {
+        text: now.notesText,
+        notes: now.notes,
+        retrieval_job_id: now.retrievalJobId,
+        space_index: index,
+      });
+    },
+    enabled: ready && version === s.notesVersion,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const text = !ready
+    ? "Add clinical notes to count the requests this sends."
+    : cost.data
+      ? `${noteCostLine(cost.data)} Every note goes to the guideline concordance connection; use only an endpoint authorized for them.`
+      : cost.isError
+        ? cost.error.message
+        : "Counting the requests this sends…";
+  return (
+    <p role="status" className={cn("text-xs", cost.isError ? "text-red-700" : "text-gray-700")}>
+      {text}
+    </p>
   );
 }
 

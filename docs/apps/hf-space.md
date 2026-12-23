@@ -104,6 +104,9 @@ folder the revision does not have reads as a missing path, so that feature is un
 - `dashboard.synthetic.frame_ancestors`: `https://huggingface.co`, so the Space page can show the app.
 - `dashboard.synthetic.workup_decision_model`: `enabled: false`, so the
   [decision-model workup check](../api/workup-decision-model.md) is not offered on the Space for now.
+- `dashboard.synthetic.workup_note_decision_model`: `enabled: false`, so the note-by-note decision-model workup check
+  ([note by note](../api/workup-note-by-note.md)) is not offered either. The note-by-note LLM check is, on the
+  Space's own model server or a visitor's OpenRouter key like the other LLM methods.
 
 Clinical trial management's file (`no_phi/dashboard_trial_management/` under the data root) starts empty and is shared
 by everyone using the Space.

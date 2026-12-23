@@ -75,9 +75,18 @@ class PopulationReview(PopulationRequest):
     # extraction_sql: the SQL agent explores the store's extracted values (they reach the
     # concordance connection), then each accepted query runs once over the cohort in code.
     # decision_model: the base d1-2B decision model reads every patient's notes on the app's
-    # device (no LLM; no patient text leaves the app).
-    method: Literal["full_notes", "extraction_queries", "extraction_sql", "decision_model"] = "full_notes"
+    # device (no LLM; no patient text leaves the app). note_llm: the LLM is asked about each
+    # workup item in each note (the concordance connection; many small requests).
+    # note_decision_model: the note-by-note decision model reads each note on the app's device
+    # (no LLM).
+    method: Literal["full_notes", "extraction_queries", "extraction_sql", "decision_model", "note_llm",
+                    "note_decision_model"] = "full_notes"
     extraction_records: str | None = Field(default=None, max_length=4096)
+
+
+def _without_note_lists(block):
+    """A note-by-note block (``patients.workup_notes``) without its per-note lists, for the item view's table."""
+    return {k: v for k, v in (block or {}).items() if k not in {"yes_notes", "per_note", "top_notes"}}
 
 
 def router(g: GuidelineState) -> APIRouter:
@@ -336,6 +345,12 @@ def router(g: GuidelineState) -> APIRouter:
                 raise InputError("The decision-model workup check is turned off on this dashboard.")
             return stage(session_owner(request), body, "population-review",
                          lambda w, c, p: w.review_decision_model(c, p))
+        if body.method in ("note_llm", "note_decision_model"):
+            if body.method == "note_decision_model" and not settings.workup_note_decision_enabled:
+                raise InputError("The note-by-note decision-model workup check is turned off on this dashboard.")
+            engine = "llm" if body.method == "note_llm" else "decision_model"
+            return stage(session_owner(request), body, "population-review",
+                         lambda w, c, p: w.review_note_by_note(c, p, engine))
         return stage(
             session_owner(request),
             body,
@@ -348,13 +363,14 @@ def router(g: GuidelineState) -> APIRouter:
         cohort = entry_for(session_owner(request), version, active=True)["active"]
         if not cohort.report or not 0 <= number < len(cohort.report["aggregate"]):
             raise HTTPException(404, "This workup review is unavailable.")
-        # Evidence is fetched for an individual patient, avoiding an enormous dashboard payload.
+        # Evidence is fetched for an individual patient, avoiding an enormous dashboard payload (note-by-note results
+        # keep their counts and highest score, not their note lists).
         return {
             "patients": [
                 dict(
                     patient_id=p["patient_id"],
                     **{
-                        k: v
+                        k: _without_note_lists(v) if k == "note_by_note" else v
                         for k, v in p["review"]["assessments"][number].items()
                         if k not in {"evidence", "metadata", "recommendation"}
                     },

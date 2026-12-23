@@ -12,9 +12,13 @@ export const isExtractionMethod = (method: string | null | undefined) =>
 
 export const isDecisionMethod = (method: string | null | undefined) => method === "decision_model";
 
+/** The note-by-note methods: each note asked about each item, by the LLM or the decision model. */
+export const isNoteMethod = (method: string | null | undefined) =>
+  method === "note_llm" || method === "note_decision_model";
+
 /** Methods whose results use the extraction checks' statuses (met / not met / unknown / not applicable). */
 export const usesExtractionStatuses = (method: string | null | undefined) =>
-  isExtractionMethod(method) || isDecisionMethod(method);
+  isExtractionMethod(method) || isDecisionMethod(method) || isNoteMethod(method);
 
 export const METHOD_OPTIONS: { value: ReviewMethod; label: string }[] = [
   { value: "full_notes", label: "Full-note review · the LLM reads each patient's notes" },
@@ -30,6 +34,14 @@ export const METHOD_OPTIONS: { value: ReviewMethod; label: string }[] = [
     value: "decision_model",
     label: "Decision model · a small local model reads each patient's notes (no LLM)",
   },
+  {
+    value: "note_llm",
+    label: "Note by note: LLM · the LLM is asked about each workup item in each note",
+  },
+  {
+    value: "note_decision_model",
+    label: "Note by note: decision model · a small local model reads each note (no LLM)",
+  },
 ];
 
 export const METHOD_NAMES: Record<ReviewMethod, string> = {
@@ -37,6 +49,8 @@ export const METHOD_NAMES: Record<ReviewMethod, string> = {
   extraction_queries: "Extraction queries",
   extraction_sql: "SQL agent over extraction records",
   decision_model: "Decision model (local, no LLM)",
+  note_llm: "Note by note: LLM",
+  note_decision_model: "Note by note: decision model (local, no LLM)",
 };
 
 /** Full-note review statuses, in the report's order. */
@@ -96,9 +110,27 @@ export const DECISION_REASON_LABELS: Record<string, string> = {
   documented_not_recommended: "Done although the guideline advises against it",
 };
 
+export const NOTE_STATUS_LABELS: Record<string, string> = {
+  met: "Met · documented in a note",
+  not_met: "Not documented as done in any note",
+  unknown: "Unknown · not every note could be settled",
+  not_applicable: "Not applicable",
+};
+
+export const NOTE_REASON_LABELS: Record<string, string> = {
+  documented: "A note documents it as done",
+  not_documented: "No note documents it as done",
+  failed_requests: "Some notes could not be read, and none of the others documents it",
+  uncertain_probability: "Highest P(done) between the model's cutoffs",
+};
+
 /** The reason labels of a method's results. */
 export const reasonLabels = (method: string | null | undefined) =>
-  isDecisionMethod(method) ? DECISION_REASON_LABELS : EXTRACTION_REASON_LABELS;
+  isDecisionMethod(method)
+    ? DECISION_REASON_LABELS
+    : isNoteMethod(method)
+      ? NOTE_REASON_LABELS
+      : EXTRACTION_REASON_LABELS;
 
 export const APPLICABILITY_LABELS: Record<Applicability, string> = {
   applies: "Applies",
@@ -116,6 +148,7 @@ export const STATE_LABELS: Record<string, string> = {
 /** The status columns and filter options of a method's report. */
 export function methodLabels(method: string | null | undefined): Record<string, string> {
   if (isDecisionMethod(method)) return DECISION_STATUS_LABELS;
+  if (isNoteMethod(method)) return NOTE_STATUS_LABELS;
   return isExtractionMethod(method) ? EXTRACTION_STATUS_LABELS : POPULATION_STATUS_LABELS;
 }
 
@@ -123,6 +156,7 @@ export function methodLabels(method: string | null | undefined): Record<string, 
 export function workupStatusLabel(status: string, method: string | undefined) {
   if (isExtractionMethod(method)) return EXTRACTION_STATUS_LABELS[status] ?? status;
   if (isDecisionMethod(method)) return DECISION_STATUS_LABELS[status] ?? status;
+  if (isNoteMethod(method)) return NOTE_STATUS_LABELS[status] ?? status;
   return STATUS_LABELS[status] ?? status;
 }
 
@@ -134,28 +168,44 @@ const SQL_REVIEW_AID =
 const DECISION_REVIEW_AID =
   "Review aid, not a determination: a small local decision model (LiquidAI d1-2B, no LLM) answered yes/no questions about each item over excerpts of the notes and read the words it cites. Its probabilities are zero-shot and uncalibrated. Check each cited passage against its note. Not documented does not mean not done.";
 
+const NOTE_LLM_REVIEW_AID =
+  "Review aid, not a determination: an LLM read each note on its own and answered, for each item, whether that note documents it as done, with an explanation; code counted the notes. Check the cited notes. Not documented does not mean not done.";
+
+const NOTE_DECISION_REVIEW_AID =
+  "Review aid, not a determination: a small local decision model (no LLM) read each note on its own and gave, for each item, the probability that the note documents it as done; the result is the highest probability over the notes, against a cutoff. Unless the site configured a trained adapter, its probabilities are zero-shot and uncalibrated. Check the cited notes. Not documented does not mean not done.";
+
 export const reviewAid = (method: string | undefined) =>
   method === "extraction_sql"
     ? SQL_REVIEW_AID
     : method === "decision_model"
       ? DECISION_REVIEW_AID
-      : REVIEW_AID;
+      : method === "note_llm"
+        ? NOTE_LLM_REVIEW_AID
+        : method === "note_decision_model"
+          ? NOTE_DECISION_REVIEW_AID
+          : REVIEW_AID;
 
-/** A decision-model result's probabilities, in one line. */
+/** A decision-model result's probabilities, in one line (the note-by-note model gives P(done) only). */
 export function probabilityLine(p: {
   done: number;
-  planned: number;
-  applies: number | null;
-  recommends_against: number;
+  planned?: number;
+  applies?: number | null;
+  recommends_against?: number;
 }): string {
   return [
     `P(done) ${p.done.toFixed(2)}`,
-    `P(ordered or planned) ${p.planned.toFixed(2)}`,
-    p.applies === null
-      ? "applicability not assessed (no summary)"
-      : `P(applies) ${p.applies.toFixed(2)}`,
-    `P(guideline advises against) ${p.recommends_against.toFixed(2)}`,
-  ].join(" · ");
+    p.planned === undefined ? null : `P(ordered or planned) ${p.planned.toFixed(2)}`,
+    p.applies === undefined
+      ? null
+      : p.applies === null
+        ? "applicability not assessed (no summary)"
+        : `P(applies) ${p.applies.toFixed(2)}`,
+    p.recommends_against === undefined
+      ? null
+      : `P(guideline advises against) ${p.recommends_against.toFixed(2)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 // ---------------------------------------------------------------- numbers and file facts

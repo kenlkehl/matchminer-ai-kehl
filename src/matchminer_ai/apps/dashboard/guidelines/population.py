@@ -595,6 +595,28 @@ class PopulationInference:
             "provider": "decision_model", "model": identity["model_name"], "revision": identity["revision"],
             "endpoint": None, "reasoning": False}})
 
+    def review_note_by_note(self, cohort, progress, engine):
+        """Note-by-note review of every patient's original notes, as in the patient view's note-by-note methods:
+        ``engine`` ``llm`` asks the guideline concordance connection about each item in each note; ``decision_model``
+        reads each note with the note-by-note decision model on the app's device (no LLM)."""
+        from matchminer_ai.population import review_population_workup_note_by_note
+
+        if engine == "llm":
+            selected = self.settings.for_task("workup")
+            config = selected.workup_note_llm_config()  # raises when the connection has no endpoint
+            connection = self.connection(selected)
+        else:
+            from matchminer_ai.patients.workup_notes import decision_identity, workup_note_decision_settings
+
+            config = self.settings.inference_config()
+            identity = decision_identity(workup_note_decision_settings(config))
+            connection = {"provider": "decision_model", "model": identity["model_name"],
+                          "revision": identity["revision"], "adapter": identity["adapter"], "endpoint": None,
+                          "reasoning": False}
+        result = review_population_workup_note_by_note(cohort, engine=engine, config=config,
+                                                       progress_callback=progress)
+        return replace(result, report={**result.report, "connection": connection})
+
     def review(self, cohort, progress, *, max_concurrent_patients=4):
         """Full-note review of every patient's original notes, as in the patient view's full-note method."""
         from matchminer_ai.population import review_population_workup

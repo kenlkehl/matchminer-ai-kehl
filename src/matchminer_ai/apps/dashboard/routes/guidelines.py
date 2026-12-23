@@ -3,8 +3,9 @@
 - ``/api/patient/*``: a session's patient notes (upload, synthetic examples in synthetic mode), summarization and
   the saved workspace.
 - ``/api/guidelines/*``: the guideline library (per guideline source: ``dashboard.guideline_corpora``),
-  guideline-space retrieval for a summary in one source, and workup reviews (with an extraction-cost estimate that
-  makes no model calls; a source without recommended workup, such as DFCI Pathways, has none to review).
+  guideline-space retrieval for a summary in one source, and workup reviews (with extraction-cost and note-by-note
+  request estimates that make no model calls; a source without recommended workup, such as DFCI Pathways, has none
+  to review).
 - ``/api/guidelines/treatment-check``: is a proposed treatment one of a retrieved space's treatment options
   (``apps.dashboard.treatment_check``; a job of the session's LLM jobs, on the ``treatment_check`` connection).
 - ``/api/models*``: the session's connection per LLM task (``guidelines.settings.LLM_TASKS``) and connection
@@ -130,8 +131,10 @@ class WorkupRequest(NotesRequest):
     retrieval_job_id: str = Field(min_length=1, max_length=100)
     space_index: int = Field(ge=0, le=19)
     # extractions: compiled extraction queries; extraction_sql: the SQL agent's queries; decision_model: the base d1-2B
-    # decision model on the app's device (no LLM).
-    method: Literal["full_notes", "agentic", "extractions", "extraction_sql", "decision_model"] = "full_notes"
+    # decision model on the app's device (no LLM); note_llm: the LLM asked about each item in each note (the guideline
+    # concordance connection); note_decision_model: the note-by-note decision model on the app's device (no LLM).
+    method: Literal["full_notes", "agentic", "extractions", "extraction_sql", "decision_model", "note_llm",
+                    "note_decision_model"] = "full_notes"
     # Extraction methods only: extract each note, or also build a patient-level record.
     extraction_levels: Literal["document", "document_and_patient"] = "document"
     # Extraction methods only: the corpus patient whose notes these are, so the mode's extraction store's records
@@ -145,6 +148,11 @@ class ExtractionCostRequest(NotesRequest):
     extraction_levels: Literal["document", "document_and_patient"] = "document"
     method: Literal["extractions", "extraction_sql"] = "extractions"
     patient_id: str | None = Field(default=None, max_length=200)
+
+
+class NoteCostRequest(NotesRequest):
+    retrieval_job_id: str = Field(min_length=1, max_length=100)
+    space_index: int = Field(ge=0, le=19)
 
 
 class TreatmentCheckRequest(BaseModel):
@@ -402,10 +410,22 @@ def router(g: GuidelineState) -> APIRouter:
         return worker.extraction_cost(body.text, notes, space, body.extraction_levels, method=body.method,
                                       patient_id=body.patient_id)
 
+    @api.post("/api/guidelines/workup/note-cost")
+    def note_cost(body: NoteCostRequest, request: Request):
+        """What a note-by-note LLM review would send (requests = workup items × notes or note parts); makes no
+        model calls."""
+        owner = session_owner(request)
+        notes = source_notes(body)
+        _, space = workup_space(owner, body.retrieval_job_id, body.space_index)
+        worker = g.patient_inference(owner, "workup")
+        return worker.note_cost(body.text, notes, space)
+
     @api.post("/api/guidelines/workup", status_code=202)
     def workup(body: WorkupRequest, request: Request):
         if body.method == "decision_model" and not settings.workup_decision_enabled:
             raise InputError("The decision-model workup check is turned off on this dashboard.")
+        if body.method == "note_decision_model" and not settings.workup_note_decision_enabled:
+            raise InputError("The note-by-note decision-model workup check is turned off on this dashboard.")
         owner = session_owner(request)
         notes = source_notes(body)
         retrieval, space = workup_space(owner, body.retrieval_job_id, body.space_index)

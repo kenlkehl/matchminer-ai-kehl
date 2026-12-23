@@ -305,8 +305,10 @@ def review_population_workup(
 
 
 EXTRACTION_METHODS = ("extraction_queries", "extraction_sql")
+#: The note-by-note methods (``patients.workup_notes``): the LLM, or the decision model, asked of each note.
+NOTE_BY_NOTE_METHODS = ("note_llm", "note_decision_model")
 #: Methods whose results use the extraction checks' statuses (met / not_met / unknown / not_applicable).
-EXTRACTION_STATUS_METHODS = (*EXTRACTION_METHODS, "decision_model")
+EXTRACTION_STATUS_METHODS = (*EXTRACTION_METHODS, "decision_model", *NOTE_BY_NOTE_METHODS)
 
 
 def _linked_extraction_records(cohort, document_records, patient_records):
@@ -537,6 +539,53 @@ def review_population_workup_with_decision_model(cohort, *, config, note_source=
             "with a clinician.",
             "provenance": copy.deepcopy(cohort.provenance),
             "decision_model": metadata,
+        },
+    )
+
+
+def review_population_workup_note_by_note(cohort, *, engine, config=None, note_source="original",
+                                          progress_callback=None):
+    """Review every selected patient × workup item note by note (``patients.workup_notes``).
+
+    ``engine``: ``llm`` (method ``note_llm``: one request per item and note to the ``workup_note_llm`` endpoint) or
+    ``decision_model`` (method ``note_decision_model``: the ``workup_note_decision_model`` model in this process,
+    batched across the cohort; each result keeps its five highest notes, not every note's score). Each patient's
+    selected notes and the space's workup items go to ``review_workups_note_by_note``; results use the extraction
+    checks' statuses and aggregate, so concordance treats them alike. Applicability is not assessed.
+    """
+    from matchminer_ai.patients import workup_notes
+    from matchminer_ai.patients.workup_queries import aggregate_extraction_workup
+
+    if engine not in ("llm", "decision_model"):
+        raise ValueError("engine must be 'llm' or 'decision_model'")
+    ids = cohort.summaries.patient_id.tolist()
+    if not ids:
+        raise ValueError("Select a nonempty cohort first.")
+    recommendations = (cohort.space or {}).get("diagnostic_workup", [])
+    if not recommendations:
+        raise ValueError("Select a guideline space with workup recommendations.")
+    notes = cohort.selected_notes(note_source)
+    grouped = dict(tuple(notes.groupby("patient_id", sort=False)))
+    patients, metadata = workup_notes.review_workups_note_by_note(
+        [{"patient_id": pid, "notes": grouped[pid].drop(columns="patient_id")} for pid in ids],
+        recommendations, engine=engine, config=config,
+        keep_per_note=False if engine == "decision_model" else None, progress_callback=progress_callback)
+    check_cancelled()
+    method = workup_notes.METHOD_LLM if engine == "llm" else workup_notes.METHOD_DECISION
+    notice = workup_notes.NOTICE_LLM if engine == "llm" else workup_notes.NOTICE_DECISION
+    return replace(
+        cohort,
+        report={
+            "version": 2,
+            "method": method,
+            "note_source": note_source,
+            "patient_count": len(ids),
+            "space": copy.deepcopy(cohort.space),
+            "aggregate": aggregate_extraction_workup(patients, recommendations),
+            "patients": patients,
+            "notice": notice + " Research use only; confirm applicability, timing and findings with a clinician.",
+            "provenance": copy.deepcopy(cohort.provenance),
+            "note_by_note": metadata,
         },
     )
 

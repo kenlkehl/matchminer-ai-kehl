@@ -19,6 +19,7 @@ def test_automatic_device_reaches_both_local_models(monkeypatch, available, expe
     assert resolved.embedding["device"] == expected
     assert resolved.raw["decision_model"]["device"] == expected
     assert resolved.raw["workup_decision_model"]["device"] == expected
+    assert resolved.raw["workup_note_decision_model"]["device"] == expected
 
 
 def test_site_config_moves_or_turns_off_the_workup_decision_model(monkeypatch):
@@ -34,6 +35,49 @@ def test_site_config_moves_or_turns_off_the_workup_decision_model(monkeypatch):
     off = Settings(llm_backend="local", device="cpu", workup_decision_model={"enabled": False})
     assert not off.workup_decision_enabled
     assert resolved(off) == {"device": "cpu"}
+
+
+def test_site_config_turns_off_or_adapts_the_note_by_note_decision_model(tmp_path, site_config):
+    """dashboard.<mode>.workup_note_decision_model: read by parse_settings and carried to the guideline settings,
+    where its keys override the preset's section (on the decision model's device unless named) and ``enabled:
+    false`` turns the method off, independently of the other decision-model check."""
+    from matchminer_ai.apps.dashboard.settings import guideline_settings, parse_settings
+
+    base = ["--mode", "synthetic", "--store-dir", str(tmp_path / "store"), "--device", "cpu"]
+    assert guideline_settings(parse_settings(base)).workup_note_decision_enabled  # on without the key
+    original = site_config.read_text()
+    site_config.write_text(original.replace("dashboard:\n", "dashboard:\n  synthetic:\n    workup_note_decision_model:\n"
+                                            "      enabled: false\n      cutoffs: {done: 0.7, not_done: 0.3}\n", 1))
+    dash = parse_settings(base)
+    assert dash.workup_note_decision_model == {"enabled": False, "cutoffs": {"done": 0.7, "not_done": 0.3}}
+    settings = guideline_settings(dash)
+    assert not settings.workup_note_decision_enabled and settings.workup_decision_enabled
+    section = settings.inference_config().raw["workup_note_decision_model"]
+    assert section["device"] == "cpu" and section["cutoffs"] == {"done": 0.7, "not_done": 0.3}
+    assert "enabled" not in section
+    moved = Settings(llm_backend="local", device="cpu", workup_note_decision_model={"device": "cuda:3"})
+    assert moved.inference_config().raw["workup_note_decision_model"]["device"] == "cuda:3"
+    site_config.write_text(original.replace("dashboard:\n", "dashboard:\n  synthetic:\n    workup_note_decision_model: "
+                                            "true\n", 1))
+    with pytest.raises(SystemExit, match="must be a mapping"):
+        parse_settings(base)
+
+
+def test_note_llm_config_uses_the_concordance_connection_with_more_requests_in_flight():
+    """The note-by-note LLM check's section on the settings' own connection, 16 requests in flight (its requests are
+    many and small); the other LLM tasks keep their one."""
+    from matchminer_ai.apps.dashboard.core.errors import InputError
+
+    settings = Settings(llm_backend="local", endpoint="http://concordance.invalid/v1", model="Qwen/Qwen3.5-4B",
+                        tokenizer="Qwen/Qwen3.5-4B", device="cpu")
+    config = settings.workup_note_llm_config()
+    section = config.raw["workup_note_llm"]
+    assert config.remote["server_urls"] == ["http://concordance.invalid/v1"]
+    assert section["remote"]["model_name"] == "Qwen/Qwen3.5-4B"
+    assert section["max_concurrent_requests"] == config.remote["max_concurrent_requests"] == 16
+    assert settings.inference_config().remote["max_concurrent_requests"] == 1
+    with pytest.raises(InputError):  # no endpoint (--local-server-only before its server is ready)
+        Settings(llm_backend="local", endpoint="", device="cpu").workup_note_llm_config()
 
 
 @pytest.mark.parametrize("requested", ["cpu", "cuda:1"])
