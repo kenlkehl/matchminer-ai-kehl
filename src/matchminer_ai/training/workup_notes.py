@@ -24,6 +24,7 @@
   yes/no readout's cross-entropy at each answer slot only). Only the adapter trains (the language model's attention,
   convolution and feed-forward projections); it is saved with ``adapter_contract.json`` (its fingerprint), the base's
   LICENSE and a modification notice. ``patients.workup_notes`` loads it with ``workup_note_decision_model.adapter``.
+  ``--max-patients N`` trains on the first N labeled train patients (labeling's order), for a learning curve.
 - ``evaluate``: the decision model (with or without an adapter) on a split's labeled units: per question and per
   patient item (the highest P(done) over the notes against any note labeled yes) AUROC, average precision and
   agreement at the cutoff; writes ``metrics_<tag>.json`` and ``scores_<tag>.parquet``.
@@ -409,6 +410,14 @@ def train(args):
     if (prepared['base_model'], prepared['base_revision']) != (args.base_model, args.base_revision):
         raise ValueError('prepare counted tokens with another base model')
     rows = [r for r in read_jsonl(data / 'examples.jsonl') if r['split'] == 'train']
+    if args.max_patients:
+        # The first train patients in pairs.jsonl order, the order labeling asks them in, so smaller sets nest.
+        order = [r['patient_id'] for r in read_jsonl(data / 'pairs.jsonl') if r['split'] == 'train']
+        labeled = {r['patient_id'] for r in rows}
+        keep = set([p for p in order if p in labeled][:args.max_patients])
+        if len(keep) < args.max_patients:
+            raise ValueError(f'Only {len(keep)} train patients have labels, not {args.max_patients}')
+        rows = [r for r in rows if r['patient_id'] in keep]
     if args.max_examples:
         rows = random.Random(args.seed).sample(rows, min(args.max_examples, len(rows)))
     if not rows:
@@ -505,7 +514,8 @@ def save_adapter(model, output, args, prepared, examples, trainable):
         (output / 'LICENSE').write_bytes((base / 'LICENSE').read_bytes())
     contract = dict(base_model=args.base_model, base_revision=args.base_revision, task='note-by-note workup',
                     prompts_sha256=prepared['prompts_sha256'], labels=prepared['labels'], states=prepared['states'],
-                    answers=prepared['answers'], trained_examples=examples, trainable_parameters=trainable,
+                    answers=prepared['answers'], trained_examples=examples, max_patients=args.max_patients,
+                    trainable_parameters=trainable,
                     lora=dict(rank=args.lora_rank, alpha=args.lora_alpha, dropout=args.lora_dropout,
                               targets=sorted(LORA_LEAVES)),
                     base_dtype=args.base_dtype, epochs=args.epochs, learning_rate=args.learning_rate,
@@ -663,6 +673,7 @@ def parser():
     d.add_argument('--max-length', type=int, default=10000)
     d.add_argument('--epochs', type=float, default=1)
     d.add_argument('--max-steps', type=int)
+    d.add_argument('--max-patients', type=int, help='Only the first N labeled train patients (a learning curve)')
     d.add_argument('--max-examples', type=int)
     d.add_argument('--batch-size', type=int, default=8)
     d.add_argument('--gradient-accumulation-steps', type=int, default=4)
