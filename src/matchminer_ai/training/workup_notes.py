@@ -183,6 +183,8 @@ def _label_config(args, out):
     section['remote']['model_name'] = args.model
     section['max_concurrent_requests'] = args.max_in_flight
     section['reasoning_effort'] = args.reasoning_effort
+    # A looping answer stops here and is asked again (a typical answer is a few hundred tokens).
+    section['remote']['request_params']['max_tokens'] = args.max_tokens
     return config
 
 
@@ -219,7 +221,8 @@ def label(args):
                     keys.append(key)
     print(f'{len(rows)} patients, {sum(len(units.get(r["patient_id"], [])) for r in rows)} note units, '
           f'{len(questions)} questions to ask ({len(done)} answered before)', flush=True)
-    write_json(out / 'labels.json', dict(model=args.model, endpoints=None, reasoning_effort=args.reasoning_effort,
+    write_json(out / 'labels.json', dict(model=args.model, reasoning_effort=args.reasoning_effort,
+                                         max_tokens=args.max_tokens,
                                          prompts_sha256=prompts_digest('llm'), section=LLM_SECTION,
                                          max_note_chars=settings['max_note_chars'],
                                          note_overlap_chars=settings['note_overlap_chars']))
@@ -612,6 +615,7 @@ def parser():
     b.add_argument('--model', default='nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4')
     b.add_argument('--reasoning-effort', default='high')
     b.add_argument('--max-in-flight', type=int, default=64)
+    b.add_argument('--max-tokens', type=int, default=4096, help='Output budget per answer, reasoning included')
     b.add_argument('--request-timeout', type=int, default=3600)
     b.add_argument('--chunk', type=int, default=20000, help='Questions per queue (each queue drains before the next)')
     b.add_argument('--splits', help='Comma-separated splits to label (default all)')
