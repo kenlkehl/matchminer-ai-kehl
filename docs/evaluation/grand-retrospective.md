@@ -72,6 +72,40 @@ python -m matchminer_ai.evaluation.grand_retro.run --root <data root>/phi/grand_
 | `matching` | Patient-centric: TrialSpace top 30 among the cohorts open on the timepoint's date (a summary over TrialSpace's 4,096-token input has the middle of its treatment history replaced by a `<history truncated>` line, or when that is not enough the middle of its current extent by `<extent truncated>`, instead of losing its end; counts in `embeddings/summaries.fit.json`), MatchEval reasonableness, then MatchEval's per-criterion check of the reasonable pairs (potentially eligible = reasonable and no line clearly failed). Trial-centric, per cohort and year: each patient's most similar qualifying timepoint, ranked, scored above the package's adaptive cutoff (`find_trial_centric_cutoff`) or exhaustively; enrollees' timepoints in the 90 days before enrolling are always scored. | Each timepoint also gets lists from MatchEval's four specificity questions: cancer type, burden, treatment history and biomarker. A reasonable cohort is on a list when the model says, with P(yes) of at least 0.5, that the cohort specifically requires that dimension and the patient meets it. For every timepoint followed by an enrollment within 90 days, `enrolled_trial_ranks.parquet` records where the enrolled trial ranked that day among the open cohorts (the same ranking, over every open cohort, the trial at its best cohort), or why it was not ranked (no cohorts in the pool, or none open).
 | `analysis` | The analytic table; the 2x2 table and patient-clustered logistic regressions (crude, adjusted, and with the call interacting with each demographic factor, with joint Wald tests); enrollment rates and models per denominator; the per-trial, per-year table; `report.md`. | For each denominator: the timepoints with at least one trial on each list, and the median, IQR and mean number of trials per timepoint. Enrollment within 30 and 90 days on a trial on each list is an outcome too. A table shows where the enrolled trials ranked: how many were unranked and why, and how many ranked within the top 30, 100 and 300 open cohorts.
 
+## Table 1
+
+`python -m matchminer_ai.evaluation.grand_retro.table1 --root <run folder>` builds the run's Table 1 from the
+structured data once its outcomes stage is complete. It writes to `<run>/table1/`, or to `--out`, which must be
+under a PHI root. It isn't a stage.
+
+- **Columns.** Patients are described at their first timepoint; the timepoints column covers every timepoint.
+- **Demographics, payer, distance and portal.** These use the analysis stage's categories (`recode_demographics`).
+- **Cancer type.**
+  - The first source is the tumor registry. Behavior 2 or 3 counts. The latest diagnosis on or before the first
+    timepoint is used, else the first one after it. Hematologic, melanoma and neuroendocrine tumors are typed by
+    ICD-O-3 histology, other tumors by site.
+  - Same-day primaries: invasive wins over in situ, a typed primary over an untyped one, and then the lower site
+    code.
+  - Without a registry diagnosis, the treatment plans' ICD-10 codes are used, by the fidelity Table 1's rule.
+    Same-day plans count as one, so a primary-cancer code in any of them wins over in situ or secondary codes.
+  - These rules make the result independent of the input files' row order.
+  - Also reported: the source of the cancer type and the number of malignant registry primaries.
+- **Disease center.** This is the center of the departments where the patient had the most study-window clinical
+  notes. Ties go to the latest note.
+  - Departments map to centers by name (`CENTER_RULES`).
+  - Departments that name no disease form one general-oncology group: general medical or hematology-oncology at
+    DFCI regional campuses or other MGB and affiliate sites.
+  - Psychosocial oncology, cardio-oncology, pediatric oncology and surgical oncology without a disease in the
+    department name form "Other".
+  - `department_centers.csv` lists each department's center, with note and patient counts, for review.
+- **Prior antineoplastic therapy.**
+- **Events after a timepoint.** New treatment, research treatment start and enrollment within 30 days, enrollment
+  within 90 days, and death within 30 days.
+
+Counts of 1 to 10 are suppressed, with complementary cells as in `evaluation.demographics`, in `table1.md` and
+`table1.csv`. `table1_counts.json` has the unsuppressed counts, with the input file stamps and the outcomes
+receipt.
+
 ## Definitions
 
 The windows, cutoffs and code lists are in `grand_retro/definitions.py` and are part of every stage's identity.

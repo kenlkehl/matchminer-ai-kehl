@@ -22,6 +22,9 @@ train/validation/test splits, processed as of EACH new clinical note:
 
 Definitions confirmed by the user on 2026-12-15 are recorded in ``definitions.py``.
 
+Table 1 (``table1.py``; not a stage, run once the outcomes stage is complete): patient characteristics from the
+structured data, including cancer type and the disease center with the most study-window clinical notes.
+
 A timepoint is a patient-day with at least one clinical note in the window (notes of one day cannot be ordered).
 Each timepoint's summary and patient-level record read every clinical note, imaging report and pathology report
 dated on or before that day; nothing dated later.
