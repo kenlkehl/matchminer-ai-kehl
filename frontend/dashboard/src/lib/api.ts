@@ -280,6 +280,8 @@ export interface Meta {
   guidelines: boolean;
   /** Whether the workup method "decision_model" is offered (site config workup_decision_model.enabled). */
   workup_decision_model?: boolean;
+  /** Whether the workup method "note_decision_model" is offered (site config workup_note_decision_model.enabled). */
+  workup_note_decision_model?: boolean;
   built_at: number;
   counts: {
     trials: number;

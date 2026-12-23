@@ -2,6 +2,7 @@
  * The Patient tab's guideline APIs (the dashboard's routes/guidelines.py, with the results of
  * guidelines/services.py and guidelines/extraction_workup.py). Fields keep the server's snake_case.
  */
+import type { NoteByNote } from "@/components/note-by-note";
 import type { Job, NewTreatment } from "@/lib/api";
 import type { LLMMatchAnswer, Scorer } from "@/lib/llm-decisions";
 
@@ -190,7 +191,13 @@ export interface RetrieveResult {
 // ---------------------------------------------------------------- workup reviews
 
 export type WorkupMethod =
-  "full_notes" | "agentic" | "extractions" | "extraction_sql" | "decision_model";
+  | "full_notes"
+  | "agentic"
+  | "extractions"
+  | "extraction_sql"
+  | "decision_model"
+  | "note_llm"
+  | "note_decision_model";
 export type ExtractionLevels = "document" | "document_and_patient";
 
 /** A quote from the patient's notes that a finding rests on. */
@@ -207,6 +214,9 @@ export interface WorkupEvidence {
   /** Extraction reviews: the quote's character span in its note's text. */
   start?: number | null;
   end?: number | null;
+  /** Note-by-note reviews cite whole notes (empty quote): the LLM's explanation, or the decision model's P(done). */
+  explanation?: string;
+  p_done?: number;
 }
 
 export interface FollowupReview {
@@ -273,14 +283,17 @@ export interface WorkupAssessment {
   criteria?: QueryCriterion[] | null;
   sql?: string | null;
   recommendation_index?: number;
-  // Decision-model reviews: P(yes) of each question (applies is null without a patient summary).
+  // Decision-model reviews: P(yes) of each question (applies is null without a patient summary). The
+  // note-by-note decision model gives only done (its highest P(done) over the notes).
   probabilities?: {
     done: number;
-    planned: number;
-    applies: number | null;
-    recommends_against: number;
+    planned?: number;
+    applies?: number | null;
+    recommends_against?: number;
   } | null;
   recommends_against?: boolean;
+  // Note-by-note reviews: how the notes answered.
+  note_by_note?: NoteByNote | null;
 }
 
 export interface ReviewMetadata extends BackupMetadata {
@@ -293,6 +306,12 @@ export interface ReviewMetadata extends BackupMetadata {
   chunk_tokens?: number;
   applicability_source?: string;
   cutoffs?: Record<string, number>;
+  // Note-by-note reviews: the notes, the parts read (long notes are split) and, for the LLM, its failed requests.
+  unit_count?: number;
+  split_notes?: number;
+  failed_requests?: number;
+  adapter?: string | null;
+  max_note_chars?: number;
   scope?: string;
   note_count?: number;
   requests?: number;
@@ -347,6 +366,19 @@ export interface ExtractionCost {
     max_actions_per_item: number;
     model?: string | null;
   };
+}
+
+/** What a note-by-note LLM review would send (`/api/guidelines/workup/note-cost`; no model calls). */
+export interface NoteCost {
+  method: "note_llm";
+  notes: number;
+  note_units: number;
+  split_notes: number;
+  workup_items: number;
+  requests: number;
+  max_note_chars: number;
+  max_concurrent_requests: number;
+  model?: string | null;
 }
 
 // ---------------------------------------------------------------- jobs and the saved workspace

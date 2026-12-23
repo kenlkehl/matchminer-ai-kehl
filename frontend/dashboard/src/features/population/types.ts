@@ -2,10 +2,16 @@
  * The Population tab's server shapes (routes/population.py, guidelines/population.py and the package's
  * matchminer_ai.population reports). Fields keep the server's snake_case.
  */
+import type { NoteByNote } from "@/components/note-by-note";
 import type { Job } from "@/lib/api";
 
 export type ReviewMethod =
-  "full_notes" | "extraction_queries" | "extraction_sql" | "decision_model";
+  | "full_notes"
+  | "extraction_queries"
+  | "extraction_sql"
+  | "decision_model"
+  | "note_llm"
+  | "note_decision_model";
 export type Applicability = "applies" | "not_applicable" | "uncertain";
 
 /** One diagnostic-workup item of a guideline space. */
@@ -114,6 +120,7 @@ export interface PopulationReport {
     endpoint: string | null;
     reasoning: boolean;
     revision?: string | null;
+    adapter?: string | null;
   };
   /** Decision-model reviews: the model, its excerpts and the tokens it read. */
   decision_model?: {
@@ -122,6 +129,18 @@ export interface PopulationReport {
     excerpts?: number;
     input_tokens?: number;
     chunk_tokens?: number;
+  };
+  /** Note-by-note reviews: the notes or note parts read and, for the LLM, its requests; for the decision
+   * model, its identity and the tokens it read. */
+  note_by_note?: {
+    engine?: "llm" | "decision_model";
+    units?: number;
+    model_name?: string;
+    revision?: string | null;
+    adapter?: string | null;
+    input_tokens?: number;
+    requests?: number;
+    model_metadata?: { requests?: number };
   };
   extraction?: {
     documents_used?: number;
@@ -239,6 +258,9 @@ export interface Evidence {
   criterion?: string | null;
   item?: string | null;
   date_text?: string | null;
+  /** Note-by-note results cite whole notes (empty quote): the LLM's explanation, or the model's P(done). */
+  explanation?: string;
+  p_done?: number;
 }
 
 export interface QueryCriterion {
@@ -265,14 +287,17 @@ export interface Assessment {
   criteria?: QueryCriterion[];
   query_summary?: string | null;
   sql?: string | null;
-  /** Decision-model results: P(yes) of each question (applies is null without a summary). */
+  /** Decision-model results: P(yes) of each question (applies is null without a summary); the
+   * note-by-note decision model gives P(done) only. */
   probabilities?: {
     done: number;
-    planned: number;
-    applies: number | null;
-    recommends_against: number;
+    planned?: number;
+    applies?: number | null;
+    recommends_against?: number;
   } | null;
   recommends_against?: boolean;
+  /** Note-by-note results: how the notes answered. */
+  note_by_note?: NoteByNote | null;
 }
 
 export interface PatientReview {
@@ -284,6 +309,14 @@ export interface PatientReview {
     model_name?: string;
     excerpt_count?: number;
     note_count?: number;
+    // Note-by-note reviews:
+    unit_count?: number;
+    split_notes?: number;
+    requests?: number;
+    failed_requests?: number;
+    input_tokens?: number;
+    revision?: string | null;
+    adapter?: string | null;
     coverage?: {
       documents?: number;
       patient_records?: number;
@@ -316,4 +349,6 @@ export interface ItemPatient {
   applicability: Applicability;
   bottom_line: string;
   reason?: string | null;
+  /** Note-by-note results: counts and the highest score (the per-note lists come with the patient). */
+  note_by_note?: NoteByNote | null;
 }

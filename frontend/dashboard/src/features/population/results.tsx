@@ -21,6 +21,7 @@ import {
   count,
   isDecisionMethod,
   isExtractionMethod,
+  isNoteMethod,
   methodLabels,
   score,
   usesExtractionStatuses,
@@ -251,6 +252,13 @@ function reportStatus(r: PopulationReport | null | undefined): string {
     const d = r.decision_model ?? {};
     return `${count(r.patient_count)} patients checked with the decision model · ${count(d.excerpts)} note excerpts, ${count(d.input_tokens)} tokens read · ${d.model_name ?? "decision model"}${d.revision ? ` @ ${d.revision.slice(0, 8)}` : ""}, in this app (no LLM). Review aids, not determinations.`;
   }
+  if (isNoteMethod(r.method)) {
+    const n = r.note_by_note ?? {};
+    if (r.method === "note_llm") {
+      return `${count(r.patient_count)} patients checked note by note with the LLM · ${count(n.units)} notes or note parts, ${count(n.model_metadata?.requests)} requests${r.connection?.model ? ` · ${r.connection.model}` : ""}. Review aids, not determinations.`;
+    }
+    return `${count(r.patient_count)} patients checked note by note with the decision model · ${count(n.units)} notes or note parts, ${count(n.input_tokens)} tokens read · ${n.model_name ?? "decision model"}${n.revision ? ` @ ${n.revision.slice(0, 8)}` : ""}${n.adapter ? ` + adapter ${n.adapter}` : ""}, in this app (no LLM). Review aids, not determinations.`;
+  }
   if (isExtractionMethod(r.method)) {
     const x = r.extraction ?? {};
     const c = r.compile ?? {};
@@ -339,7 +347,7 @@ function DistributionTable({
     <Table variant="list" className="text-xs">
       <TableCaption className="mt-2 text-left text-xs">
         {extraction
-          ? `${report.method === "extraction_sql" ? "SQL-agent" : report.method === "decision_model" ? "Decision-model" : "Extraction-query"} results across the active cohort (met / met or not documented, among patients it applies to)`
+          ? `${report.method === "extraction_sql" ? "SQL-agent" : report.method === "decision_model" ? "Decision-model" : report.method === "note_llm" ? "Note-by-note LLM" : report.method === "note_decision_model" ? "Note-by-note decision-model" : "Extraction-query"} results across the active cohort (met / met or not documented, among patients it applies to)`
           : "Documentation statuses across the active cohort"}
       </TableCaption>
       <TableHeader>

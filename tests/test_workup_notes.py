@@ -142,3 +142,71 @@ def test_a_hub_adapter_must_be_pinned(config):
     config.raw["workup_note_decision_model"]["adapter"] = "some-org/some-adapter"
     with pytest.raises(ValueError, match="adapter_revision"):
         workup_notes.workup_note_decision_settings(config)
+
+
+def _cohort():
+    from dataclasses import replace
+
+    from matchminer_ai.population import create_patient_cohort
+
+    summaries = pd.DataFrame({"patient_id": ["a", "b"], "cancer_history_summary": ["Lung cancer.", "Lung cancer."]})
+    notes = pd.concat([NOTES.assign(patient_id="a"),
+                       pd.DataFrame([{"patient_id": "b", "note_text": "Clinic visit. Chest CT planned.",
+                                      "note_date": "2024-01-02", "note_type": "Progress note"}])])
+    return replace(create_patient_cohort(summaries, notes.reset_index(drop=True)),
+                   space={"space_trial_id": "s", "diagnostic_workup": ITEMS})
+
+
+@pytest.mark.parametrize("engine, method", [("decision_model", "note_decision_model"), ("llm", "note_llm")])
+def test_population_report_and_archive(monkeypatch, config, tmp_path, engine, method):
+    """The population wrapper: one review per patient (the decision model keeping only its top notes), the
+    extraction checks' aggregate, and an archive that reloads with the same aggregate."""
+    from matchminer_ai.population import (
+        load_patient_cohort, review_population_workup_note_by_note, save_patient_cohort,
+    )
+    from matchminer_ai.population.concordance import concordance_category
+
+    monkeypatch.setattr(workup_notes, "load_note_decision_model", lambda settings: Model())
+    monkeypatch.setattr("matchminer_ai.llm.backends.get_llm_backend", lambda _config: Backend())
+    result = review_population_workup_note_by_note(_cohort(), engine=engine, config=config)
+    report = result.report
+    assert report["method"] == method and report["note_by_note"]["engine"] == engine
+    assert [p["patient_id"] for p in report["patients"]] == ["a", "b"]
+    chest = report["aggregate"][0]
+    assert chest["statuses"]["met"] == 1 and chest["statuses"]["not_met"] == 1
+    assert chest["documented_completion_fraction"] == 0.5
+    block = report["patients"][0]["review"]["assessments"][0]["note_by_note"]
+    if engine == "decision_model":
+        assert "per_note" not in block and block["top_notes"][0]["note_number"] == 2
+    else:
+        assert block["notes_yes"] == 2 and [n["note_number"] for n in block["yes_notes"]] == [2, 3]
+    assert concordance_category("met", "applies")[0] == "met"
+    save_patient_cohort(result, tmp_path / "cohort.zip")
+    assert load_patient_cohort(tmp_path / "cohort.zip").report["aggregate"] == report["aggregate"]
+    with pytest.raises(ValueError, match="engine"):
+        review_population_workup_note_by_note(_cohort(), engine="other", config=config)
+
+
+def test_concordance_and_its_command_line_take_both_methods(config, tmp_path):
+    """Concordance lists both methods, names their reviewer and keeps their note citations; the review CLI accepts
+    them and points workup_note_llm at the review connection, the note decision model at --device."""
+    from matchminer_ai.llm import connections
+    from matchminer_ai.population import concordance, review
+
+    assert {"note_llm", "note_decision_model"} <= set(concordance.METHODS)
+    assert concordance._reviewer("note_decision_model", config)["model_name"] == "LiquidAI/d1-2B"
+    evidence = concordance._evidence([{"note_id": "n2", "note_date": "2024-01-05", "quote": "",
+                                       "explanation": "Chest CT reported."}, {"note_id": "n3", "quote": "",
+                                                                             "p_done": 0.9}])
+    assert evidence[0]["explanation"] == "Chest CT reported." and evidence[1]["p_done"] == 0.9
+    args = review.parser().parse_args(["assess", "--output", str(tmp_path / "out"), "--prepared", str(tmp_path),
+                                       "--method", "note_llm"])
+    assert args.method == "note_llm"
+    conn = connections.Connection(connections.LOCAL_BACKEND, "served-model", "http://review.invalid/v1",
+                                  "served-model", None)
+    models = review.models_config(conn, device="cpu", timeout=60, concurrency=8, cache=tmp_path / "metadata")
+    assert models.remote["server_urls"] == ["http://review.invalid/v1"]
+    assert models.raw["workup_note_llm"]["remote"]["model_name"] == "served-model"
+    assert models.raw["workup_note_llm"]["max_concurrent_requests"] == 8
+    assert models.raw["workup_note_decision_model"]["device"] == "cpu"
+    assert concordance._reviewer("note_llm", models)[0] == "served-model"

@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { DownloadIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
+import { NoteByNoteDetail, noteRefLabel } from "@/components/note-by-note";
 import { Button } from "@/components/ui/button";
 import { saveBlob } from "@/lib/api";
 
@@ -26,7 +27,10 @@ import {
   isAgentic,
   isDecisionReview,
   isExtractionReview,
+  isNoteReview,
   missingEvidenceLabel,
+  noteReasonLabels,
+  noteStatusLabels,
   patientEvidenceCountLabel,
   patientEvidenceLabel,
   probabilityLine,
@@ -48,6 +52,7 @@ export function Findings({ review, space }: { review: WorkupReview; space: Guide
   const [note, setNote] = useState<NoteView | null>(null);
   const extraction = isExtractionReview(review);
   const decision = isDecisionReview(review);
+  const noteByNote = isNoteReview(review);
   const sql = review.metadata.method === "extraction_sql";
   const download = () => {
     const report = {
@@ -85,7 +90,9 @@ export function Findings({ review, space }: { review: WorkupReview; space: Guide
       text,
       start: span?.start ?? null,
       end: span?.end ?? null,
-      unmarked: "The quote was not found verbatim in this note; read the whole note.",
+      unmarked: evidence.quote
+        ? "The quote was not found verbatim in this note; read the whole note."
+        : "This note is cited as a whole; read the whole note.",
     });
   };
   const canShow = (evidence: WorkupEvidence) => {
@@ -102,7 +109,9 @@ export function Findings({ review, space }: { review: WorkupReview; space: Guide
               : "Extraction-query findings"
             : decision
               ? "Decision-model findings"
-              : "Documentation findings"}
+              : noteByNote
+                ? "Note-by-note findings"
+                : "Documentation findings"}
         </h4>
         <Button size="sm" variant="outline" className="ml-auto" onClick={download}>
           <DownloadIcon />
@@ -110,7 +119,7 @@ export function Findings({ review, space }: { review: WorkupReview; space: Guide
         </Button>
       </div>
       <p className="text-sm font-semibold">{reviewMethodLabel(review)}</p>
-      {extraction || decision ? (
+      {extraction || decision || noteByNote ? (
         <p className="rounded-md bg-gray-100 px-3 py-2 text-xs text-gray-700">
           {reviewAid(review.metadata.method)}
         </p>
@@ -120,11 +129,15 @@ export function Findings({ review, space }: { review: WorkupReview; space: Guide
         <ExtractionStats review={review} />
       ) : decision ? (
         <DecisionStats review={review} />
+      ) : noteByNote ? (
+        <NoteStats review={review} />
       ) : (
         <ReviewStats review={review} />
       )}
       {review.assessments.map((item, i) =>
-        decision ? (
+        noteByNote ? (
+          <NoteByNoteAssessment key={i} item={item} onShow={show} canShow={canShow} />
+        ) : decision ? (
           <DecisionAssessment key={i} item={item} onShow={show} canShow={canShow} />
         ) : extraction ? (
           <ExtractionAssessment
@@ -151,7 +164,7 @@ export function Findings({ review, space }: { review: WorkupReview; space: Guide
           />
         ),
       )}
-      {!extraction && !decision ? (
+      {!extraction && !decision && !noteByNote ? (
         <Helper>
           {review.metadata.note_count ?? 0}{" "}
           {isAgentic(review) ? "notes available to search" : "raw notes reviewed"} ·{" "}
@@ -268,6 +281,72 @@ function DecisionAssessment({
   );
 }
 
+function NoteStats({ review }: { review: WorkupReview }) {
+  const m = review.metadata;
+  const llm = m.method === "note_llm";
+  const parts = m.split_notes
+    ? ` · ${String(m.unit_count ?? 0)} note parts (${String(m.split_notes)} long note${m.split_notes === 1 ? "" : "s"} split)`
+    : "";
+  return (
+    <Helper>
+      {m.note_count ?? 0} notes read one at a time{parts} ·{" "}
+      {llm
+        ? `${String(m.requests ?? 0)} LLM requests${m.failed_requests ? `, ${String(m.failed_requests)} without a valid answer` : ""}`
+        : `${(m.input_tokens ?? 0).toLocaleString()} tokens read · ${decisionModelLabel(review)}${m.adapter ? ` + adapter ${m.adapter}` : ""}`}{" "}
+      · applicability not assessed (every item taken to apply)
+    </Helper>
+  );
+}
+
+/** A note-by-note result for one workup item: status, how the notes answered, and the notes cited. */
+function NoteByNoteAssessment({
+  item,
+  onShow,
+  canShow,
+}: {
+  item: WorkupAssessment;
+  onShow: (e: WorkupEvidence) => void;
+  canShow: (e: WorkupEvidence) => boolean;
+}) {
+  const block = item.note_by_note;
+  return (
+    <details className="rounded-md border border-gray-200 bg-white p-3 text-sm">
+      <summary className="cursor-pointer">
+        {item.name ?? item.recommendation?.name} ·{" "}
+        <strong>{label(noteStatusLabels, item.status)}</strong>
+      </summary>
+      <div className="mt-2 flex flex-col gap-1.5">
+        <p>{label(noteReasonLabels, item.reason)}</p>
+        <p className="whitespace-pre-wrap text-gray-800">{item.bottom_line}</p>
+        {block ? (
+          <NoteByNoteDetail
+            block={block}
+            renderNote={(ref) => (
+              <NoteLink
+                evidence={{ ...ref, quote: "" }}
+                onShow={onShow}
+                canShow={canShow}
+                label={noteRefLabel(ref)}
+              />
+            )}
+          />
+        ) : null}
+        {(item.limitations ?? []).map((l, i) => (
+          <Helper key={i}>Limitation: {l}</Helper>
+        ))}
+        <details>
+          <summary className="cursor-pointer text-xs text-brand-blue hover:underline">
+            Guideline recommendation
+          </summary>
+          <pre className="mt-1 overflow-x-auto rounded-md bg-gray-50 p-2 text-xs">
+            {JSON.stringify(item.recommendation, null, 2)}
+          </pre>
+        </details>
+      </div>
+    </details>
+  );
+}
+
 function StatusBadge({ text, good }: { text: string; good: boolean }) {
   return (
     <span
@@ -285,12 +364,16 @@ function NoteLink({
   evidence,
   onShow,
   canShow,
+  label: shown,
 }: {
   evidence: WorkupEvidence;
   onShow: (e: WorkupEvidence) => void;
   canShow: (e: WorkupEvidence) => boolean;
+  label?: string;
 }) {
-  const where = `${evidence.note_number ? `Note ${String(evidence.note_number)}` : "Note"} · ${noteDate(evidence.note_date)}${evidence.note_type ? ` · ${evidence.note_type}` : ""}`;
+  const where =
+    shown ??
+    `${evidence.note_number ? `Note ${String(evidence.note_number)}` : "Note"} · ${noteDate(evidence.note_date)}${evidence.note_type ? ` · ${evidence.note_type}` : ""}`;
   return canShow(evidence) ? (
     <button
       type="button"

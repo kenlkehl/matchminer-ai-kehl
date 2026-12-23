@@ -2,9 +2,12 @@
  * Labels for workup reviews and the Markdown report export (the guideline fetcher's report.mjs and
  * extraction_view.mjs): they format completed reviews without changing their findings.
  */
+import { noteByNoteLine } from "@/components/note-by-note";
+
 import type {
   BackupMetadata,
   ExtractionCost,
+  NoteCost,
   RetrieveResult,
   WorkupAssessment,
   WorkupReview,
@@ -66,6 +69,20 @@ export const decisionReasonLabels: Record<string, string> = {
   documented_not_recommended: "Done although the guideline advises against it",
 };
 
+export const noteStatusLabels: Record<string, string> = {
+  met: "Met · documented in a note",
+  not_met: "Not documented as done in any note",
+  unknown: "Unknown · not every note could be settled",
+  not_applicable: "Not applicable",
+};
+
+export const noteReasonLabels: Record<string, string> = {
+  documented: "A note documents it as done",
+  not_documented: "No note documents it as done",
+  failed_requests: "Some notes could not be read, and none of the others documents it",
+  uncertain_probability: "Highest P(done) between the model's cutoffs",
+};
+
 export const stateLabels: Record<string, string> = {
   yes: "yes",
   unknown: "unknown",
@@ -88,12 +105,28 @@ const DECISION_REVIEW_AID =
   "probabilities are zero-shot and uncalibrated. Check each cited passage against its note. Not " +
   "documented does not mean not done.";
 
+const NOTE_LLM_REVIEW_AID =
+  "Review aid, not a determination: an LLM read each note on its own and answered, for each item, " +
+  "whether that note documents it as done, with an explanation; code counted the notes. Check the " +
+  "cited notes. Not documented does not mean not done.";
+
+const NOTE_DECISION_REVIEW_AID =
+  "Review aid, not a determination: a small local decision model (no LLM) read each note on its own " +
+  "and gave, for each item, the probability that the note documents it as done; the result is the " +
+  "highest probability over the notes, against a cutoff. Unless the site configured a trained adapter, " +
+  "its probabilities are zero-shot and uncalibrated. Check the cited notes. Not documented does not " +
+  "mean not done.";
+
 export const reviewAid = (method: string | undefined) =>
   method === "extraction_sql"
     ? SQL_REVIEW_AID
     : method === "decision_model"
       ? DECISION_REVIEW_AID
-      : REVIEW_AID;
+      : method === "note_llm"
+        ? NOTE_LLM_REVIEW_AID
+        : method === "note_decision_model"
+          ? NOTE_DECISION_REVIEW_AID
+          : REVIEW_AID;
 
 const label = (labels: Record<string, string>, key: string) => labels[key] ?? key;
 
@@ -108,12 +141,22 @@ export function isDecisionReview(review: WorkupReview | undefined): boolean {
   return review?.metadata.method === "decision_model";
 }
 
+/** The note-by-note methods (each note asked about each item; the extraction checks' statuses). */
+export function isNoteReview(review: WorkupReview | undefined): boolean {
+  const method = review?.metadata.method;
+  return method === "note_llm" || method === "note_decision_model";
+}
+
 export function isAgentic(review: WorkupReview | undefined): boolean {
   return review?.metadata.method === "agentic" || review?.metadata.scope === "searched_excerpts";
 }
 
 export function reviewMethodLabel(review: WorkupReview): string {
   if (isDecisionReview(review)) return "Decision model (local, no LLM)";
+  if (review.metadata.method === "note_llm") return "Note by note: LLM";
+  if (review.metadata.method === "note_decision_model") {
+    return "Note by note: decision model (local, no LLM)";
+  }
   if (isExtractionReview(review)) {
     return review.metadata.method === "extraction_sql"
       ? "SQL agent over extraction records"
@@ -129,6 +172,7 @@ export function reviewMethodLabel(review: WorkupReview): string {
 export function workupStatusLabel(item: WorkupAssessment, review: WorkupReview): string {
   if (isExtractionReview(review)) return label(extractionStatusLabels, item.status);
   if (isDecisionReview(review)) return label(decisionStatusLabels, item.status);
+  if (isNoteReview(review)) return label(noteStatusLabels, item.status);
   const complete = item.metadata?.followup_review?.full_record?.complete;
   if (isAgentic(review) && item.status === "not_documented") {
     return complete ? "Not documented in supplied notes" : "Not located in searched excerpts";
@@ -184,6 +228,7 @@ export function automaticExcerpts(item: WorkupAssessment, review: WorkupReview):
 export function patientEvidenceLabel(item: WorkupAssessment, review: WorkupReview): string {
   if (isExtractionReview(review)) return "Extracted-item evidence";
   if (isDecisionReview(review)) return "Cited passage";
+  if (isNoteReview(review)) return "Notes that document it";
   return automaticExcerpts(item, review)
     ? "Reviewed patient-note excerpts"
     : "Patient-note evidence";
@@ -198,6 +243,7 @@ export function patientEvidenceCountLabel(item: WorkupAssessment, review: Workup
 export function missingEvidenceLabel(item: WorkupAssessment, review: WorkupReview): string {
   if (isExtractionReview(review)) return "No extracted item quotes for this result.";
   if (isDecisionReview(review)) return "No passage cited for this result.";
+  if (isNoteReview(review)) return "No note documents it as done.";
   if (item.status === "error") return "No documentation assessment available.";
   return automaticExcerpts(item, review)
     ? "No patient-note excerpts retained for review."
@@ -212,18 +258,37 @@ export function decisionModelLabel(review: WorkupReview): string {
   }`;
 }
 
-/** A decision-model result's probabilities, in one line. */
+/** A decision-model result's probabilities, in one line (the note-by-note model gives P(done) only). */
 export function probabilityLine(item: WorkupAssessment): string {
   const p = item.probabilities;
   if (!p) return "";
-  const parts = [`P(done) ${p.done.toFixed(2)}`, `P(ordered or planned) ${p.planned.toFixed(2)}`];
-  parts.push(
-    p.applies === null
-      ? "applicability not assessed (no summary)"
-      : `P(applies) ${p.applies.toFixed(2)}`,
-  );
-  parts.push(`P(guideline advises against) ${p.recommends_against.toFixed(2)}`);
+  const parts = [`P(done) ${p.done.toFixed(2)}`];
+  if (p.planned !== undefined) parts.push(`P(ordered or planned) ${p.planned.toFixed(2)}`);
+  if (p.applies !== undefined) {
+    parts.push(
+      p.applies === null
+        ? "applicability not assessed (no summary)"
+        : `P(applies) ${p.applies.toFixed(2)}`,
+    );
+  }
+  if (p.recommends_against !== undefined) {
+    parts.push(`P(guideline advises against) ${p.recommends_against.toFixed(2)}`);
+  }
   return parts.join(" · ");
+}
+
+/** What a note-by-note LLM review would send, in a sentence. */
+export function noteCostLine(cost: NoteCost): string {
+  const plural = (n: number, noun: string) => `${String(n)} ${noun}${n === 1 ? "" : "s"}`;
+  const parts = cost.split_notes
+    ? `${plural(cost.note_units, "note part")} (${plural(cost.notes, "note")}; ` +
+      `${String(cost.split_notes)} split at ${cost.max_note_chars.toLocaleString()} characters)`
+    : plural(cost.notes, "note");
+  return (
+    `${plural(cost.workup_items, "workup item")} × ${parts} → ${plural(cost.requests, "LLM request")}` +
+    `${cost.model ? ` to ${cost.model}` : ""}, ${String(cost.max_concurrent_requests)} at a time, ` +
+    "before retries."
+  );
 }
 
 /** What an extraction review would send, in a sentence or two. */
@@ -295,7 +360,7 @@ export function buildExportReport(
     if (metadata.note_count != null) {
       const counted = isExtractionReview(review)
         ? "Notes extracted"
-        : isDecisionReview(review)
+        : isDecisionReview(review) || isNoteReview(review)
           ? "Raw notes read"
           : isAgentic(review)
             ? "Raw notes available to search"
@@ -319,7 +384,9 @@ export function buildExportReport(
         markdownText(item.bottom_line),
         "",
       );
-      if (item.probabilities) {
+      if (item.note_by_note) {
+        lines.push(`**Note by note:** ${markdownText(noteByNoteLine(item.note_by_note))}`, "");
+      } else if (item.probabilities) {
         lines.push(`**Probabilities:** ${markdownText(probabilityLine(item))}`, "");
       }
       const detail = workupReviewDetail(item);
@@ -342,7 +409,12 @@ export function buildExportReport(
             `Note ${markdownText(evidence.note_number)} · ${markdownText(evidence.note_date || "Date unavailable")}` +
               (evidence.note_type ? " · " + markdownText(evidence.note_type) : ""),
             "",
-            ...String(evidence.quote)
+            // Note-by-note results cite whole notes: the LLM's explanation, or the model's P(done).
+            ...String(
+              evidence.quote ||
+                evidence.explanation ||
+                (evidence.p_done !== undefined ? `P(done) ${evidence.p_done.toFixed(2)}` : ""),
+            )
               .split(/\r?\n/)
               .map((line) => `> ${markdownText(line)}  `),
             "",
