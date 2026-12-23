@@ -561,7 +561,7 @@ Applicability is not assessed: every item is taken to apply.
   five highest notes). It is the base d1-2B, zero-shot, unless the site configures a trained adapter; no patient
   text leaves the app. The site config's `dashboard.<mode>.workup_note_decision_model` sets it per mode as
   `workup_decision_model` does for the other check: any key of the preset's
-  [`workup_note_decision_model`](../reference/configuration.md#workup_note_decision_model) section (such as
+  [`workup_note_decision_model`](../reference/configuration.md#workup_note_llm-and-workup_note_decision_model) section (such as
   `device`, `adapter` with `adapter_revision`, or `cutoffs`), and `enabled: false`, which hides the method in both
   views (`/api/meta`'s `workup_note_decision_model`; the routes refuse it). Without the key it is offered, on the
   decision model's device.

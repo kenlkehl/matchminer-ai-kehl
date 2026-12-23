@@ -224,7 +224,7 @@ def test_note_by_note_review_of_the_cohort(harness, monkeypatch, method, engine)
     job(client, "/api/population/review", {"version": loaded["version"], "method": method})
     call = calls[0]
     assert call["engine"] == engine and call["patients"] == ["a", "b"]
-    assert call["keep_per_note"] is (False if engine == "decision_model" else None)
+    assert call["keep_per_note"] is False  # population reports keep no per-note lists
     if engine == "llm":
         assert call["config"].raw["workup_note_llm"]["max_concurrent_requests"] == 16
         assert call["config"].remote["server_urls"] == ["http://localhost:8000/v1"]

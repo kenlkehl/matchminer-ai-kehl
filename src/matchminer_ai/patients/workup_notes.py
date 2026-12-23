@@ -446,7 +446,7 @@ def _note_ref(note: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def combine_llm_answers(units: Sequence[NoteUnit], answers: Sequence[Mapping[str, Any] | None], *,
-                        min_yes_notes: int = 1) -> dict[str, Any]:
+                        min_yes_notes: int = 1, keep_per_note: bool = True) -> dict[str, Any]:
     """One item's patient-level answer from its per-unit LLM answers (see the module)."""
     notes: dict[int, dict[str, Any]] = {}
     for unit, answer in zip(units, answers):
@@ -469,8 +469,8 @@ def combine_llm_answers(units: Sequence[NoteUnit], answers: Sequence[Mapping[str
         "notes_failed": len(failed), "proportion_yes": round(len(yes) / answered, 4) if answered else None,
         "min_yes_notes": min_yes_notes,
         "yes_notes": [{**_note_ref(e["note"]), "explanation": " ".join(x for x in e["yes"] if x)} for e in yes],
-        "per_note": [{"note_number": n, "done": "yes" if e["yes"] else "unknown" if e["failed"] else "no"}
-                     for n, e in notes.items()],
+        **({"per_note": [{"note_number": n, "done": "yes" if e["yes"] else "unknown" if e["failed"] else "no"}
+                         for n, e in notes.items()]} if keep_per_note else {}),
     }
 
 
@@ -588,8 +588,9 @@ def review_workups_note_by_note(
     """Review the workup items of many patients note by note, with ``engine`` ``llm`` or ``decision_model``.
 
     ``patients``: mappings with ``patient_id`` and ``notes`` (raw text or a single-patient DataFrame with
-    ``note_text`` and optional ``note_date``, ``note_type``, ``note_id``). ``keep_per_note`` (decision model):
-    each note's P(done) in the results (default: the section's ``keep_per_note``). Returns ``(patients,
+    ``note_text`` and optional ``note_date``, ``note_type``, ``note_id``). ``keep_per_note``: each note's answer
+    (LLM) or P(done) (decision model) in the results (default: the decision-model section's ``keep_per_note``, and
+    true for the LLM). Returns ``(patients,
     metadata)``: ``patients`` is a list of ``{"patient_id", "review": {"assessments", "notice", "metadata"}}``, one
     assessment per item in order, each with the combined ``note_by_note`` block; see the module.
     """
@@ -626,7 +627,8 @@ def review_workups_note_by_note(
             for i, item in enumerate(recommendations):
                 item_answers = own[i::len(recommendations)]
                 assessments.append(_assessment(i, item, combine_llm_answers(
-                    patient_units, item_answers, min_yes_notes=settings["min_yes_notes"])))
+                    patient_units, item_answers, min_yes_notes=settings["min_yes_notes"],
+                    keep_per_note=True if keep_per_note is None else keep_per_note)))
             results.append({"patient_id": pid, "review": {
                 "assessments": assessments, "notice": NOTICE_LLM,
                 "metadata": {**_patient_metadata(METHOD_LLM, notes, patient_units, identity),

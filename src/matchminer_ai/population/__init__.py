@@ -569,7 +569,7 @@ def review_population_workup_note_by_note(cohort, *, engine, config=None, note_s
     patients, metadata = workup_notes.review_workups_note_by_note(
         [{"patient_id": pid, "notes": grouped[pid].drop(columns="patient_id")} for pid in ids],
         recommendations, engine=engine, config=config,
-        keep_per_note=False if engine == "decision_model" else None, progress_callback=progress_callback)
+        keep_per_note=False, progress_callback=progress_callback)
     check_cancelled()
     method = workup_notes.METHOD_LLM if engine == "llm" else workup_notes.METHOD_DECISION
     notice = workup_notes.NOTICE_LLM if engine == "llm" else workup_notes.NOTICE_DECISION
