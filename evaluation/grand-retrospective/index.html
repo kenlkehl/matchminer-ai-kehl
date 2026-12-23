@@ -2315,7 +2315,7 @@
 
 <h1 id="grand-retrospective">Grand retrospective<a class="headerlink" href="#grand-retrospective" title="Permanent link">&para;</a></h1>
 <p><code>matchminer_ai.evaluation.grand_retro</code> runs the v23 pipeline over every patient of an institution's EHR extract who
-had a clinical note in the study window (2024-2025), at <strong>every timepoint</strong> (each day with a new clinical note), and
+had a clinical note in the study window (2025-01-01 through 2026-06-01, <code>definitions.WINDOW_*</code>; 2024-2025 before 2026-12-23), at <strong>every timepoint</strong> (each day with a new clinical note), and
 relates its outputs to what happened next:</p>
 <ul>
 <li>Does the summary's <strong>New treatment reasonable</strong> call predict a new treatment start within 30 days, and do
