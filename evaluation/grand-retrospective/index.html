@@ -1080,6 +1080,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#table-1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Table 1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#definitions" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2250,6 +2261,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#table-1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Table 1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#definitions" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2385,6 +2407,38 @@ python<span class="w"> </span>-m<span class="w"> </span>matchminer_ai.evaluation
 </tr>
 </tbody>
 </table>
+<h2 id="table-1">Table 1<a class="headerlink" href="#table-1" title="Permanent link">&para;</a></h2>
+<p><code>python -m matchminer_ai.evaluation.grand_retro.table1 --root &lt;run folder&gt;</code> builds the run's Table 1 from the
+structured data once its outcomes stage is complete. It writes to <code>&lt;run&gt;/table1/</code>, or to <code>--out</code>, which must be
+under a PHI root. It isn't a stage.</p>
+<ul>
+<li><strong>Columns.</strong> Patients are described at their first timepoint; the timepoints column covers every timepoint.</li>
+<li><strong>Demographics, payer, distance and portal.</strong> These use the analysis stage's categories (<code>recode_demographics</code>).</li>
+<li><strong>Cancer type.</strong></li>
+<li>The first source is the tumor registry. Behavior 2 or 3 counts. The latest diagnosis on or before the first
+    timepoint is used, else the first one after it. Hematologic, melanoma and neuroendocrine tumors are typed by
+    ICD-O-3 histology, other tumors by site.</li>
+<li>Same-day primaries: invasive wins over in situ, a typed primary over an untyped one, and then the lower site
+    code.</li>
+<li>Without a registry diagnosis, the treatment plans' ICD-10 codes are used, by the fidelity Table 1's rule.
+    Same-day plans count as one, so a primary-cancer code in any of them wins over in situ or secondary codes.</li>
+<li>These rules make the result independent of the input files' row order.</li>
+<li>Also reported: the source of the cancer type and the number of malignant registry primaries.</li>
+<li><strong>Disease center.</strong> This is the center of the departments where the patient had the most study-window clinical
+  notes. Ties go to the latest note.</li>
+<li>Departments map to centers by name (<code>CENTER_RULES</code>).</li>
+<li>Departments that name no disease form one general-oncology group: general medical or hematology-oncology at
+    DFCI regional campuses or other MGB and affiliate sites.</li>
+<li>Psychosocial oncology, cardio-oncology, pediatric oncology and surgical oncology without a disease in the
+    department name form "Other".</li>
+<li><code>department_centers.csv</code> lists each department's center, with note and patient counts, for review.</li>
+<li><strong>Prior antineoplastic therapy.</strong></li>
+<li><strong>Events after a timepoint.</strong> New treatment, research treatment start and enrollment within 30 days, enrollment
+  within 90 days, and death within 30 days.</li>
+</ul>
+<p>Counts of 1 to 10 are suppressed, with complementary cells as in <code>evaluation.demographics</code>, in <code>table1.md</code> and
+<code>table1.csv</code>. <code>table1_counts.json</code> has the unsuppressed counts, with the input file stamps and the outcomes
+receipt.</p>
 <h2 id="definitions">Definitions<a class="headerlink" href="#definitions" title="Permanent link">&para;</a></h2>
 <p>The windows, cutoffs and code lists are in <code>grand_retro/definitions.py</code> and are part of every stage's identity.
 <code>ENROLLMENT_SENSITIVITY_DAYS</code> gives the 90-day results beside the 30-day ones.</p>
