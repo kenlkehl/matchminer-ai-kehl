@@ -226,6 +226,8 @@ def _llm_runtime(config) -> tuple[dict[str, Any], dict[str, Any]]:
     runtime = build_llm_runtime_config(LLM_SECTION, {k: v for k, v in deepcopy(settings).items() if k in _LLM_KEYS},
                                        config=config)
     structured = bool(settings["structured_outputs"]) and runtime["backend_mode"] == "remote"
+    # The section's requests in flight are also each endpoint's ceiling (an adaptive limiter still ramps up to it).
+    runtime["max_concurrent_requests"] = int(settings["max_concurrent_requests"])
     if structured:
         runtime["remote"]["request_params"]["response_format"] = {
             "type": "json_schema", "json_schema": {"name": "workup_note", "strict": True, "schema": ANSWER_SCHEMA}}
