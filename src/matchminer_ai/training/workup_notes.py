@@ -183,6 +183,10 @@ def _label_config(args, out):
     config = load_default_preset()
     config.model_metadata_cache_dir = str(out / 'model_metadata')
     remote = dict(enabled=True, provider='openai', request_timeout=args.request_timeout)
+    # A fixed ceiling per server (the registry's upstream_concurrency, re-read live, or --max-in-flight), unless
+    # --adaptive: the adaptive limiter starts at 32 and grows one step per 32 answers, slow for long answers.
+    remote['adaptive_concurrency'] = {**dict(config.remote.get('adaptive_concurrency') or {}),
+                                      'enabled': bool(args.adaptive)}
     if args.servers_file:
         remote.update(server_urls=[], server_urls_file=str(Path(args.servers_file).resolve()), use_endpoint_pool=True)
     else:
@@ -629,6 +633,7 @@ def parser():
     b.add_argument('--max-in-flight', type=int, default=64)
     b.add_argument('--max-tokens', type=int, default=4096, help='Output budget per answer, reasoning included')
     b.add_argument('--request-timeout', type=int, default=3600)
+    b.add_argument('--adaptive', action='store_true', help='Adaptive concurrency below the ceiling')
     b.add_argument('--chunk', type=int, default=20000, help='Questions per queue (each queue drains before the next)')
     b.add_argument('--splits', help='Comma-separated splits to label (default all)')
     b.add_argument('--limit-patients', type=int, help='At most this many patients per split (a pilot)')
