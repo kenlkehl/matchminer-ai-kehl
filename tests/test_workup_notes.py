@@ -22,7 +22,7 @@ NOTES = pd.DataFrame([
 
 def done_in(text, name):
     """The stand-ins' rule: the item's name appears in the note, but not as a plan."""
-    note = text.split("NOTE\n", 1)[-1] if "NOTE\n" in text else text
+    note = text.split("NOTE\n", 1)[-1].split("\n\nWORKUP STEP", 1)[0] if "NOTE\n" in text else text
     return name.lower() in note.lower() and "planned" not in note.lower()
 
 

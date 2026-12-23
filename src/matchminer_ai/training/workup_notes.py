@@ -56,6 +56,7 @@ def lora_targets(model):
                   if isinstance(module, torch.nn.Linear) and '.language_model.' in f'.{name}.'
                   and name.rsplit('.', 1)[-1] in LORA_LEAVES)
 SPLITS = ('train', 'validation', 'test')
+BLOCK_UNITS = 64  # note units per block of the label run's sending order (see label)
 
 
 def _units_by_patient(notes, settings):
@@ -224,13 +225,18 @@ def label(args):
         for line in read_jsonl(path):
             if line.get('done') in ('yes', 'no'):
                 done.add((line['patient_id'], line['unit'], line['item_index']))
+    # Each prompt starts with its note, so the server can reuse a note's prefix for its other items: in blocks of
+    # BLOCK_UNITS note units, every unit's first item, then every unit's second item, and so on, so a note's later
+    # items arrive after its first request was read (sent together, none would find it cached).
+    pending = [(row, unit) for row in rows for unit in units.get(row['patient_id'], [])]
     questions, keys = [], []
-    for row in rows:
-        for unit in units.get(row['patient_id'], []):
-            for i, item in enumerate(row['items']):
+    for start in range(0, len(pending), BLOCK_UNITS):
+        block = pending[start:start + BLOCK_UNITS]
+        for i in range(max(len(row['items']) for row, _ in block)):
+            for row, unit in block:
                 key = (row['patient_id'], _unit_key(unit), i)
-                if key not in done:
-                    questions.append((item, unit))
+                if i < len(row['items']) and key not in done:
+                    questions.append((row['items'][i], unit))
                     keys.append(key)
     print(f'{len(rows)} patients, {sum(len(units.get(r["patient_id"], [])) for r in rows)} note units, '
           f'{len(questions)} questions to ask ({len(done)} answered before)', flush=True)

@@ -19,8 +19,9 @@ probability). `review_workups_note_by_note` reviews many patients at once.
 
 ## LLM
 
-One request per item and note (prompts `patient.workup_note.system.txt` and `patient.workup_note.user.txt`): the item's
-name and details, the note's header (number, date, type) and its text. The model answers one JSON object,
+One request per item and note (prompts `patient.workup_note.system.txt` and `patient.workup_note.user.txt`): the
+note's header (number, date, type) and its text, then the item's name and details. With the note first, a server with
+prefix caching can reuse a note across its items. The model answers one JSON object,
 `explanation` (quoting the words that document the step when it was done) and `done` (`yes` or `no`), decoded under
 `ANSWER_SCHEMA` on remote backends and always validated; an invalid answer is asked again with the validation error,
 up to `max_attempts`.
