@@ -42,8 +42,10 @@ Requests stay `max_concurrent_requests` in flight. The cost grows with notes tim
 ## Decision model
 
 Each note is one state (`decision.workup_note.state.txt`) with one yes/no question per item
-(`decision.workup_note.done.txt`), all read in one pass, giving P(yes) per item and note. The default is the base
-`LiquidAI/d1-2B`, zero-shot. `adapter` names a LoRA adapter trained by `training.workup_notes`; it is merged into a
+(`decision.workup_note.done.txt`), all read in one pass, giving P(yes) per item and note. The default is
+[MatchEval-1226](https://huggingface.co/ksg-dfci/MatchEval-1226) with the LoRA adapter
+[MatchEval-Guideline-LoRA-1226](https://huggingface.co/ksg-dfci/MatchEval-Guideline-LoRA-1226), trained by
+`training.workup_notes` (`adapter: null` reads with `model_name` alone). The adapter is merged into a
 private copy of `model_name`, so a copy of the same checkpoint used for match scoring is never changed, and the base
 checkpoint is self-checked first.
 

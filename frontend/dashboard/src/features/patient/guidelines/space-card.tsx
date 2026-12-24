@@ -65,7 +65,7 @@ const METHODS: { id: WorkupMethod; label: string; help: string }[] = [
   {
     id: "note_decision_model",
     label: "Note by note: decision model (local, no LLM)",
-    help: "A small decision model runs in this app and reads each note on its own, giving every item's probability that the note documents it as done; the result is the highest probability over the notes, with their distribution. It is the base d1-2B, zero-shot and uncalibrated, unless the site configures a trained adapter. No patient text leaves the app.",
+    help: "A small decision model runs in this app and reads each note on its own, giving every item's probability that the note documents it as done; the result is the highest probability over the notes, with their distribution. It is MatchEval with an adapter trained on an LLM's note-level answers (synthetic notes); its cutoff is not calibrated on real records. No patient text leaves the app.",
   },
 ];
 

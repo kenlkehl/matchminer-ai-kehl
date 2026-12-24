@@ -9,10 +9,10 @@ Two engines answer the same question:
   validated, and asked again with the validation error up to ``max_attempts``.
 - **Decision model** (method ``note_decision_model``; section ``workup_note_decision_model``): a System One decision
   model reads each note as one state (``decision.workup_note.state.txt``) with one ``noul`` question per item
-  (``decision.workup_note.done.txt``), all read in one pass, and gives P(yes) for each item. The default is the base
-  ``LiquidAI/d1-2B``, zero-shot; ``adapter`` names a LoRA adapter (``training.workup_notes``) loaded over
-  ``model_name`` and merged into a private copy, so a shared copy of the same checkpoint (match scoring) is never
-  changed.
+  (``decision.workup_note.done.txt``), all read in one pass, and gives P(yes) for each item. The default is
+  MatchEval-1226 with the published LoRA adapter ``ksg-dfci/MatchEval-Guideline-LoRA-1226`` (trained by
+  ``training.workup_notes``); ``adapter`` is loaded over ``model_name`` and merged into a private copy, so a shared
+  copy of the same checkpoint (match scoring) is never changed. ``adapter: null`` reads with ``model_name`` alone.
 
 **Notes.** Notes are numbered in the order supplied and read oldest first (as the other workup reviews do). A note
 longer than ``max_note_chars`` is split into parts that overlap by ``note_overlap_chars``; a note's answer is its
@@ -72,9 +72,11 @@ NOTE_DEFAULTS = {"max_note_chars": 24000, "note_overlap_chars": 500}
 LLM_DEFAULTS = {**NOTE_DEFAULTS, "structured_outputs": True, "max_attempts": 3, "min_yes_notes": 1,
                 "max_concurrent_requests": 16}
 CUTOFFS = {"done": 0.5, "not_done": 0.5}
-DECISION_DEFAULTS = {**NOTE_DEFAULTS, "model_name": "LiquidAI/d1-2B",
-                     "revision": "652f920e544ea37f81e4b0ce89b81d4ed0da90b1", "adapter": None,
-                     "adapter_revision": None, "backend": "transformers", "device": "auto", "dtype": "auto",
+DECISION_DEFAULTS = {**NOTE_DEFAULTS, "model_name": "ksg-dfci/MatchEval-1226",
+                     "revision": "6de6f5ece6c2ef387f1076a80066d23335fd46f0",
+                     "adapter": "ksg-dfci/MatchEval-Guideline-LoRA-1226",
+                     "adapter_revision": "9aaf3d724a03af086181e9372c484649dfdb14f0",
+                     "backend": "transformers", "device": "auto", "dtype": "auto",
                      "token_budget": 65536, "batch_size": 32, "set_size": None, "compile": False,
                      "self_check": "error", "keep_per_note": True, "cutoffs": CUTOFFS}
 _LLM_KEYS = {"local", "remote", "reasoning_parser", "sampling_profile", "reasoning_effort"}

@@ -555,8 +555,8 @@ note is asked about each workup item on its own, and the patient-level answer is
 | `workup_note_llm.min_yes_notes` | `1` | Notes that must say yes for the item to be documented as done |
 | `workup_note_llm.max_concurrent_requests` | `16` | Requests in flight (or a server registry's ceilings added up, when more) |
 | `workup_note_llm.reasoning_effort`, `max_tokens` | `high`, `16384` | The reasoning effort requested and the output budget, reasoning included |
-| `workup_note_decision_model.model_name`, `revision` | `LiquidAI/d1-2B`, its pinned commit | The checkpoint; a Hub model's revision is required because its code runs |
-| `workup_note_decision_model.adapter`, `adapter_revision` | `null` | A LoRA adapter (`training.workup_notes train`) merged into a private copy of the checkpoint: a local directory, or a Hub repository pinned by `adapter_revision` |
+| `workup_note_decision_model.model_name`, `revision` | `ksg-dfci/MatchEval-1226`, its pinned commit | The checkpoint; a Hub model's revision is required because its code runs |
+| `workup_note_decision_model.adapter`, `adapter_revision` | `ksg-dfci/MatchEval-Guideline-LoRA-1226`, its pinned commit (`null` reads with the checkpoint alone) | A LoRA adapter (`training.workup_notes train`) merged into a private copy of the checkpoint: a local directory, or a Hub repository pinned by `adapter_revision` |
 | `workup_note_decision_model.backend`, `device`, `dtype`, `token_budget`, `batch_size`, `set_size`, `compile`, `self_check` | as for `workup_decision_model` | The same meanings; with an adapter, the base checkpoint is self-checked before the adapter is merged |
 | `workup_note_decision_model.keep_per_note` | `true` | Each note's P(done) in the results (population reviews keep the five highest notes) |
 | `workup_note_decision_model.cutoffs.done`, `cutoffs.not_done` | `0.5`, `0.5` | The highest P(done) over the notes at or above `done`: documented as done; below `not_done`: not documented; between: unknown |

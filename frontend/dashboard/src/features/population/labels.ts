@@ -172,7 +172,7 @@ const NOTE_LLM_REVIEW_AID =
   "Review aid, not a determination: an LLM read each note on its own and answered, for each item, whether that note documents it as done, with an explanation; code counted the notes. Check the cited notes. Not documented does not mean not done.";
 
 const NOTE_DECISION_REVIEW_AID =
-  "Review aid, not a determination: a small local decision model (no LLM) read each note on its own and gave, for each item, the probability that the note documents it as done; the result is the highest probability over the notes, against a cutoff. Unless the site configured a trained adapter, its probabilities are zero-shot and uncalibrated. Check the cited notes. Not documented does not mean not done.";
+  "Review aid, not a determination: a small local decision model (no LLM) read each note on its own and gave, for each item, the probability that the note documents it as done; the result is the highest probability over the notes, against a cutoff. It was trained on an LLM's answers about synthetic notes; its cutoff is not calibrated on real records. Check the cited notes. Not documented does not mean not done.";
 
 export const reviewAid = (method: string | undefined) =>
   method === "extraction_sql"

@@ -558,7 +558,7 @@ Applicability is not assessed: every item is taken to apply.
   note as one state with a yes/no question per item; the result is the highest P(done) over the notes against the
   section's cutoffs. Findings show that note, how many notes are at or above the cutoff, the mean, median and 90th
   percentile, a 10-bin histogram and, in the Guidelines sub-tab, each note's P(done) (population reports keep the
-  five highest notes). It is the base d1-2B, zero-shot, unless the site configures a trained adapter; no patient
+  five highest notes). It is MatchEval-1226 with the published MatchEval-Guideline-LoRA-1226 adapter unless the site configures another; no patient
   text leaves the app. The site config's `dashboard.<mode>.workup_note_decision_model` sets it per mode as
   `workup_decision_model` does for the other check: any key of the preset's
   [`workup_note_decision_model`](../reference/configuration.md#workup_note_llm-and-workup_note_decision_model) section (such as

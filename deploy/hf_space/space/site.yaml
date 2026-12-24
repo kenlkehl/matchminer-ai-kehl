@@ -62,7 +62,8 @@ dashboard:
     # (user, 2026-12-22).
     workup_decision_model:
       enabled: false
-    # The note-by-note decision-model workup check (the base d1-2B too, beside MatchEval) is hidden as well (2026-12-23).
+    # The note-by-note decision-model workup check (a second, merged copy of MatchEval with its adapter) is hidden as
+    # well (2026-12-23).
     workup_note_decision_model:
       enabled: false
     # No hosted OpenRouter connection (user, 2026-12-10): OpenRouter is offered only with each visitor's own API key.

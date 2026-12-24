@@ -139,7 +139,7 @@ def test_decision_model_takes_the_highest_note_and_keeps_the_distribution(monkey
 
 
 def test_a_hub_adapter_must_be_pinned(config):
-    config.raw["workup_note_decision_model"]["adapter"] = "some-org/some-adapter"
+    config.raw["workup_note_decision_model"].update(adapter="some-org/some-adapter", adapter_revision=None)
     with pytest.raises(ValueError, match="adapter_revision"):
         workup_notes.workup_note_decision_settings(config)
 
@@ -194,7 +194,7 @@ def test_concordance_and_its_command_line_take_both_methods(config, tmp_path):
     from matchminer_ai.population import concordance, review
 
     assert {"note_llm", "note_decision_model"} <= set(concordance.METHODS)
-    assert concordance._reviewer("note_decision_model", config)["model_name"] == "LiquidAI/d1-2B"
+    assert concordance._reviewer("note_decision_model", config)["model_name"] == "ksg-dfci/MatchEval-1226"
     evidence = concordance._evidence([{"note_id": "n2", "note_date": "2024-01-05", "quote": "",
                                        "explanation": "Chest CT reported."}, {"note_id": "n3", "quote": "",
                                                                              "p_done": 0.9}])

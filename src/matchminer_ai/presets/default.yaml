@@ -594,14 +594,15 @@ workup_note_llm:
       skip_special_tokens: false
       chat_template_kwargs:
         enable_thinking: true
-# The decision model reads each note as one state with one yes/no question per item, all in one pass. The base
-# LiquidAI/d1-2B zero-shot by default; adapter: a LoRA adapter (training.workup_notes) merged into a private copy of
-# model_name (a local directory, or a Hub repository pinned by adapter_revision).
+# The decision model reads each note as one state with one yes/no question per item, all in one pass. By default
+# MatchEval-1226 with the published LoRA adapter MatchEval-Guideline-LoRA-1226 (training.workup_notes), merged into a
+# private copy of model_name (adapter: a local directory, or a Hub repository pinned by adapter_revision; null reads
+# with model_name alone).
 workup_note_decision_model:
-  model_name: "LiquidAI/d1-2B"
-  revision: "652f920e544ea37f81e4b0ce89b81d4ed0da90b1"
-  adapter: null
-  adapter_revision: null
+  model_name: "ksg-dfci/MatchEval-1226"
+  revision: "6de6f5ece6c2ef387f1076a80066d23335fd46f0"
+  adapter: "ksg-dfci/MatchEval-Guideline-LoRA-1226"
+  adapter_revision: "9aaf3d724a03af086181e9372c484649dfdb14f0"
   backend: transformers
   device: auto
   dtype: auto
