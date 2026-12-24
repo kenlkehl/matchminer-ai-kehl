@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { NoteByNoteDetail, type NoteRef, noteRefLabel } from "@/components/note-by-note";
 import {
   Table,
   TableBody,
@@ -18,6 +19,8 @@ import {
   DECISION_STATUS_LABELS,
   EXTRACTION_REASON_LABELS,
   EXTRACTION_STATUS_LABELS,
+  NOTE_REASON_LABELS,
+  NOTE_STATUS_LABELS,
   probabilityLine,
   STATE_LABELS,
   workupStatusLabel,
@@ -403,6 +406,62 @@ export function DecisionAssessment({
       ) : (
         <Helper>No passage cited for this result.</Helper>
       )}
+      <Block summary="Guideline recommendation">
+        <Json value={item.recommendation} />
+      </Block>
+    </Block>
+  );
+}
+
+// ---------------------------------------------------------------- note by note
+
+/** A note-by-note finding: status and reason, how the notes answered, and the notes it cites. */
+export function NoteByNoteAssessment({
+  item,
+  open,
+  locate,
+  onShow,
+}: {
+  item: Assessment;
+  open: boolean;
+  locate: (note: NoteRef) => { target: NoteTarget; number: number } | null;
+  onShow: (target: NoteTarget) => void;
+}) {
+  const block = item.note_by_note;
+  const renderNote = (note: NoteRef) => {
+    const found = locate(note);
+    return found ? (
+      <button
+        type="button"
+        className={LINK}
+        onClick={() => {
+          onShow(found.target);
+        }}
+      >
+        {noteRefLabel(note)} · show note
+      </button>
+    ) : (
+      <span>{noteRefLabel(note)} · note not loaded</span>
+    );
+  };
+  return (
+    <Block
+      open={open}
+      summary={
+        <>
+          <span className="font-medium">{item.name || item.recommendation.name}</span> ·{" "}
+          <strong>{NOTE_STATUS_LABELS[item.status] ?? item.status}</strong>
+        </>
+      }
+    >
+      {item.reason ? (
+        <p className="text-sm">{NOTE_REASON_LABELS[item.reason] ?? item.reason}</p>
+      ) : null}
+      <p className="text-sm break-words whitespace-pre-wrap">{item.bottom_line}</p>
+      {block ? <NoteByNoteDetail block={block} renderNote={renderNote} /> : null}
+      {(item.limitations ?? []).map((l, i) => (
+        <Helper key={i}>Limitation: {l}</Helper>
+      ))}
       <Block summary="Guideline recommendation">
         <Json value={item.recommendation} />
       </Block>

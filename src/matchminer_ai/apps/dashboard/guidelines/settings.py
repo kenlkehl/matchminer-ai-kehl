@@ -172,6 +172,10 @@ SQL_TASK = "workup_sql"
 # The Assistant tab's chat agent (``apps.dashboard.assistant``).
 ASSISTANT_TASK = "assistant"
 QUERY_WRITERS = connections.QUERY_WRITERS
+# The note-by-note LLM workup check (workup method "note_llm"): its preset section, and its requests in flight (many
+# small requests, one per workup item and note; on-demand extraction runs 8).
+NOTE_LLM_SECTION = "workup_note_llm"
+NOTE_LLM_CONCURRENCY = 16
 
 
 def databricks_profile():
@@ -286,6 +290,10 @@ class Settings:
     # decision model's), and ``enabled`` (default true; false turns the workup method "decision_model" off). From the
     # site config's dashboard.<mode>.workup_decision_model.
     workup_decision_model: dict = field(default_factory=dict)
+    # The same for the note-by-note decision model (workup method "note_decision_model"): overrides of the preset's
+    # workup_note_decision_model section (device, adapter, cutoffs, ...; default device: the decision model's) and
+    # ``enabled``. From the site config's dashboard.<mode>.workup_note_decision_model.
+    workup_note_decision_model: dict = field(default_factory=dict)
     # None: NO_PHI_CACHE or, in real mode, PHI_CACHE.
     cache: Path | None = None
     # Synthetic mode's population: summaries and notes, sampled from one split (site config
@@ -388,6 +396,17 @@ class Settings:
             writer._connect_section(getattr(c, name), name, own_connection=True)
         return c
 
+    def workup_note_llm_config(self):
+        """The inference configuration for the note-by-note LLM workup check (workup method ``note_llm``): its
+        ``workup_note_llm`` section on this connection (the guideline concordance connection, as for full-note
+        review). It sends one small request per workup item and note, so ``NOTE_LLM_CONCURRENCY`` run at once."""
+        self.require_connection()
+        c = self.inference_config()
+        section = c.raw[NOTE_LLM_SECTION]
+        self._connect_section(section, NOTE_LLM_SECTION)
+        section["max_concurrent_requests"] = c.remote["max_concurrent_requests"] = NOTE_LLM_CONCURRENCY
+        return c
+
     @property
     def llm_connection(self):
         """This connection for the package's section builders (``matchminer_ai.llm.connections``)."""
@@ -452,6 +471,11 @@ class Settings:
         """Whether the workup method "decision_model" is offered (site config ``enabled``, default true)."""
         return bool(self.workup_decision_model.get("enabled", True))
 
+    @property
+    def workup_note_decision_enabled(self) -> bool:
+        """Whether the workup method "note_decision_model" is offered (site config ``enabled``, default true)."""
+        return bool(self.workup_note_decision_model.get("enabled", True))
+
     def inference_config(self):
         from matchminer_ai import load_default_preset
 
@@ -467,6 +491,10 @@ class Settings:
         workup = c.raw.setdefault("workup_decision_model", {})
         workup["device"] = c.raw["decision_model"]["device"]
         workup.update({k: v for k, v in self.workup_decision_model.items() if k != "enabled"})
+        # The note-by-note decision model (workup method "note_decision_model") likewise.
+        notes = c.raw.setdefault("workup_note_decision_model", {})
+        notes["device"] = c.raw["decision_model"]["device"]
+        notes.update({k: v for k, v in self.workup_note_decision_model.items() if k != "enabled"})
         c.remote.update(max_concurrent_requests=1, request_timeout=7200)
         connections.connect_patient_section(c, self.llm_connection)
         c.patient["prompt_build_workers"] = 1

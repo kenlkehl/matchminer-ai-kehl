@@ -55,6 +55,7 @@ nav:
       - Extraction-Based Workup Checks: api/workup-queries.md
       - SQL-Agent Workup Checks: api/workup-sql.md
       - Decision-Model Workup Checks: api/workup-decision-model.md
+      - Note-by-Note Workup Checks: api/workup-note-by-note.md
       - Structured-Record Criteria Screening: api/structured-criteria.md
       - Embedding: api/embedding.md
       - Candidate Matching: api/candidate-matching.md

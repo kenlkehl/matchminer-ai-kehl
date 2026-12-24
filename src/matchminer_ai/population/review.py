@@ -14,7 +14,10 @@ server instead and the model option names its served model. Every note through a
 extraction endpoints: use only endpoints authorized for the notes. Gateway token counts (never content) go to each
 stage's ``gateway_requests.jsonl``; see ``python -m matchminer_ai.llm.gateway_usage``. ``--method decision_model``
 reads the notes with the base d1-2B decision model on ``--device`` instead (``matchminer_ai.patients.workup_decision``;
-no LLM, nothing leaves the process).
+no LLM, nothing leaves the process). The note-by-note methods (``matchminer_ai.patients.workup_notes``) ask about
+each item in each note on its own: ``--method note_llm`` sends one request per item and note to the review model
+(``--concurrency`` in flight), and ``--method note_decision_model`` reads each note with the decision model on
+``--device`` (no LLM).
 
 The outputs hold patient data: the process umask is 077, and a real run writes only under the data root's ``phi/``
 or the site config's ``paths.phi_roots``. ``--synthetic`` (synthetic notes only) allows other folders, never a
@@ -101,11 +104,17 @@ def compile_config(conn, *, timeout, cache):
 
 
 def models_config(review, *, device, timeout, concurrency, cache):
-    """TrialSpace and the decision model on ``device``, and the note-reading reviews on ``review``."""
+    """TrialSpace and the decision models on ``device``, and the note-reading reviews (the ``patient`` section and
+    the note-by-note ``workup_note_llm``) on ``review``."""
+    from matchminer_ai.llm import connections
+
     config = summary_config(review, timeout=timeout, concurrency=concurrency, cache=cache)
     config.embedding["device"] = device
     config.raw["decision_model"]["device"] = device
     config.raw.setdefault("workup_decision_model", {})["device"] = device
+    config.raw.setdefault("workup_note_decision_model", {})["device"] = device
+    connections.connect_section(config.raw["workup_note_llm"], "workup_note_llm", review)
+    config.raw["workup_note_llm"]["max_concurrent_requests"] = concurrency
     return config
 
 
@@ -210,7 +219,8 @@ def parser():
 
     def part2(p):
         p.add_argument("--method", default="extraction_queries",
-                       choices=["extraction_queries", "extraction_sql", "full_notes", "note_search", "decision_model"])
+                       choices=["extraction_queries", "extraction_sql", "full_notes", "note_search", "decision_model",
+                                "note_llm", "note_decision_model"])
         p.add_argument("--catalogs", help="a guideline catalog root, or one catalog folder (default: the site's "
                        "NCCN catalogs)")
         p.add_argument("--min-reasonableness", type=float, default=0.5,
@@ -218,7 +228,7 @@ def parser():
         p.add_argument("--candidate-k", type=int, default=20, help="TrialSpace candidates per patient")
         p.add_argument("--compile-model", help="default: sonnet")
         p.add_argument("--compile-endpoint", help="an OpenAI-compatible /v1 URL instead of the gateway")
-        p.add_argument("--review-model", help="full_notes and note_search (default: haiku)")
+        p.add_argument("--review-model", help="full_notes, note_search and note_llm (default: haiku)")
         p.add_argument("--review-endpoint", help="an OpenAI-compatible /v1 URL instead of the gateway")
         p.add_argument("--device", default="cpu", help="TrialSpace and the decision models (default %(default)s)")
         p.add_argument("--query-cache", help="compiled queries shared across runs (default: the output's)")

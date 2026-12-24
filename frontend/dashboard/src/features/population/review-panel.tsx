@@ -9,7 +9,13 @@ import { connectionLabel, modelsOptions } from "@/lib/models";
 import { metaOptions } from "@/lib/queries";
 
 import { CheckStatus, Helper, LabeledField, SELECT, Step, usePathCheck } from "./controls";
-import { isDecisionMethod, isExtractionMethod, METHOD_OPTIONS, storeLine } from "./labels";
+import {
+  isDecisionMethod,
+  isExtractionMethod,
+  isNoteMethod,
+  METHOD_OPTIONS,
+  storeLine,
+} from "./labels";
 import { useRemembered } from "./remember";
 import type { ExtractionStoreInfo, ReviewMethod } from "./types";
 import type { PopulationController } from "./use-population";
@@ -26,20 +32,31 @@ export function ReviewPanel({ pop }: { pop: PopulationController }) {
   const models = useQuery(modelsOptions()).data;
 
   const [method, setMethod] = useRemembered<ReviewMethod>("population.method", "full_notes");
-  // The decision model only where the site offers it (site config workup_decision_model.enabled).
-  const offered = useQuery(metaOptions()).data?.workup_decision_model !== false;
-  const options = offered
-    ? METHOD_OPTIONS
-    : METHOD_OPTIONS.filter((o) => o.value !== "decision_model");
+  // The decision models only where the site offers them (site config workup_decision_model.enabled,
+  // workup_note_decision_model.enabled).
+  const meta = useQuery(metaOptions()).data;
+  const offered = meta?.workup_decision_model !== false;
+  const noteOffered = meta?.workup_note_decision_model !== false;
+  const options = METHOD_OPTIONS.filter(
+    (o) =>
+      (offered || o.value !== "decision_model") &&
+      (noteOffered || o.value !== "note_decision_model"),
+  );
   useEffect(() => {
-    if (!offered && method === "decision_model") setMethod("full_notes");
-  }, [offered, method, setMethod]);
+    if (
+      (!offered && method === "decision_model") ||
+      (!noteOffered && method === "note_decision_model")
+    ) {
+      setMethod("full_notes");
+    }
+  }, [offered, noteOffered, method, setMethod]);
   const [concurrency, setConcurrency] = useRemembered("population.concurrency", "4");
   const [records, setRecords] = useRemembered<string | null>("population.extractions", null);
   const recordsValue = records ?? pop.defaults?.extraction_records ?? "";
   const store = usePathCheck<ExtractionStoreInfo>("extractions", "/api/population/extractions");
   const extraction = isExtractionMethod(method);
-  const local = isDecisionMethod(method);
+  const local = isDecisionMethod(method) || method === "note_decision_model";
+  const noteByNote = isNoteMethod(method);
 
   // A new cohort or run shows the method its report used (once per version, so a choice made since
   // survives leaving the tab).
@@ -81,7 +98,7 @@ export function ReviewPanel({ pop }: { pop: PopulationController }) {
                   method,
                   extraction_records: recordsValue.trim() || null,
                 }
-              : local
+              : local || noteByNote
                 ? { version: population.version, method }
                 : {
                     version: population.version,
@@ -164,6 +181,22 @@ export function ReviewPanel({ pop }: { pop: PopulationController }) {
               </Helper>
             )}
           </>
+        ) : method === "note_llm" ? (
+          <Helper>
+            The LLM is asked about each workup item in each note on its own (a long note in parts),
+            with one request per item per note to the guideline concordance connection, so the cost
+            grows with notes × items ({workup} items here, times every active patient's notes). Each
+            answer gives an explanation and done yes/no; code counts the notes that say done. Every
+            note goes to that connection: use only an endpoint authorized for these notes.
+          </Helper>
+        ) : method === "note_decision_model" ? (
+          <Helper>
+            A small decision model runs in this app on its GPU, with no LLM: it reads each note on
+            its own and gives every workup item's probability that the note documents it as done.
+            Each result is the highest probability over the patient's notes, with their
+            distribution. It is the base d1-2B, zero-shot and uncalibrated, unless the site
+            configures a trained adapter. No patient text leaves the app.
+          </Helper>
         ) : local ? (
           <Helper>
             A small decision model (LiquidAI d1-2B, not the match model) runs in this app on its
@@ -202,7 +235,7 @@ export function ReviewPanel({ pop }: { pop: PopulationController }) {
       <Helper>
         Guideline concordance:{" "}
         {local ? "the decision model in this app (no model connection)" : task("workup")}
-        {models?.tasks.workup_full_backup.backup_enabled && !extraction && !local
+        {models?.tasks.workup_full_backup.backup_enabled && !extraction && !local && !noteByNote
           ? ", with its full-note backup"
           : ""}
         . Set the model connections in{" "}

@@ -12,7 +12,7 @@ population:
 1. **Cohort.** Wrap the population's summaries and source notes in a `PatientCohort`.
 2. **Retrieval.** Find the patients who match one guideline space (NCCN or PDQ catalog) with TrialSpace and the
    decision model's reasonableness answer.
-3. **Review.** Check every selected patient against every `diagnostic_workup` item of the space, by one of four
+3. **Review.** Check every selected patient against every `diagnostic_workup` item of the space, by one of five
    methods:
     - **full-note review** (`review_population_workup`): an LLM reads each patient's notes;
     - **compiled queries** (`check_population_workup_with_extractions`): code runs LLM-compiled queries over
@@ -20,7 +20,9 @@ population:
     - **SQL agent** (`check_population_workup_with_sql`): code runs SQL queries that an LLM agent wrote over the
       same records;
     - **decision model** (`review_population_workup_with_decision_model`): a small local model (the base d1-2B, no
-      LLM) answers yes/no questions about each item over excerpts of the notes.
+      LLM) answers yes/no questions about each item over excerpts of the notes;
+    - **note by note** (`review_population_workup_note_by_note`): the LLM, or a decision model in the process, is
+      asked about each item in each note on its own, and code combines the notes.
 4. **Export and archive** the results.
 
 Nothing here samples patients, chooses data paths or writes files except an explicit `save_patient_cohort`. The
@@ -216,6 +218,24 @@ Statuses are `met`, `not_met`, `unknown`, `not_applicable` and, for SQL-agent st
 applicability. Nothing leaves the process. The report has `method: decision_model`, the extraction aggregate, and
 `decision_model` (model, revision, prompt digest, cutoffs, excerpts and tokens read). Statuses and reasons are those
 of the extraction checks; each result cites one passage by note and character offsets.
+
+## Note-by-note review
+
+`review_population_workup_note_by_note(cohort, engine="llm" | "decision_model", config=config)` asks about each
+workup item in each patient's notes, one note at a time ([Note-by-note workup checks](../api/workup-note-by-note.md);
+`review_workups_note_by_note` across the cohort):
+
+- `engine="llm"` (report `method: note_llm`): one request per item and note (a long note in parts) to the
+  `workup_note_llm` endpoint. Each result counts the notes that say done among the notes answered and keeps their
+  explanations.
+- `engine="decision_model"` (`method: note_decision_model`): the `workup_note_decision_model` model in this process,
+  batched across the cohort; nothing leaves it. Each result has the highest P(done) over the notes and their
+  distribution, and keeps the five highest notes rather than every note's score.
+
+Applicability is not assessed (every item applies) and the patient summary is not read. The report has the
+extraction aggregate and `note_by_note` (the engine, notes or note parts read, and the model's identity or the LLM's
+requests). Statuses are `met`, `not_met` and `unknown`, each with a `reason`; evidence cites whole notes (an empty
+quote, with the LLM's explanation or the note's P(done)).
 
 ## Aggregates and export
 

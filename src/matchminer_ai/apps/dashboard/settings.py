@@ -168,6 +168,10 @@ class DashSettings(Settings):
     # dashboard.<mode>.workup_decision_model. Its keys override the preset's workup_decision_model section (device,
     # token_budget, ...), and ``enabled: false`` hides the method. Empty: on, on the app's decision-model device.
     workup_decision_model: dict = field(default_factory=dict)
+    # The note-by-note decision model (workup method "note_decision_model"): the site config's
+    # dashboard.<mode>.workup_note_decision_model, the same way (preset section workup_note_decision_model: device,
+    # adapter, cutoffs, ...; ``enabled: false`` hides the method).
+    workup_note_decision_model: dict = field(default_factory=dict)
 
     def __post_init__(self):
         if self.mode not in MODES:
@@ -287,7 +291,7 @@ def guideline_settings(dash: "DashSettings", decision_model: dict | None = None)
     """The guideline features' settings (``guidelines.settings.Settings``) for the app: real mode reads real
     patients; the default model connection is the app's (``--llm-*``); TrialSpace and the decision model run on
     the app's device with the app's decision model (``decision_model``: its preset section). The workup decision
-    model's overrides and switch come from ``dash.workup_decision_model``.
+    models' overrides and switches come from ``dash.workup_decision_model`` and ``dash.workup_note_decision_model``.
 
     With ``--local-server-only`` there is no default connection until the local model server is ready (an empty
     endpoint, which LLM tasks refuse), whatever the ``--llm-*`` options and the site config name. With OpenRouter as
@@ -296,20 +300,24 @@ def guideline_settings(dash: "DashSettings", decision_model: dict | None = None)
     from .guidelines.settings import LOCAL, OPENROUTER, Settings as GuidelineSettings, default_task_connections
 
     workup = dict(getattr(dash, "workup_decision_model", None) or {})
+    note_workup = dict(getattr(dash, "workup_note_decision_model", None) or {})
     if dash.openrouter_only:
         from matchminer_ai.llm import openrouter
 
         model = openrouter.presets()["default"]
         return GuidelineSettings(phi=dash.real, llm_backend=OPENROUTER, endpoint=openrouter.ENDPOINT, model=model,
                                  tokenizer=openrouter.model_settings(model)["tokenizer"], reasoning=False,
-                                 device=dash.device, decision_model=dict(decision_model or {}), workup_decision_model=workup, task_connections={})
+                                 device=dash.device, decision_model=dict(decision_model or {}), workup_decision_model=workup,
+                                 workup_note_decision_model=note_workup, task_connections={})
     if dash.local_server_only:
         return GuidelineSettings(phi=dash.real, llm_backend=LOCAL, endpoint="", model="", tokenizer="",
-                                 device=dash.device, decision_model=dict(decision_model or {}), workup_decision_model=workup, task_connections={})
+                                 device=dash.device, decision_model=dict(decision_model or {}), workup_decision_model=workup,
+                                 workup_note_decision_model=note_workup, task_connections={})
     backend = LOCAL if dash.llm_backend == "openai" else dash.llm_backend
     return GuidelineSettings(phi=dash.real, llm_backend=backend, endpoint=dash.llm_endpoint or "http://localhost:8000/v1",
                              model=dash.llm_model, tokenizer=dash.llm_tokenizer or dash.llm_model, device=dash.device,
-                             decision_model=dict(decision_model or {}), workup_decision_model=workup, task_connections=default_task_connections())
+                             decision_model=dict(decision_model or {}), workup_decision_model=workup,
+                             workup_note_decision_model=note_workup, task_connections=default_task_connections())
 
 
 def _flag(name: str) -> bool:
@@ -515,10 +523,11 @@ def parse_settings(argv: list[str] | None = None) -> DashSettings:
     if frames:
         listed = frames.split(",") if isinstance(frames, str) else frames
         values["frame_ancestors"] = tuple(str(f).strip() for f in listed if str(f).strip())
-    workup = load_site_config().get(f"dashboard.{args.mode}.workup_decision_model") or {}
-    if not isinstance(workup, dict):
-        raise SystemExit(f"site config dashboard.{args.mode}.workup_decision_model must be a mapping")
-    values["workup_decision_model"] = dict(workup)
+    for key in ("workup_decision_model", "workup_note_decision_model"):
+        workup = load_site_config().get(f"dashboard.{args.mode}.{key}") or {}
+        if not isinstance(workup, dict):
+            raise SystemExit(f"site config dashboard.{args.mode}.{key} must be a mapping")
+        values[key] = dict(workup)
     # Hub references in the site config (hf://) download only with --allow-downloads; set before any default reads one.
     allow_hub_downloads(values["allow_downloads"])
     hosts = args.allowed_hosts or _env("allowed_hosts")

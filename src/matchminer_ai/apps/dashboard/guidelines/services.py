@@ -19,6 +19,8 @@ from .settings import DEFAULT_CORPUS
 
 # How a source without a configured label is named, by its catalogs' recorded source kind (all of one kind).
 SOURCE_KIND_LABELS = {PDQ_SOURCE_KIND: "NCI PDQ", "dfci_pathways": "DFCI Pathways"}
+# The note-by-note workup methods and their package engines (``patients.workup_notes``).
+NOTE_METHODS = {"note_llm": "llm", "note_decision_model": "decision_model"}
 NO_WORKUP = "This guideline source has no recommended workup."
 
 
@@ -385,6 +387,29 @@ class Inference:
                 "records_source": "store" if stored is not None else "session" if saved else None,
                 "model": config.document_extraction["remote"]["model_name"]}
 
+    def note_cost(self, text, notes, space):
+        """What a note-by-note LLM review of this patient would send: one request per workup item and note (or
+        part of a long note), counted with the package's own note splitting (no model calls)."""
+        from matchminer_ai.patients.workup_decision import _note_rows
+        from matchminer_ai.patients.workup_notes import note_units, workup_note_llm_settings
+
+        config = self.settings.workup_note_llm_config()
+        section = workup_note_llm_settings(config)
+        try:
+            rows = _note_rows(pd.DataFrame(notes) if notes else text)
+        except (TypeError, ValueError) as exc:
+            raise InputError(str(exc)) from None
+        units = note_units(rows, int(section["max_note_chars"]), int(section["note_overlap_chars"]))
+        items = len(space["diagnostic_workup"])
+        return {
+            "method": "note_llm", "notes": len(rows), "note_units": len(units),
+            "split_notes": len({u.note["note_number"] for u in units if u.part}),
+            "workup_items": items, "requests": items * len(units),
+            "max_note_chars": int(section["max_note_chars"]),
+            "max_concurrent_requests": int(section["max_concurrent_requests"]),
+            "model": (section.get("remote") or {}).get("model_name"),
+        }
+
     def summarize(self, text, notes, progress):
         from matchminer_ai.patients import summarize_patients
 
@@ -420,6 +445,19 @@ class Inference:
             review_patient_workup_with_note_search,
         )
 
+        if method in NOTE_METHODS:
+            from matchminer_ai.patients import review_patient_workup_note_by_note
+
+            # Each note asked about each item: the LLM on the guideline concordance connection (this one), or the
+            # note-by-note decision model on this app's device (no LLM). No patient summary or population context.
+            if method == "note_llm":
+                config = self.settings.workup_note_llm_config()
+            else:
+                config = self.settings.inference_config()
+            return review_patient_workup_note_by_note(
+                pd.DataFrame(notes) if notes else text, space["diagnostic_workup"], engine=NOTE_METHODS[method],
+                config=config, progress_callback=progress,
+            )
         if method == "decision_model":
             from matchminer_ai.patients import review_patient_workup_with_decision_model
 
@@ -444,7 +482,7 @@ class Inference:
         options = {}
         if method not in {"full_notes", "agentic"}:
             raise InputError("Choose full-note review, agentic search, extraction queries, the "
-                             "SQL agent or the decision model.")
+                             "SQL agent, the decision model or a note-by-note check.")
         raw = pd.DataFrame(notes) if notes else text
         if method == "agentic":
             review = review_patient_workup_with_note_search

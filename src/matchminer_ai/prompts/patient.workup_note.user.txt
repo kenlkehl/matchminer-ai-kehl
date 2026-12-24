@@ -1,0 +1,9 @@
+NOTE
+{header}
+{note}
+
+WORKUP STEP
+{name}
+About this step: {details}
+
+Does this note document that the workup step above was done for this patient?

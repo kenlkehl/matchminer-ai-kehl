@@ -135,6 +135,8 @@ population context, and each patient's evaluation date is the anchor date. Metho
 | `full_notes` | [`review_population_workup`](population-workup.md#full-note-review) on each patient's notes through the anchor |
 | `note_search` | `review_patient_workup_with_note_search` on the same notes |
 | `decision_model` | The base d1-2B [decision model](../api/workup-decision-model.md) reads the same notes on `--device`, with no LLM: yes/no questions per item over note excerpts, applicability from the summary. Its cutoffs are zero-shot defaults |
+| `note_llm` | [Note by note](../api/workup-note-by-note.md): the review model is asked about each item in each note through the anchor (one request per item and note, `--concurrency` in flight); the item is met when a note says it was done |
+| `note_decision_model` | [Note by note](../api/workup-note-by-note.md) with the decision model on `--device`, no LLM: each note one state, the highest P(done) over the notes against the `workup_note_decision_model` cutoffs |
 
 For the extraction methods, a patient without any complete or partial extraction record is excluded
 (`no_extraction_records`). A patient matched to a space with no workup items left is excluded too

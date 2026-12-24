@@ -169,6 +169,98 @@ def test_full_workflow_restore_drilldown_download_and_isolation(harness):
     assert other.get("/api/population").json()["population"] is not None
 
 
+def fake_note_by_note(calls):
+    """Stands in for ``patients.workup_notes.review_workups_note_by_note``: one result per patient in the package's
+    shape (no model or LLM), done when the patient's first note says the CT was completed."""
+
+    def review(patients, recommendations, *, engine, config=None, keep_per_note=None, progress_callback=None):
+        calls.append({"engine": engine, "config": config, "keep_per_note": keep_per_note,
+                      "patients": [p["patient_id"] for p in patients]})
+        progress_callback("Fabricated note-by-note review")
+        results = []
+        for patient in patients:
+            done = patient["notes"].note_text.iloc[0].startswith("CT completed")
+            note = {"note_number": 1, "note_id": None, "note_date": "2026-01-01", "note_type": "Imaging"}
+            if engine == "llm":
+                block = {"engine": "llm", "answer": "yes" if done else "no", "notes": 1, "notes_answered": 1,
+                         "notes_yes": int(done), "notes_failed": 0, "proportion_yes": float(done),
+                         "min_yes_notes": 1, "yes_notes": [{**note, "explanation": "CT completed."}] if done else [],
+                         "per_note": [{"note_number": 1, "done": "yes" if done else "no"}]}
+                evidence = [{**note, "explanation": "CT completed.", "quote": ""}] if done else []
+            else:
+                p_done = 0.9 if done else 0.2
+                block = {"engine": "decision_model", "answer": "yes" if done else "no", "notes": 1,
+                         "max_p_done": p_done, "max_note": {**note, "p_done": p_done}, "mean_p_done": p_done,
+                         "median_p_done": p_done, "p90_p_done": p_done, "notes_at_or_above_cutoff": int(done),
+                         "cutoffs": {"done": 0.5, "not_done": 0.5},
+                         "histogram": {"bins": 10, "counts": [0, 0, int(not done), 0, 0, 0, 0, 0, 0, int(done)]},
+                         "top_notes": [{**note, "p_done": p_done}]}
+                evidence = [{**note, "p_done": p_done, "quote": ""}] if done else []
+            results.append({"patient_id": patient["patient_id"], "review": {
+                "assessments": [{"recommendation_index": i, "recommendation": r, "name": r["name"],
+                                 "status": "met" if done else "not_met", "applicability": "applies",
+                                 "reason": "documented" if done else "not_documented",
+                                 "bottom_line": "Fabricated finding", "evidence": evidence, "limitations": [],
+                                 "recommends_against": False, "probabilities": None, "note_by_note": block}
+                                for i, r in enumerate(recommendations)],
+                "notice": "Synthetic review",
+                "metadata": {"method": "note_llm" if engine == "llm" else "note_decision_model", "note_count": 1}}})
+        return results, {"engine": engine, "patients": len(patients), "units": len(patients),
+                         **({"model_metadata": {"requests": len(patients)}} if engine == "llm" else
+                            {"model_name": "LiquidAI/d1-2B", "revision": "abc", "input_tokens": 10})}
+
+    return review
+
+
+@pytest.mark.parametrize("method, engine", [("note_llm", "llm"), ("note_decision_model", "decision_model")])
+def test_note_by_note_review_of_the_cohort(harness, monkeypatch, method, engine):
+    """Both note-by-note methods review every patient's original notes through the package (the LLM on the
+    concordance connection, the decision model keeping only its top notes), with the extraction checks' aggregate;
+    the item view drops the per-note lists and the patient view keeps them."""
+    client, _ = harness
+    calls = []
+    monkeypatch.setattr("matchminer_ai.patients.workup_notes.review_workups_note_by_note", fake_note_by_note(calls))
+    loaded = selected(client)
+    job(client, "/api/population/review", {"version": loaded["version"], "method": method})
+    call = calls[0]
+    assert call["engine"] == engine and call["patients"] == ["a", "b"]
+    assert call["keep_per_note"] is False  # population reports keep no per-note lists
+    if engine == "llm":
+        assert call["config"].raw["workup_note_llm"]["max_concurrent_requests"] == 16
+        assert call["config"].remote["server_urls"] == ["http://localhost:8000/v1"]
+    else:
+        assert call["config"].raw["workup_note_decision_model"]["device"] == "cpu"
+    population = client.get("/api/population").json()["population"]
+    report = population["active"]["report"]
+    assert report["method"] == method and report["note_by_note"]["engine"] == engine
+    assert report["connection"]["provider"] == ("local" if engine == "llm" else "decision_model")
+    row = report["aggregate"][0]
+    assert row["statuses"]["met"] == 1 and row["statuses"]["not_met"] == 1
+    assert row["documented_completion_fraction"] == 0.5
+    version = {"version": population["version"]}
+    item = client.get("/api/population/items/0", params=version).json()["patients"]
+    block = item[0]["note_by_note"]
+    assert block["engine"] == engine and "evidence" not in item[0]
+    assert not {"yes_notes", "per_note", "top_notes"} & set(block)
+    patient = client.get("/api/population/patient", params={**version, "patient_id": "a"}).json()
+    full = patient["review"]["assessments"][0]["note_by_note"]
+    assert (full["yes_notes"] if engine == "llm" else full["top_notes"])[0]["note_number"] == 1
+    assert client.get("/api/population/results", params={**version, "format": "csv"}).status_code == 200
+
+
+def test_the_note_by_note_decision_model_is_refused_when_turned_off(harness, monkeypatch):
+    client, _ = harness
+    calls = []
+    monkeypatch.setattr("matchminer_ai.patients.workup_notes.review_workups_note_by_note", fake_note_by_note(calls))
+    loaded = selected(client)
+    client.app.state.mmai.guidelines.settings.workup_note_decision_model["enabled"] = False
+    response = client.post("/api/population/review", json={"version": loaded["version"],
+                                                           "method": "note_decision_model"})
+    assert response.status_code == 400 and "turned off" in response.json()["error"]
+    job(client, "/api/population/review", {"version": loaded["version"], "method": "note_llm"})
+    assert [c["engine"] for c in calls] == ["llm"]
+
+
 def test_stale_version_and_invalid_review_options_rejected(harness):
     client, calls = harness
     loaded = selected(client)

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import type { NoteRef } from "@/components/note-by-note";
 import {
   Dialog,
   DialogContent,
@@ -15,12 +16,19 @@ import {
   DecisionAssessment,
   ExtractionAssessment,
   FullNoteAssessment,
+  NoteByNoteAssessment,
   type NoteTarget,
   noteDate,
 } from "./assessments";
 import { Helper } from "./controls";
 import { HighlightedText, locateQuote } from "./highlight";
-import { isDecisionMethod, isExtractionMethod, METHOD_NAMES, reviewAid } from "./labels";
+import {
+  isDecisionMethod,
+  isExtractionMethod,
+  isNoteMethod,
+  METHOD_NAMES,
+  reviewAid,
+} from "./labels";
 import type { Evidence, PatientDrilldown, PopulationNote, PopulationReport } from "./types";
 import { errorMessage } from "./use-population";
 
@@ -79,6 +87,7 @@ export function PatientDialog({
   const method = review?.metadata?.method;
   const extraction = isExtractionMethod(method);
   const decision = isDecisionMethod(method);
+  const noteByNote = isNoteMethod(method);
   const notes = data?.notes ?? [];
   const byNoteId = useMemo(
     () => new Map(notes.map((n, i) => [n.note_id ?? "", i] as const)),
@@ -115,7 +124,16 @@ export function PatientDialog({
     return { target: { index, span }, number: index + 1 };
   };
 
+  /** A note-by-note citation: its note by note id, else by number (the whole note; nothing marked). */
+  const locateNote = (v: NoteRef) => {
+    const byId = v.note_id ? byNoteId.get(v.note_id) : undefined;
+    const index = byId ?? v.note_number - 1;
+    if (index < 0 || !notes[index]) return null;
+    return { target: { index, span: null }, number: index + 1 };
+  };
+
   const coverage = review?.metadata?.coverage ?? {};
+  const meta = review?.metadata;
   return (
     <Dialog
       open
@@ -146,6 +164,34 @@ export function PatientDialog({
               <h3 className="text-sm font-semibold">Workup findings</h3>
               {!review ? (
                 <Helper>No workup review available for this patient yet.</Helper>
+              ) : noteByNote ? (
+                <>
+                  <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    {reviewAid(method)}
+                  </p>
+                  <Helper>{review.notice}</Helper>
+                  <Helper>
+                    {method === "note_llm"
+                      ? METHOD_NAMES.note_llm
+                      : METHOD_NAMES.note_decision_model}{" "}
+                    · {meta?.note_count ?? 0} notes
+                    {meta?.split_notes
+                      ? ` (${String(meta.unit_count ?? 0)} parts; ${String(meta.split_notes)} split)`
+                      : ""}
+                    {method === "note_llm"
+                      ? ` · ${String(meta?.requests ?? 0)} LLM requests${meta?.failed_requests ? `, ${String(meta.failed_requests)} without a valid answer` : ""}`
+                      : ` · ${meta?.model_name ?? "decision model"}${meta?.adapter ? ` + adapter ${meta.adapter}` : ""}`}
+                  </Helper>
+                  {review.assessments.map((a) => (
+                    <NoteByNoteAssessment
+                      key={a.recommendation_index}
+                      item={a}
+                      open={a.recommendation_index === item}
+                      locate={locateNote}
+                      onShow={show}
+                    />
+                  ))}
+                </>
               ) : decision ? (
                 <>
                   <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">

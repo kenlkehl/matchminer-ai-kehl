@@ -9,6 +9,7 @@
     {"id": "boilerplate-check", "title": "Decision model: boilerplate question", "source": "api/exclusion-criteria.md"},
     {"id": "criteria-check", "title": "Decision model: per-criterion questions", "source": "api/criteria-check.md"},
     {"id": "workup-decision-model", "title": "Decision model: guideline workup checks", "source": "api/workup-decision-model.md"},
+    {"id": "workup-note-by-note", "title": "Note-by-note guideline workup checks", "source": "api/workup-note-by-note.md"},
     {"id": "treatment-check", "title": "Guideline treatment check", "source": "api/treatment-check.md"},
     {"id": "teacher-labels", "title": "Teacher labels", "source": "api/labeling.md"},
     {"id": "patient-summaries", "title": "Patient summaries", "source": "api/patients.md"},
