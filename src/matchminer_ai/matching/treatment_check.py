@@ -26,7 +26,7 @@ configured endpoint.
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from matchminer_ai._metadata import package_metadata
 from matchminer_ai.config import config_snapshot, load_default_preset
@@ -285,6 +285,16 @@ def check_proposed_treatment_with_llm(
 
     queue.add(1, messages)
     model_metadata = dict(queue.run(record))
+    result = _result(proposal, options, state, debug=resolved.debug_mode)
+    if return_metadata:
+        return result, {"package": package_metadata(), "config_snapshot": config_snapshot(resolved),
+                        "model_metadata": {"check_proposed_treatment_with_llm": {
+                            **model_metadata, "structured_outputs": settings["structured"]}}}
+    return result
+
+
+def _result(proposal: str, options: list[dict], state: Mapping[str, Any], *, debug: bool) -> dict[str, Any]:
+    """One check's result from its last attempt's ``state`` (parsed answer or error, attempts, finish reason)."""
     parsed = state.get("parsed")
     verdict = treatment_verdict(parsed, options) if parsed else None
     result: dict[str, Any] = {
@@ -299,13 +309,68 @@ def check_proposed_treatment_with_llm(
         "attempts": int(state.get("attempts", 0)),
         "parse_status": "parsed" if parsed else f"parse_failed: {state.get('error')}",
     }
-    if resolved.debug_mode:
+    if debug:
         result.update(answer_text=state.get("answer_text", ""), reasoning_text=state.get("reasoning_text", ""))
-    if return_metadata:
-        return result, {"package": package_metadata(), "config_snapshot": config_snapshot(resolved),
-                        "model_metadata": {"check_proposed_treatment_with_llm": {
-                            **model_metadata, "structured_outputs": settings["structured"]}}}
     return result
+
+
+def check_proposed_treatments_with_llm(
+    requests: Sequence[Mapping[str, Any]],
+    *,
+    config: "MMAIConfig | None" = None,
+    max_concurrent_requests: int = 64,
+    on_result: Callable[[int, dict[str, Any]], None] | None = None,
+    progress_callback: Callable[[int, int], None] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """:func:`check_proposed_treatment_with_llm` for many checks at once (the same messages, validation, retries
+    and verdicts), with up to ``max_concurrent_requests`` in flight, or the server registry's ceilings added up
+    (``remote.server_urls_file``) when that is more.
+
+    ``requests``: mappings with ``space``, ``proposal`` and optional ``patient_summary``. Returns one result per
+    request, in order, and the model metadata. ``on_result(index, result)`` runs as each check settles (one at a time),
+    for callers that write as they go; with ``debug_mode`` the results keep the answer text and reasoning.
+    """
+    resolved = config or load_default_preset()
+    runtime, settings = _runtime(resolved)
+    header = reasoning_system_prompt(runtime.get("model_name"))
+    queue = RequestQueue(get_llm_backend(resolved), {None: runtime}, chunk_size=max(1, int(max_concurrent_requests)),
+                         chunks_in_flight=1, model_metadata_cache_dir=resolved.model_metadata_cache_dir)
+    messages, options = [], []
+    for index, request in enumerate(requests):
+        m = treatment_check_messages(request["space"], request["proposal"], request.get("patient_summary"))
+        if header:
+            m = [{"role": "system", "content": f"{header}\n\n{m[0]['content']}"}, m[1]]
+        messages.append(m)
+        options.append(_options(request["space"]))
+        queue.add((index, 1), m)
+    results: list[dict[str, Any] | None] = [None] * len(requests)
+    settled = [0]
+
+    def record(key, answer, reasoning, finish_reason, _provenance):
+        index, attempt = key
+        finish = str(finish_reason or "stop")
+        state = dict(attempts=attempt, answer_text=str(answer or ""), reasoning_text=str(reasoning or ""),
+                     finish_reason=finish)
+        try:
+            state.update(parsed=parse_treatment_check(str(answer or ""), len(options[index]), finish), error=None)
+        except ValueError as exc:
+            state.update(parsed=None, error=str(exc))
+            if attempt < settings["max_attempts"]:
+                queue.add((index, attempt + 1), messages[index] + [{"role": "user", "content": (
+                    f"The preceding attempt failed validation: {exc}. Return a complete replacement JSON object "
+                    "following the original instructions.")}])
+                return
+        results[index] = _result(requests[index]["proposal"], options[index], state, debug=resolved.debug_mode)
+        settled[0] += 1
+        if on_result is not None:
+            on_result(index, results[index])
+
+    def progress():
+        if progress_callback is not None:
+            progress_callback(settled[0], len(requests))
+
+    metadata = dict(queue.run(record, progress)) if requests else {}
+    return results, {**metadata, "structured_outputs": settings["structured"], "requests": len(requests)}
 
 
 __all__ = [
@@ -314,6 +379,7 @@ __all__ = [
     "SECTION",
     "VERDICTS",
     "check_proposed_treatment_with_llm",
+    "check_proposed_treatments_with_llm",
     "parse_treatment_check",
     "treatment_check_messages",
     "treatment_verdict",

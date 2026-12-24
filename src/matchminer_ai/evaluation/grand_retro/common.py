@@ -22,7 +22,10 @@ from matchminer_ai.population.prepare import (
 
 COHORT, SUMMARIES, EXTRACTION, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, ANALYSIS = (
     "cohort", "summaries", "extraction", "outcomes", "trials", "trial_cohorts", "matching", "analysis")
-STAGES = (COHORT, SUMMARIES, EXTRACTION, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, ANALYSIS)
+GUIDELINES, WORKUP, TREATMENT, FIDELITY_TRIALS, FIDELITY_GUIDELINES = (
+    "guidelines", "workup", "treatment", "fidelity_trials", "fidelity_guidelines")
+STAGES = (COHORT, SUMMARIES, EXTRACTION, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, ANALYSIS, GUIDELINES, WORKUP,
+          TREATMENT, FIDELITY_TRIALS, FIDELITY_GUIDELINES)
 LLM_STAGES = (SUMMARIES, EXTRACTION, TRIAL_COHORTS)
 KIND = "grand-retro-{}"
 VERSION = "mmai-grand-retro-v1"

@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import type {
   AdjudicationItem,
   AdjudicationState,
+  ConcordanceRun,
   FidelityRun,
   JudgeRun,
   RunList,
@@ -37,6 +38,14 @@ export const fidelityOptions = (runId: string) =>
       const jobs = Object.values(query.state.data?.jobs ?? {});
       return jobs.some((j) => j.state === "running" || j.state === "pending") ? 15_000 : false;
     },
+  });
+
+/** A grand retrospective run's guideline concordance (aggregates; the server caches them by the files' times). */
+export const concordanceOptions = (runId: string) =>
+  queryOptions({
+    queryKey: ["benchmarks", "concordance", runId],
+    queryFn: () => api.get<ConcordanceRun>(`/api/benchmarks/concordance/${enc(runId)}`),
+    refetchInterval: 120_000,
   });
 
 export const judgeOptions = (runId: string) =>

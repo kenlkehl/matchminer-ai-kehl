@@ -20,13 +20,18 @@ from .common import (
     ANALYSIS,
     COHORT,
     EXTRACTION,
+    FIDELITY_GUIDELINES,
+    FIDELITY_TRIALS,
+    GUIDELINES,
     LLM_STAGES,
     MATCHING,
     OUTCOMES,
     STAGES,
     SUMMARIES,
+    TREATMENT,
     TRIAL_COHORTS,
     TRIALS,
+    WORKUP,
     log,
     private,
     run_root,
@@ -77,6 +82,21 @@ def parse_args(argv=None):
     p.add_argument("--device", default="auto", help="torch device for TrialSpace and MatchEval (such as cuda:1)")
     p.add_argument("--trial-centric", choices=["cutoff", "exhaustive", "both", "off"], default="cutoff",
                    help="trial-side candidate scoring for the trial-centric view")
+    # Guideline, workup, treatment and fidelity stages
+    p.add_argument("--catalogs", help="guideline catalog root (such as the NCCN catalogs) for the guidelines stage")
+    p.add_argument("--guideline-scope", choices=["treatment", "all"], default="treatment",
+                   help="timepoints matched to guideline spaces: before a new treatment plus the fidelity sample, "
+                        "or all")
+    p.add_argument("--fidelity-patients", type=int, default=2000,
+                   help="the fidelity sample: patients, one timepoint each")
+    p.add_argument("--label-servers", help="a live server registry for the LLM labels (workup, treatment, fidelity "
+                   "stages); each server's upstream_concurrency is this client's ceiling there")
+    p.add_argument("--label-model", default="nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4")
+    p.add_argument("--label-max-in-flight", type=int, default=512, help="LLM label requests in flight")
+    p.add_argument("--label-caps", help="fidelity stages: the teacher pool's per-server caps file (default: "
+                   "<label servers stem>_caps.json beside the registry)")
+    p.add_argument("--training-trials", help="fidelity_trials: CSV (nct_id) of the synthetic-training trial sample, "
+                   "left out of the evaluation's cohort table")
     return p.parse_args(argv)
 
 
@@ -161,6 +181,33 @@ def main(argv=None) -> int:
             from .analysis import build_analysis
 
             receipt = build_analysis(root)
+        elif name == GUIDELINES:
+            from .guidelines import build_guidelines
+
+            if not args.catalogs:
+                raise SystemExit("--catalogs is needed for guidelines")
+            receipt = build_guidelines(root, catalogs=args.catalogs, device=args.device, scope=args.guideline_scope,
+                                       fidelity_patients=args.fidelity_patients, fidelity_seed=args.seed)
+        elif name in (WORKUP, TREATMENT, FIDELITY_TRIALS, FIDELITY_GUIDELINES):
+            if not args.label_servers:
+                raise SystemExit(f"--label-servers is needed for {name}")
+            if name == WORKUP:
+                from .guidelines import build_workup
+
+                receipt = build_workup(root, servers=args.label_servers, model=args.label_model,
+                                       max_in_flight=args.label_max_in_flight)
+            elif name == TREATMENT:
+                from .guidelines import build_treatment
+
+                receipt = build_treatment(root, servers=args.label_servers, model=args.label_model,
+                                          max_in_flight=args.label_max_in_flight)
+            else:
+                from .fidelity import build_fidelity
+
+                receipt = build_fidelity(root, name, servers=args.label_servers, caps=args.label_caps,
+                                         model=args.label_model, max_in_flight=args.label_max_in_flight,
+                                         patients=args.fidelity_patients, seed=args.seed, device=args.device,
+                                         training_trials=args.training_trials, catalogs=args.catalogs)
         log(f"stage {name} complete: {receipt.get('content', {}) if isinstance(receipt, dict) else ''}"[:2000])
     return 0
 

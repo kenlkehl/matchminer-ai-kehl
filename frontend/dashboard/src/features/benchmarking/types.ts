@@ -4,7 +4,10 @@
  */
 import type { Job } from "@/lib/api";
 
-export type RunKind = "fidelity" | "judge";
+export type RunKind = "fidelity" | "judge" | "concordance";
+
+/** The grand retrospective's fidelity stages (evaluation/grand_retro/fidelity.py). */
+export type GrandRetroKind = "trials" | "guidelines";
 
 export interface RunRow {
   id: string;
@@ -23,6 +26,12 @@ export interface RunRow {
   other_judges?: string[];
   compared?: boolean;
   adjudications?: number;
+  /** Fidelity: a grand retrospective fidelity stage. */
+  grand_retro?: GrandRetroKind;
+  /** Concordance: which guideline stages have written their counts. */
+  stages?: Record<string, boolean>;
+  /** Concordance: workup label-data evaluations (metrics_<tag>.json). */
+  evaluations?: number;
 }
 
 export interface RunList {
@@ -106,12 +115,22 @@ export interface PipelineRow extends RetrievalRow {
   clusters: number;
 }
 
+export interface RetrievalMetrics {
+  top: number;
+  table: Record<string, RetrievalRow>;
+  paired_differences: Record<string, MeanInterval>;
+  /** Cluster-bootstrap runs: what a cluster is per workflow (person, trial). */
+  clusters?: Record<string, string> | null;
+}
+
 export interface FidelityMetrics {
-  retrieval?: {
-    top: number;
-    table: Record<string, RetrievalRow>;
-    paired_differences: Record<string, MeanInterval>;
-  };
+  retrieval?: RetrievalMetrics;
+  /** The grand retrospective's guideline run: retrieval at the top space too (``retrieval`` is its top 5). */
+  retrieval_top1?: RetrievalMetrics;
+  /** The grand retrospective's runs: the decision tables' clusters per workflow. */
+  clusters?: Record<string, string>;
+  /** A producer may name its source ("grand_retro"). */
+  source?: string;
   /** Full-denominator runs: ranker (c) over every query; clusters are persons or trials per workflow. */
   full_pipeline?: {
     top: number;
@@ -133,6 +152,9 @@ export interface CriteriaSample {
   lines_per_pair?: number;
   seed?: number;
   lines?: number;
+  /** The grand retrospective's stratified sample: lines per workflow and the lines drawn per stratum. */
+  per_stratum?: number;
+  strata?: Record<string, number>;
 }
 
 export type DecisionScope = "pooled" | "patient_centric" | "trial_centric";
@@ -179,6 +201,132 @@ export interface FidelityRun {
   report: { built: number; bytes: number } | null;
   /** The latest export jobs of this run. */
   exports: Job<ExportResult>[];
+  /** A grand retrospective fidelity stage (absent from older servers). */
+  grand_retro?: GrandRetro | null;
+}
+
+export interface GrandRetro {
+  kind: GrandRetroKind;
+  /** The grand retrospective run's folder (e.g. sample_1). */
+  folder: string;
+  /** Each ranker's list length (20). */
+  top: number;
+  /** Candidates per query (30 trial cohorts or patients; 20 guideline spaces). */
+  candidates: number | null;
+}
+
+// --------------------------------------------------------------------------- guideline concordance
+
+/** A suppressed count (evaluation/demographics.py suppress): n with its percentage, or the text "<11" or "*". */
+export interface Cell {
+  n: number | null;
+  pct: number | null;
+  text: string | null;
+}
+
+/** counts.json of a stage: numbers, small counts as "<11" (or "*"), fractions and medians as numbers. */
+export type StageCounts = Record<string, number | string | null>;
+
+export interface GuidelinesStage {
+  counts: StageCounts | null;
+  finished_at: string | null;
+  matched: Cell | null;
+  new_treatment_matched: Cell | null;
+  diseases: { disease: string; timepoints: Cell }[];
+}
+
+export interface WorkupGuidelineRow {
+  guideline: string;
+  decision_points: Cell | null;
+  /** Item checks; null when the row's count is hidden. */
+  items: Cell | null;
+  done_share: number | null;
+  mean_completion: number | null;
+}
+
+export interface WorkupItemRow {
+  item: string;
+  checks: number;
+  done: Cell;
+  not_done: Cell;
+  unknown: Cell;
+}
+
+/** training/workup_notes.py _metrics, suppressed: no metrics under 11. */
+export interface WorkupMetricBlock {
+  n: Cell | null;
+  positives: Cell | null;
+  auroc: number | null;
+  average_precision: number | null;
+  agreement: number | null;
+  precision: number | null;
+  recall: number | null;
+}
+
+export interface WorkupEvaluation {
+  tag: string;
+  split: string | null;
+  model: string | null;
+  revision: string | null;
+  /** The LoRA adapter's folder name; null: the base decision model. */
+  adapter: string | null;
+  cutoff: number | null;
+  states: Cell | null;
+  seconds: number | null;
+  written: number;
+  per_question: WorkupMetricBlock | null;
+  per_patient_item: WorkupMetricBlock | null;
+}
+
+export interface WorkupStage {
+  counts: StageCounts | null;
+  finished_at: string | null;
+  by_guideline: { rows: WorkupGuidelineRow[]; total: WorkupGuidelineRow } | null;
+  completion: { key: string; label: string; decision_points: Cell }[];
+  by_item: WorkupItemRow[];
+  min_item_checks: number;
+  lora: {
+    label_data: {
+      decision_points: Cell | null;
+      items: Cell | null;
+      note_rows: Cell | null;
+      lookback_days: number | null;
+      labeled: boolean;
+    } | null;
+    evaluations: WorkupEvaluation[];
+  };
+}
+
+export interface TreatmentStage {
+  counts: StageCounts | null;
+  finished_at: string | null;
+  verdicts: {
+    verdict: string;
+    label: string;
+    concordant: boolean;
+    timepoints: Cell;
+    decision_points: Cell;
+  }[];
+  concordance: {
+    timepoints: { decided: Cell | null; concordant: Cell; listed: Cell };
+    decision_points: { decided: Cell | null; concordant: Cell };
+  } | null;
+  by_guideline: { guideline: string; decision_points: Cell; concordant: Cell | null }[];
+  options: { guideline: string; options: { name: string; decision_points: Cell | null }[] }[];
+}
+
+/** A grand retrospective run's guideline stages as aggregates (apps/dashboard/concordance.py). */
+export interface ConcordanceRun {
+  id: string;
+  name: string;
+  folder: string;
+  /** The small-cell rule, as Table 1 states it. */
+  rule: string;
+  small: number;
+  concordant_verdicts: string[];
+  guidelines: GuidelinesStage | null;
+  workup: WorkupStage | null;
+  treatment: TreatmentStage | null;
 }
 
 /** An export job's result: the PDF's size, whether it has Table 1, and why not. */

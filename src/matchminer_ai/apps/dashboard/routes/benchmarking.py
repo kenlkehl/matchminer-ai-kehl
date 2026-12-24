@@ -1,5 +1,6 @@
-"""The Benchmarking tab's routes (``benchmarking``): runs, a fidelity run and its PDF export, a judge run,
-recomputing a judge run's comparison and metrics, and adjudicating its queued units."""
+"""The Benchmarking tab's routes (``benchmarking``): runs, a fidelity run and its PDF export, a grand retrospective
+run's guideline concordance (aggregates only), a judge run, recomputing a judge run's comparison and metrics, and
+adjudicating its queued units."""
 from __future__ import annotations
 
 from typing import Literal
@@ -49,6 +50,10 @@ def router(benchmarks: Benchmarks) -> APIRouter:
         path, name = benchmarks.report_file(run_id)
         return FileResponse(path, media_type="application/pdf", filename=name,
                             headers={"Cache-Control": "no-store"})
+
+    @api.get("/api/benchmarks/concordance/{run_id}")
+    def concordance(run_id: str):
+        return benchmarks.concordance(run_id)
 
     @api.get("/api/benchmarks/judge/{run_id}")
     def judge(run_id: str):

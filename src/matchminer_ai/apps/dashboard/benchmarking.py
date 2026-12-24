@@ -8,6 +8,14 @@
   ``reports/`` (owner-only); in real mode it adds Table 1 and the metrics by demographic group
   (``matchminer_ai.evaluation.demographics``, from the EHR extract at the site config's ``paths.retro_source_root``,
   aggregates with small cells suppressed). Synthetic mode never reads the extract.
+  The grand retrospective's ``fidelity_trials`` and ``fidelity_guidelines`` stages
+  (``matchminer_ai.evaluation.grand_retro.fidelity``) write the same layout; such a run (``grand_retro_of``) also
+  shows its label and candidate stages' receipts and its own stage receipt, and has no PDF export or Table 1 here
+  (the grand retrospective's Table 1 is its ``table1`` stage).
+- **Guideline concordance** (``concordance``): a grand retrospective run root whose ``guidelines``, ``workup`` or
+  ``treatment`` stage has written its ``counts.json``. The tab shows aggregates only, small cells suppressed (workup
+  completion, treatment concordance, the guideline spaces' match rate, and the workup LoRA's fidelity to the workup
+  labels). Discovery looks inside such a root for its fidelity runs too.
 - **LLM as judge** (``matchminer_ai.evaluation.dual_judge``): a run directory with ``build.json`` and ``items/``.
   The tab shows what was built, each judge's answers and cost, ``compare/summary.json`` and ``metrics/metrics.json``,
   reruns compare and metrics (standard-library steps, in a subprocess that keeps files owner-only), and adjudicates
@@ -30,6 +38,7 @@ import time
 
 from matchminer_ai.site import load_site_config
 
+from . import concordance as concordance_view
 from .core.cache import text_key
 from .core.errors import InputError
 from .core.jobs import JobManager
@@ -46,6 +55,14 @@ RECOMPUTE_STEPS = ("compare", "metrics")
 REPORT = "fidelity_report.pdf"  # in the run's reports/, beside evaluation.demographics' cache
 SYNTHETIC_NOTE = ("Synthetic patients carry no age, race, ethnicity or sex, so this report has no Table 1 and no "
                   "metrics by demographic group.")
+# The grand retrospective's fidelity stages (evaluation.grand_retro.fidelity): stage folder -> kind, the receipts of
+# their candidate and label folders (beside corpus/), and their candidate depth (CANDIDATES, GUIDELINE_CANDIDATES)
+# when the stage receipt does not say.
+GRAND_RETRO_FIDELITY = {"fidelity_trials": "trials", "fidelity_guidelines": "guidelines"}
+GRAND_RETRO_RECEIPTS = ("corpus", "candidates_match", "candidates_criteria", "labels/match", "labels/criteria")
+GRAND_RETRO_CANDIDATES = {"trials": 30, "guidelines": 20}
+GRAND_RETRO_NOTE = ("The grand retrospective's Table 1 is its own table1 stage (evaluation.grand_retro.table1), so "
+                    "this page has no Table 1 or PDF export.")
 
 
 def benchmark_roots(mode: str) -> list[Path]:
@@ -65,6 +82,24 @@ def kind_of(directory: Path) -> str | None:
         return "fidelity"
     if (directory / "build.json").is_file() and (directory / "items").is_dir():
         return "judge"
+    if concordance_view.is_run(directory):
+        return "concordance"
+    return None
+
+
+def grand_retro_of(directory: Path, jobs: dict | None = None, metrics: dict | None = None) -> str | None:
+    """Which grand retrospective fidelity stage a fidelity run is ("trials" or "guidelines"), else None: from its
+    stage receipt's kind, a ``source`` its metrics may name, or its folder name with the stage's jobs (no receipt
+    until the stage completes)."""
+    kind = str((read_json(directory / "stage_receipt.json") or {}).get("kind") or "")
+    if kind.startswith("grand-retro-"):
+        return GRAND_RETRO_FIDELITY.get(kind.removeprefix("grand-retro-"))
+    if isinstance(metrics, dict) and metrics.get("source") == "grand_retro":
+        return metrics.get("evaluation") or GRAND_RETRO_FIDELITY.get(directory.name) or "trials"
+    if jobs is None:
+        jobs = (read_json(directory / "run_status.json") or {}).get("jobs") or {}
+    if directory.name in GRAND_RETRO_FIDELITY and "label_match" in jobs:
+        return GRAND_RETRO_FIDELITY[directory.name]
     return None
 
 
@@ -88,6 +123,7 @@ class Benchmarks:
         self.lock = threading.Lock()
         self._found: tuple[float, dict[str, Path]] | None = None
         self._stores: dict[str, tuple[float | None, object]] = {}
+        self._views: dict[str, tuple[tuple, dict]] = {}
 
     # ------------------------------------------------------------------ finding runs
 
@@ -95,9 +131,11 @@ class Benchmarks:
         found: dict[str, Path] = {}
 
         def visit(directory: Path, depth: int):
-            if kind_of(directory):
+            kind = kind_of(directory)
+            if kind:
                 found[text_key("benchmark-run", str(directory.resolve()))[:16]] = directory
-                return
+                if kind != "concordance":  # a grand retrospective root holds its fidelity runs
+                    return
             if depth >= DEPTH:
                 return
             try:
@@ -140,6 +178,14 @@ class Benchmarks:
                     states[job.get("state", "unknown")] = states.get(job.get("state", "unknown"), 0) + 1
                 row.update(jobs=states, has_metrics=(directory / "metrics" / "metrics.json").is_file(),
                            updated=updated_at(directory, ("run_status.json", "metrics/metrics.json")))
+                grand = grand_retro_of(directory, status.get("jobs") or {})
+                if grand:
+                    row["grand_retro"] = grand
+            elif kind == "concordance":
+                stages = {s: (directory / s / "counts.json").is_file() for s in concordance_view.STAGES}
+                row.update(stages=stages, has_metrics=any(stages.values()),
+                           evaluations=len(list((directory / "workup" / "label_data").glob("metrics_*.json"))),
+                           updated=updated_at(directory, tuple(f"{s}/counts.json" for s in concordance_view.STAGES)))
             else:
                 build = read_json(directory / "build.json") or {}
                 answered = (sorted(p.name for p in (directory / "responses").iterdir() if p.is_dir())
@@ -167,27 +213,46 @@ class Benchmarks:
     def fidelity(self, run_id: str) -> dict:
         directory = self.run(run_id, "fidelity")
         status = read_json(directory / "run_status.json") or {}
+        metrics = read_json(directory / "metrics" / "metrics.json")
+        grand = grand_retro_of(directory, status.get("jobs") or {}, metrics)
         stages = {}
         embeddings = sorted(str(p.relative_to(directory)) for p in directory.glob("embeddings/*/*") if p.is_dir())
-        for name in (*FIDELITY_STAGES[:4], *embeddings, *FIDELITY_STAGES[4:]):  # embedding comes after the corpus
+        names = (*FIDELITY_STAGES[:4], *embeddings, *FIDELITY_STAGES[4:])  # embedding comes after the corpus
+        if grand:  # its candidate and label folders, and the stage's own receipt (as "run")
+            names = (*dict.fromkeys((*GRAND_RETRO_RECEIPTS, *names)), "")
+        for name in names:
             receipt = read_json(directory / name / "stage_receipt.json")
             if receipt is not None:
-                stages[name] = {"content": receipt.get("content"),
-                                "finished_at": (receipt.get("provenance") or {}).get("finished_at"),
-                                "commit": ((receipt.get("provenance") or {}).get("repository") or {}).get("commit")}
+                stages[name or "run"] = {
+                    "content": receipt.get("content"),
+                    "finished_at": (receipt.get("provenance") or {}).get("finished_at"),
+                    "commit": ((receipt.get("provenance") or {}).get("repository") or {}).get("commit")}
         lists = read_json(directory / "lists_c" / "lists.json") or {}
         report = directory / "reports" / REPORT
-        return {"id": run_id, "name": directory.name, "jobs": status.get("jobs") or {},
-                "updated": status.get("updated_at"), "released": status.get("released"),
-                "design_notes": read_json(directory / "design_notes.json") or [], "stages": stages,
-                "k_binding": lists.get("k_binding"), "metrics": read_json(directory / "metrics" / "metrics.json"),
-                "report": {"built": report.stat().st_mtime, "bytes": report.stat().st_size} if report.is_file() else None,
-                "exports": [j.describe(with_result=True) for j in self.jobs.jobs.values()
-                            if j.kind == "fidelity-report" and (j.restore or {}).get("run_id") == run_id][-3:]}
+        out = {"id": run_id, "name": directory.name, "jobs": status.get("jobs") or {},
+               "updated": status.get("updated_at"), "released": status.get("released"),
+               "design_notes": read_json(directory / "design_notes.json") or [], "stages": stages,
+               "k_binding": lists.get("k_binding"), "metrics": metrics,
+               "report": {"built": report.stat().st_mtime, "bytes": report.stat().st_size} if report.is_file() else None,
+               "exports": [j.describe(with_result=True) for j in self.jobs.jobs.values()
+                           if j.kind == "fidelity-report" and (j.restore or {}).get("run_id") == run_id][-3:],
+               "grand_retro": None}
+        if grand:  # its depths: the stage receipt's identity, else what metrics.json may say, else the defaults
+            identity = (read_json(directory / "stage_receipt.json") or {}).get("identity") or {}
+            said = metrics if isinstance(metrics, dict) else {}
+            candidates = identity.get("candidates", said.get("candidates"))
+            top = identity.get("top", said.get("top"))
+            out["grand_retro"] = {"kind": grand, "folder": directory.parent.name,
+                                  "top": top if isinstance(top, int) else 20,
+                                  "candidates": candidates if isinstance(candidates, int)
+                                  else GRAND_RETRO_CANDIDATES.get(grand)}
+        return out
 
     def export(self, run_id: str):
         """Draw a fidelity run's results as a PDF in ``<run>/reports/`` (a background job; one at a time per run)."""
         directory = self.run(run_id, "fidelity")
+        if grand_retro_of(directory):
+            raise InputError(GRAND_RETRO_NOTE)
         if not (directory / "metrics" / "metrics.json").is_file():
             raise InputError("This run has no results yet: export them when the metrics stage has run.")
         with self.jobs.lock:
@@ -236,11 +301,13 @@ class Benchmarks:
         """A fidelity run's Table 1 for its page, from the cache Export results writes (never computed here: linking
         the run's patients takes minutes). ``status`` is ``ready`` (with the suppressed table), ``not_built`` or
         ``unavailable`` (with why)."""
+        directory = self.run(run_id, "fidelity")
+        if grand_retro_of(directory):
+            return {"status": "unavailable", "note": GRAND_RETRO_NOTE}
         from matchminer_ai.evaluation.demographics import TABLE1_METHOD, cached_demographics, table1_intro
 
         from .fidelity_report import eval_of
 
-        directory = self.run(run_id, "fidelity")
         info = eval_of(directory)
         if self.mode != "real" or info["kind"] == "synthetic":
             return {"status": "unavailable", "note": SYNTHETIC_NOTE}
@@ -267,6 +334,21 @@ class Benchmarks:
         if not path.is_file():
             raise InputError("Export the results first: this run has no PDF yet.")
         return path, f"fidelity-{directory.name}.pdf"
+
+    # ------------------------------------------------------------------ guideline concordance
+
+    def concordance(self, run_id: str) -> dict:
+        """A grand retrospective run's guideline stages as aggregates (``concordance.view``), cached while its files
+        are unchanged."""
+        directory = self.run(run_id, "concordance")
+        stamp = concordance_view.stamp(directory)
+        with self.lock:
+            cached = self._views.get(run_id)
+        if cached is None or cached[0] != stamp:
+            cached = (stamp, concordance_view.view(directory))
+            with self.lock:
+                self._views[run_id] = cached
+        return {"id": run_id, **cached[1]}
 
     # ------------------------------------------------------------------ judge runs
 
