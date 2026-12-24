@@ -398,8 +398,10 @@ def load_note_decision_model(settings: Mapping[str, Any]):
         base_check = check_decision_model(model, model_identity({"model_name": name, "revision": revision}),
                                           mode=settings["self_check"])
         engine = model.engine
+        # torch_device: peft otherwise probes every visible GPU while loading (a context on each, other jobs' GPUs too).
         merged = PeftModel.from_pretrained(model, str(Path(adapter).expanduser()) if adapter_local else adapter,
-                                           revision=None if adapter_local else settings.get("adapter_revision"))
+                                           revision=None if adapter_local else settings.get("adapter_revision"),
+                                           torch_device=str(device))
         model = merged.merge_and_unload().eval()
         if getattr(model, "engine", None) is not engine:  # the System One API stays on the merged model
             model.engine = engine
