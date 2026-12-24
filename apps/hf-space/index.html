@@ -1655,6 +1655,8 @@
       
         
       
+        
+      
     
     
     
@@ -1911,6 +1913,34 @@
     
   
     Decision-Model Workup Checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/workup-note-by-note/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Note-by-Note Workup Checks
   
 
     
@@ -2551,6 +2581,9 @@ folder the revision does not have reads as a missing path, so that feature is un
 <li><code>dashboard.synthetic.frame_ancestors</code>: <code>https://huggingface.co</code>, so the Space page can show the app.</li>
 <li><code>dashboard.synthetic.workup_decision_model</code>: <code>enabled: false</code>, so the
   <a href="../../api/workup-decision-model/">decision-model workup check</a> is not offered on the Space for now.</li>
+<li><code>dashboard.synthetic.workup_note_decision_model</code>: <code>enabled: false</code>, so the note-by-note decision-model workup check
+  (<a href="../../api/workup-note-by-note/">note by note</a>) is not offered either. The note-by-note LLM check is, on the
+  Space's own model server or a visitor's OpenRouter key like the other LLM methods.</li>
 </ul>
 <p>Clinical trial management's file (<code>no_phi/dashboard_trial_management/</code> under the data root) starts empty and is shared
 by everyone using the Space.</p>

@@ -1288,6 +1288,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Inputs">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#note-by-note-workup-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Note-by-note workup checks
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1716,6 +1733,8 @@
       
         
       
+        
+      
     
     
     
@@ -1972,6 +1991,34 @@
     
   
     Decision-Model Workup Checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/workup-note-by-note/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Note-by-Note Workup Checks
   
 
     
@@ -2462,6 +2509,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Inputs">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#note-by-note-workup-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Note-by-note workup checks
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2626,8 +2690,10 @@ TrialSpace model and says so on Data and models if they differ.</p>
 <li><strong>Guideline concordance reporting:</strong> load a population, choose a guideline space (of a <a href="#guideline-sources">guideline source</a>
   with recommended workup), fetch its matching patients (TrialSpace and the
   decision model's reasonableness, 0.75 by default, or the LLM's reasonableness answer), and check guideline concordance across the
-  cohort (full-note review, compiled extraction queries, the SQL agent over extraction records, or the
-  <a href="../../api/workup-decision-model/">decision model</a>, which runs in the app with no LLM). Drill into a
+  cohort (full-note review, compiled extraction queries, the SQL agent over extraction records, the
+  <a href="../../api/workup-decision-model/">decision model</a>, which runs in the app with no LLM, or a
+  <a href="../../api/workup-note-by-note/">note-by-note check</a>: the LLM, or a decision model in the app, asked about each
+  workup item in each note on its own). Drill into a
   workup item or a patient, and export the cohort and its results. In synthetic mode the sample comes from
   <code>synthetic.population_split</code> (the run's test split, which the decision model never trained on); <strong>Include training
   patients</strong> samples every split, with the decision model's scores for training patients optimistic.</li>
@@ -2647,8 +2713,9 @@ TrialSpace model and says so on Data and models if they differ.</p>
     per trial.</li>
 <li><em>Guidelines:</em> guideline spaces for the patient's summary in the chosen <a href="#guideline-sources">guideline source</a>
     (TrialSpace's candidates ranked by the decision model or the LLM), their workup and treatment menus with sources,
-    a workup review (full-note question answering, agentic note search, extraction queries, the SQL agent, or the
-    <a href="../../api/workup-decision-model/">decision model</a> in the app with no LLM), and a Markdown report.</li>
+    a workup review (full-note question answering, agentic note search, extraction queries, the SQL agent, the
+    <a href="../../api/workup-decision-model/">decision model</a> in the app with no LLM, or <a href="#note-by-note-workup-checks">note by
+    note</a> with the LLM or a decision model in the app), and a Markdown report.</li>
 <li><em>Structured data:</em> the clinical facts extracted from the notes, patient level or note by note, each with its
     quotes and its raw JSON (each item, each note's record, the patient record). Imaging, labs and counseling are
     extracted note by note; Patient level lists each study or test once, merged from the notes in code.
@@ -3214,6 +3281,29 @@ endpoints the site names (<code>sonnet</code>, <code>opus</code>) can be chosen 
 (<code>--llm-backend openai</code>, <code>--llm-endpoint</code>, default the site's <code>endpoints.teacher.url</code>), and in synthetic mode
 <a href="#openrouter">OpenRouter</a> with a user's own key. Each session can change the connection per task on Data and models.
 Patient text and cohort criteria go to the selected endpoints, so use only endpoints authorized for the data.</p>
+<h3 id="note-by-note-workup-checks">Note-by-note workup checks<a class="headerlink" href="#note-by-note-workup-checks" title="Permanent link">&para;</a></h3>
+<p>Two more workup methods, in both the Patient-centric Guidelines sub-tab and Guideline concordance reporting, ask
+about each workup item in each note on its own (a note longer than the section's <code>max_note_chars</code> in overlapping
+parts) and combine the patient-level answer in code (<a href="../../api/workup-note-by-note/">Note-by-note workup checks</a>).
+Applicability is not assessed: every item is taken to apply.</p>
+<ul>
+<li><strong>Note by note: LLM</strong> (<code>note_llm</code>): one request per workup item per note to the guideline concordance connection
+  (the full-note review's, without its backup), 16 in flight; the cost grows with notes × items, and the
+  Guidelines sub-tab counts the requests before it runs (<code>POST /api/guidelines/workup/note-cost</code>, no model call).
+  Each answer is an explanation and done yes/no. Findings show "Done in k of n notes (p%)", the notes that say yes
+  (number, date, type) with their explanations, and how many notes could not be read.</li>
+<li><strong>Note by note: decision model (local, no LLM)</strong> (<code>note_decision_model</code>): a decision model in the app reads each
+  note as one state with a yes/no question per item; the result is the highest P(done) over the notes against the
+  section's cutoffs. Findings show that note, how many notes are at or above the cutoff, the mean, median and 90th
+  percentile, a 10-bin histogram and, in the Guidelines sub-tab, each note's P(done) (population reports keep the
+  five highest notes). It is MatchEval-1226 with the published MatchEval-Guideline-LoRA-1226 adapter unless the site configures another; no patient
+  text leaves the app. The site config's <code>dashboard.&lt;mode&gt;.workup_note_decision_model</code> sets it per mode as
+  <code>workup_decision_model</code> does for the other check: any key of the preset's
+  <a href="../../reference/configuration/#workup_note_llm-and-workup_note_decision_model"><code>workup_note_decision_model</code></a> section (such as
+  <code>device</code>, <code>adapter</code> with <code>adapter_revision</code>, or <code>cutoffs</code>), and <code>enabled: false</code>, which hides the method in both
+  views (<code>/api/meta</code>'s <code>workup_note_decision_model</code>; the routes refuse it). Without the key it is offered, on the
+  decision model's device.</li>
+</ul>
 <h2 id="decision-model-or-llm">Decision model or LLM<a class="headerlink" href="#decision-model-or-llm" title="Permanent link">&para;</a></h2>
 <p>Wherever the dashboard scores a patient-cohort pair, a <strong>Scores from: Decision model | LLM</strong> toggle chooses who
 answers. The choice belongs to the browser session: the same toggle appears in every such view, changing it in one

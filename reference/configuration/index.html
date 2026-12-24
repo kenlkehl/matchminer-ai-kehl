@@ -1544,6 +1544,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#workup_note_llm-and-workup_note_decision_model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        workup_note_llm and workup_note_decision_model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#decision-model-cutoffs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1893,6 +1904,8 @@
       
         
       
+        
+      
     
     
     
@@ -2149,6 +2162,34 @@
     
   
     Decision-Model Workup Checks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/workup-note-by-note/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Note-by-Note Workup Checks
   
 
     
@@ -2770,6 +2811,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#workup_note_llm-and-workup_note_decision_model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        workup_note_llm and workup_note_decision_model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#decision-model-cutoffs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2926,7 +2978,8 @@ installed preset file as read-only package data.</p>
 <ul>
 <li><strong>Sections with attributes:</strong> <code>remote</code>, <code>embedding</code>, <code>trial</code>, <code>patient</code> and the other LLM sections are attributes of
   the returned <code>MMAIConfig</code> (<code>config.trial</code>, <code>config.llm_good_option</code>, ...).</li>
-<li><strong>Sections read from <code>config.raw</code>:</strong> <code>decision_model</code>, <code>workup_decision_model</code>, <code>match_quality</code>, <code>exclusion_criteria</code>, <code>criteria_check</code>,
+<li><strong>Sections read from <code>config.raw</code>:</strong> <code>decision_model</code>, <code>workup_decision_model</code>, <code>workup_note_llm</code>,
+  <code>workup_note_decision_model</code>, <code>match_quality</code>, <code>exclusion_criteria</code>, <code>criteria_check</code>,
   <code>llm_criteria_check</code>, <code>guideline_treatment_check</code>, <code>good_option_prompt</code>, <code>good_option_check</code> and
   <code>good_option_checker</code>. Change them through
   <code>config.raw[...]</code>.</li>
@@ -3222,8 +3275,8 @@ synthetic mode only (<a href="../../apps/dashboard/#openrouter">OpenRouter</a>).
 <h2 id="llm-sections">LLM sections<a class="headerlink" href="#llm-sections" title="Permanent link">&para;</a></h2>
 <p>These sections each configure one LLM task: <code>trial</code>, <code>patient</code>, <code>document_extraction</code>, <code>patient_extraction</code>,
 <code>workup_query_compile</code>, <code>workup_sql_agent</code>, <code>protocol_cohort_extraction</code>, <code>synthetic_protocol_generation</code>,
-<code>llm_criteria_check</code>, <code>guideline_treatment_check</code>, <code>llm_match_quality</code>, <code>llm_exclusion_criteria</code>, <code>llm_good_option</code> and
-<code>guideline</code>. Every one
+<code>llm_criteria_check</code>, <code>guideline_treatment_check</code>, <code>workup_note_llm</code>, <code>llm_match_quality</code>, <code>llm_exclusion_criteria</code>,
+<code>llm_good_option</code> and <code>guideline</code>. Every one
 except <code>guideline</code> (remote only, <a href="#guideline">below</a>) defaults to <code>nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4</code>,
 locally and remotely, with thinking on. In-process, the NVFP4 build needs a GPU with native FP4 (Blackwell); see
 <a href="../llm-runtime/#nvidia-nemotron-35-super-vl-default">LLM runtime</a>. In the section tables, <code>max_tokens</code> stands for
@@ -4113,6 +4166,76 @@ with Transformers and the checkpoint's own code (<code>trust_remote_code</code>)
 <td><code>cutoffs.recommends_against</code></td>
 <td><code>0.5</code></td>
 <td>P(the guideline advises against the step) at or above this marks the item as advised against</td>
+</tr>
+</tbody>
+</table>
+<h2 id="workup_note_llm-and-workup_note_decision_model"><code>workup_note_llm</code> and <code>workup_note_decision_model</code><a class="headerlink" href="#workup_note_llm-and-workup_note_decision_model" title="Permanent link">&para;</a></h2>
+<p><a href="../../api/workup-note-by-note/">Note-by-Note Workup Checks</a> (workup methods <code>note_llm</code> and <code>note_decision_model</code>): each
+note is asked about each workup item on its own, and the patient-level answer is combined in code. Read from
+<code>config.raw["workup_note_llm"]</code> and <code>config.raw["workup_note_decision_model"]</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>max_note_chars</code>, <code>note_overlap_chars</code> (both sections)</td>
+<td><code>24000</code>, <code>500</code></td>
+<td>A note longer than this is read in parts that overlap by this many characters; a note's answer is its parts'</td>
+</tr>
+<tr>
+<td><code>workup_note_llm.structured_outputs</code></td>
+<td><code>true</code></td>
+<td>Constrain each remote answer to <code>workup_notes.ANSWER_SCHEMA</code> (explanation, done yes/no)</td>
+</tr>
+<tr>
+<td><code>workup_note_llm.max_attempts</code></td>
+<td><code>3</code></td>
+<td>Attempts for an answer that fails validation, each retry naming the error</td>
+</tr>
+<tr>
+<td><code>workup_note_llm.min_yes_notes</code></td>
+<td><code>1</code></td>
+<td>Notes that must say yes for the item to be documented as done</td>
+</tr>
+<tr>
+<td><code>workup_note_llm.max_concurrent_requests</code></td>
+<td><code>16</code></td>
+<td>Requests in flight (or a server registry's ceilings added up, when more)</td>
+</tr>
+<tr>
+<td><code>workup_note_llm.reasoning_effort</code>, <code>max_tokens</code></td>
+<td><code>high</code>, <code>16384</code></td>
+<td>The reasoning effort requested and the output budget, reasoning included</td>
+</tr>
+<tr>
+<td><code>workup_note_decision_model.model_name</code>, <code>revision</code></td>
+<td><code>ksg-dfci/MatchEval-1226</code>, its pinned commit</td>
+<td>The checkpoint; a Hub model's revision is required because its code runs</td>
+</tr>
+<tr>
+<td><code>workup_note_decision_model.adapter</code>, <code>adapter_revision</code></td>
+<td><code>ksg-dfci/MatchEval-Guideline-LoRA-1226</code>, its pinned commit (<code>null</code> reads with the checkpoint alone)</td>
+<td>A LoRA adapter (<code>training.workup_notes train</code>) merged into a private copy of the checkpoint: a local directory, or a Hub repository pinned by <code>adapter_revision</code></td>
+</tr>
+<tr>
+<td><code>workup_note_decision_model.backend</code>, <code>device</code>, <code>dtype</code>, <code>token_budget</code>, <code>batch_size</code>, <code>set_size</code>, <code>compile</code>, <code>self_check</code></td>
+<td>as for <code>workup_decision_model</code></td>
+<td>The same meanings; with an adapter, the base checkpoint is self-checked before the adapter is merged</td>
+</tr>
+<tr>
+<td><code>workup_note_decision_model.keep_per_note</code></td>
+<td><code>true</code></td>
+<td>Each note's P(done) in the results (population reviews keep the five highest notes)</td>
+</tr>
+<tr>
+<td><code>workup_note_decision_model.cutoffs.done</code>, <code>cutoffs.not_done</code></td>
+<td><code>0.5</code>, <code>0.5</code></td>
+<td>The highest P(done) over the notes at or above <code>done</code>: documented as done; below <code>not_done</code>: not documented; between: unknown</td>
 </tr>
 </tbody>
 </table>
