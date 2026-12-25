@@ -1,4 +1,5 @@
-"""The analysis stage's ``report.md``: the run's methods and results in one self-contained document.
+"""The analysis stage's ``report.md``: the run's methods and results in one self-contained document (v8: with the
+guideline sections of ``guideline_report`` when the guideline stages are complete).
 
 User, 2026-12-25: "rewrite and regenerate report so it is more self-contained for a naive reader--including data
 sources, denominators, explanations of model inputs and outputs. think like a document i can refer to in isolation
@@ -24,11 +25,25 @@ from pathlib import Path
 import pandas as pd
 
 from . import definitions as d
-from .common import COHORT, KIND, MATCHING, OUTCOMES, SUMMARIES, TRIAL_COHORTS, TRIALS, completed_receipt, stage_dir
+from .common import (
+    COHORT,
+    GUIDELINES,
+    KIND,
+    MATCHING,
+    OUTCOMES,
+    SUMMARIES,
+    TREATMENT,
+    TRIAL_COHORTS,
+    TRIALS,
+    WORKUP,
+    completed_receipt,
+    stage_dir,
+)
 from .matching import QUESTION_CUTOFF
 
-#: The upstream stages whose receipts (settings and counts) the report reads; trial_cohorts is optional.
-RECEIPTS = (COHORT, SUMMARIES, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING)
+#: The upstream stages whose receipts (settings and counts) the report reads; trial_cohorts and the guideline stages
+#: (guidelines, workup, treatment) are optional.
+RECEIPTS = (COHORT, SUMMARIES, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, GUIDELINES, WORKUP, TREATMENT)
 
 FACTOR_TEXT = {
     "age_group": ("Age group", "Age on the timepoint's date: <50, 50 to <65, 65 to <75, 75 or older (Unknown when "
@@ -118,6 +133,11 @@ OUTPUT_FILES = {
     "enrollment_models.parquet": "the demographic model of every enrollment outcome in every denominator",
     "enrollment_rates.parquet": "enrollment rates by covariate level, for every outcome and denominator",
     "trial_centric.parquet": "the trial-centric counts per trial and year",
+    "treatment_concordance_models.parquet": "the treatment-concordance multinomial models: every term's RRR per "
+                                            "category with 95% CI, p and the fit's stability",
+    "treatment_concordance_rates.parquet": "treatment-concordance categories by covariate level",
+    "workup_models.parquet": "the workup item models: every term with OR, 95% CI, p and the fit's stability",
+    "workup_rates.parquet": "workup items done and completion by covariate level",
 }
 
 
@@ -148,6 +168,11 @@ def gather(root, out) -> dict:
             "enrollment_models": table("enrollment_models.parquet"),
             "enrollment_rates": table("enrollment_rates.parquet"),
             "trial_table": table("trial_centric.parquet"),
+            "concordance_models": table("treatment_concordance_models.parquet"),
+            "concordance_rates": table("treatment_concordance_rates.parquet"),
+            "workup_models": table("workup_models.parquet"),
+            "workup_rates": table("workup_rates.parquet"),
+            "files": [name for name in OUTPUT_FILES if (out / name).exists() or name == "report.md"],
             "software": {"statsmodels": statsmodels.__version__, "pandas": pd.__version__}}
 
 
@@ -325,7 +350,9 @@ def _key_results(ctx) -> list[str]:
         lines.append(f"- **Trial-centric:** of enrollees with a timepoint in the {_lookback(ctx)} days before "
                      f"enrolling, {_of(flagged, qualifying)} had been flagged as a reasonable match for that trial "
                      "before enrolling.")
-    return lines + [""]
+    from . import guideline_report
+
+    return lines + guideline_report.key_results(ctx) + [""]
 
 
 def _lookback(ctx) -> int:
@@ -810,6 +837,8 @@ def _trial_centric_results(ctx) -> list[str]:
 
 
 def _interpretation(ctx) -> list[str]:
+    from . import guideline_report
+
     return ["## 9. Points to keep in mind", "",
             "- Outcomes come from structured records only. New treatment does not include surgery or radiation, which "
             "the summary's call counts; trial enrollment relies on registrations and research plans, and an "
@@ -825,6 +854,7 @@ def _interpretation(ctx) -> list[str]:
             "- *Flagged after criteria* in the trial-centric view is a lower bound (section 4.4).",
             "- The covariates other than age and payer are the extract's current values, not values as of the "
             "timepoint.",
+            *guideline_report.caveats(ctx),
             "- The counts are not small-cell suppressed: suppress counts of 1-10 (and the cells that would reveal "
             "them) before publication.", ""]
 
@@ -832,7 +862,8 @@ def _interpretation(ctx) -> list[str]:
 def _provenance(ctx) -> list[str]:
     lines = ["## 10. Files and provenance", "",
              f"Run folder `{ctx['run']}`; report generated {ctx['generated']}. Files of the analysis folder:", ""]
-    lines += _table(["File", "Contents"], [(f"`{k}`", v) for k, v in OUTPUT_FILES.items()])
+    files = ctx.get("files") or list(OUTPUT_FILES)
+    lines += _table(["File", "Contents"], [(f"`{k}`", v) for k, v in OUTPUT_FILES.items() if k in files])
     rows = []
     for name in RECEIPTS:
         r = ctx["receipts"].get(name)
@@ -855,9 +886,11 @@ def render(ctx) -> str:
              "timepoint, how the outcomes and denominators are defined, how the models were fit, and the results. "
              "Aggregate counts only; research analysis of model outputs, not clinical decisions. Every definition "
              "below is the one the run used.", ""]
-    for part in (_key_results, lambda c: _design(), _sources, _cohort, _pipeline, _outcomes, _covariates,
-                 lambda c: _methods(), _treatment_results, _enrollment_results, _trial_centric_results,
-                 _interpretation, _provenance):
+    from . import guideline_report as g
+
+    for part in (_key_results, lambda c: _design(), _sources, _cohort, _pipeline, g.pipeline, _outcomes, g.outcomes,
+                 _covariates, lambda c: _methods(), g.methods, _treatment_results, _enrollment_results,
+                 _trial_centric_results, g.results, _interpretation, _provenance):
         lines += part(ctx)
     return "\n".join(lines).rstrip() + "\n"
 
