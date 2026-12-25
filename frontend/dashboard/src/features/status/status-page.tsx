@@ -4,8 +4,8 @@ import type { ReactNode } from "react";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { api } from "@/lib/api";
-import { isoWhen, when } from "@/lib/format";
+import { api, type DataDates } from "@/lib/api";
+import { dataDatesText, isoWhen, when } from "@/lib/format";
 
 import { LocalServerPanel } from "./local-server-panel";
 import { McpPanel } from "./mcp-panel";
@@ -14,6 +14,8 @@ import { ModelsPanel } from "./models-panel";
 interface Status {
   store: {
     built_at: number;
+    /** The trial data's own dates; absent from an older server. */
+    data_dates?: DataDates | null;
     build_seconds: number;
     counts: Record<string, unknown>;
     rules: { path: string; centers: { match?: string; groups?: string[]; error?: string }[] };
@@ -179,6 +181,9 @@ export function StatusPage() {
               Check now
             </Button>
           </Row>
+          {s.store.data_dates ? (
+            <Row label="Data">{dataDatesText(s.store.data_dates, s.store.built_at)}</Row>
+          ) : null}
           {s.store.error ? <Row label="Last rebuild error">{s.store.error}</Row> : null}
           <Row label="Counts">
             <code className="text-xs">{JSON.stringify(s.store.counts)}</code>

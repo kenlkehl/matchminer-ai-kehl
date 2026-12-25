@@ -17,6 +17,8 @@ def router(state: DashState) -> APIRouter:
         s = state.store
         settings = state.settings
         return {"mode": settings.mode, "tabs": state.tabs(),
+                # The trial data's own dates (listings, OA snapshot, extractions); built_at is the store's build.
+                "data_dates": s.get("data_dates"),
                 "built_at": s["built_at"], "counts": s["counts"], "higher_threshold_groups": s["higher_threshold_groups"],
                 "centers": [{"id": c["id"], "name": c["name"], "short_name": c["short_name"],
                              "trials": len(c["trial_ids"]), "cohorts": sum(len(g["cohort_ids"]) for g in c["groups"]),

@@ -43,7 +43,7 @@ from .core.cache import file_stamp, text_key
 from . import drugs as drug_catalog
 from . import grouping
 
-FORMAT = "mmai-dash-store-v2"  # v2: site_pi (a site-neutral name), center_short_name
+FORMAT = "mmai-dash-store-v3"  # v2: site_pi (a site-neutral name), center_short_name; v3: data_dates
 VERSIONS = ("protocol", "ctgov")
 VERSION_LABELS = {"protocol": "Protocol", "ctgov": "CT.gov"}
 # The trial table's fields the dashboard reads, by its own names. A site maps them to its database's columns
@@ -190,6 +190,23 @@ def _version_trial(directory: Path, version: str, trial_id: str, files: FileCach
 
 def _parquet_rows(directory: Path, version: str) -> dict:
     return {(version, trial_id): rows for trial_id, rows in read_run_cohorts(directory / version).items()}
+
+
+def _day(value) -> str | None:
+    """The YYYY-MM-DD of an ISO date or timestamp (text, or a pandas/datetime value); None for anything else."""
+    text = str(value if value is not None else "").strip()
+    return text[:10] if re.match(r"\d{4}-\d{2}-\d{2}", text) else None
+
+
+def data_dates(*, listings=(), extracted=(), snapshot: float | None = None) -> dict:
+    """The trial data's own dates, which the overview shows instead of the store's build time: the newest
+    ClinicalTrials.gov listing update in the trial tables (when the export was pulled, or just after), the first and
+    last day of the cohort extractions, and the day of the OA snapshot the trial details come from (its file's
+    modification time). Each is None when the data do not give it."""
+    days = sorted(filter(None, map(_day, listings)))
+    done = sorted(filter(None, map(_day, extracted)))
+    return {"listings_as_of": days[-1] if days else None, "extracted": [done[0], done[-1]] if done else None,
+            "oa_snapshot": time.strftime("%Y-%m-%d", time.localtime(snapshot)) if snapshot else None}
 
 
 def read_oa_trials(db_path: Path) -> dict[str, dict]:
@@ -355,7 +372,10 @@ class Builder:
         for center in centers.values():
             grouping.assign_groups(center, trials, cohorts, rules)
         ordered = sorted(centers.values(), key=lambda c: (-len(c["trial_ids"]), c["name"]))
+        dates = data_dates(extracted=[v["completed_at"] for t in trials.values() for v in t["versions"].values()],
+                           snapshot=self.sources.oa_db_file.stat().st_mtime)
         return {"format": FORMAT, "built_at": time.time(), "build_seconds": round(time.monotonic() - started, 2),
+                "data_dates": dates,
                 "signature": signature, "oa_db": str(self.sources.oa_db_file), "rules": {"path": str(self.sources.grouping), "centers": rules.describe()},
                 "centers": ordered, "trials": trials, "cohorts": cohorts,
                 "higher_threshold_groups": higher_threshold_groups(),

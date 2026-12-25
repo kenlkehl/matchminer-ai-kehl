@@ -274,8 +274,13 @@ def test_only_named_origins_may_frame_the_app(dash, tmp_path):
         DashSettings(mode="synthetic", store_dir=tmp_path / "s", device="cpu", frame_ancestors=("*",))
 
 
-def test_store_versions_centers_and_groups(dash_client, dash):
+def test_store_versions_centers_and_groups(dash_client, dash, trial_data):
     store = dash.store
+    # The trial data's own dates: the OA snapshot (its file's day) and the extractions' first and last day.
+    snapshot = time.strftime("%Y-%m-%d", time.localtime(Path(trial_data["db"]).stat().st_mtime))
+    assert store["data_dates"] == {"listings_as_of": None, "extracted": ["2026-11-11", "2026-11-11"],
+                                   "oa_snapshot": snapshot}
+    assert dash_client.get("/api/meta").json()["data_dates"] == store["data_dates"]
     t1, t2 = store["trials"]["NCT90000001"], store["trials"]["NCT90000002"]
     assert t1["primary_version"] == "protocol" and t1["cohort_ids"] == ["NCT90000001-cohort-0", "NCT90000001-cohort-1"]
     assert t1["versions"]["ctgov"]["cohort_ids"] == ["NCT90000001-ctgov-cohort-0"]  # kept for the details dialog
@@ -539,7 +544,7 @@ def test_a_round_being_copied_back_is_picked_up_once_whole(dash, dataset):
 
 def test_store_is_owner_only(dash, dash_settings):
     assert dash_settings.store_path.stat().st_mode & 0o077 == 0
-    assert json.loads(dash_settings.store_path.read_text())["format"] == "mmai-dash-store-v2"
+    assert json.loads(dash_settings.store_path.read_text())["format"] == "mmai-dash-store-v3"
 
 
 def test_decision_model_device_tries_gpu0(monkeypatch, tmp_path):
