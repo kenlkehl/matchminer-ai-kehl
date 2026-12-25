@@ -79,23 +79,24 @@ def recode_demographics(frame: pd.DataFrame) -> pd.DataFrame:
         ["White", "Black", "Asian", "Unknown"], "Other/multiple")
     hisp = _upper(frame.hispanic_ind)
     out["ethnicity"] = _select([hisp.eq("Y"), hisp.eq("N")], ["Hispanic", "Non-Hispanic"], "Unknown")
+    # English, else Non-English/unknown: another language, or unknown, declined or missing (user, 2026-12-25: alone,
+    # Unknown was 0.2% of timepoints with no enrollments, which separated every enrollment model).
     lang = _upper(frame.prim_lang_nm)
-    out["language"] = _select(
-        [lang.eq("ENGLISH"), lang.notna() & ~lang.str.startswith("UNKNOWN", na=False) & ~lang.isin(["", "DECLINED"])],
-        ["English", "Non-English"], "Unknown")
+    out["language"] = _select([lang.eq("ENGLISH")], ["English"], "Non-English/unknown")
     marital = _upper(frame.marital_status_nm)
     out["marital"] = _select(
         [marital.isin(["MARRIED/CIVIL UNION", "LIFE PARTNER"]),
          marital.notna() & ~marital.isin(["UNAVAILABLE", "DECLINED", ""])],
         ["Married/partnered", "Not married/partnered"], "Unknown")
-    # Registry payer at diagnosis: Medicaid (dual eligibility included), Medicare, uninsured, private; the rest
-    # (unknown, NOS-unknown, TRICARE, VA, military, IHS) Other/unknown.
+    # Registry payer at diagnosis: Medicaid (dual eligibility included), Medicare, private; the rest (uninsured,
+    # unknown, NOS-unknown, TRICARE, VA, military, IHS) Other/unknown. Uninsured joined Other/unknown (user,
+    # 2026-12-25): alone it had no enrollments on most trial lists, which separated those models.
     payer = _upper(frame.payer_at_dx)
     out["payer"] = _select(
         [payer.str.contains("UNKNOWN", na=False), payer.str.contains("MEDICAID", na=False),
-         payer.str.contains("MEDICARE", na=False), payer.str.startswith("NOT INSURED", na=False),
+         payer.str.contains("MEDICARE", na=False),
          payer.str.startswith("PRIVATE INS", na=False) | payer.isin(["INSURANCE, NOS"])],
-        ["Other/unknown", "Medicaid", "Medicare", "Uninsured", "Private"], "Other/unknown")
+        ["Other/unknown", "Medicaid", "Medicare", "Private"], "Other/unknown")
     miles = pd.to_numeric(frame.miles_from_longwood, errors="coerce")
     out["distance"] = pd.cut(miles, [-np.inf, 10, 25, 50, np.inf], right=False,
                              labels=["<10 mi", "10-24 mi", "25-49 mi", "50+ mi"]).astype("string").fillna("Unknown")
@@ -524,7 +525,7 @@ def build_analysis(root) -> dict:
     upstream = {"outcomes": receipt_id(root, OUTCOMES), "summaries": receipt_id(root, SUMMARIES),
                 "matching": receipt_id(root, MATCHING)}
     identity = {"definitions": d.as_identity(), "factors": FACTORS, "reference": REFERENCE, "upstream": upstream,
-                "analysis": "v5"}
+                "analysis": "v6"}
     out = stage_dir(root, ANALYSIS)
 
     def work():

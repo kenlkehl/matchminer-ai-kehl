@@ -189,11 +189,14 @@ def test_recode_demographics_levels():
     assert list(out.sex) == ["Female", "Male", "Female"]
     assert list(out.race) == ["White", "Other/multiple", "Unknown"]
     assert list(out.ethnicity) == ["Non-Hispanic", "Hispanic", "Unknown"]
-    assert list(out.language) == ["English", "Non-English", "Unknown"]
+    assert list(out.language) == ["English", "Non-English/unknown", "Non-English/unknown"]
     assert list(out.marital) == ["Married/partnered", "Not married/partnered", "Unknown"]
     assert list(out.distance) == ["<10 mi", "25-49 mi", "Unknown"]
     assert list(out.payer) == ["Private", "Medicaid", "Other/unknown"]
     assert list(out.portal) == ["Active", "Not active", "Unknown"]
+    # Uninsured is Other/unknown (user, 2026-12-25).
+    uninsured = analysis.recode_demographics(frame.assign(payer_at_dx=["Not insured", None, "Medicare"]))
+    assert list(uninsured.payer) == ["Other/unknown", "Other/unknown", "Medicare"]
 
 
 def test_two_by_two_and_clustered_logit():
