@@ -50,6 +50,7 @@ nav:
       - Config Loading: api/config.md
       - PDF Document OCR: api/documents.md
       - Trials to Cohorts: api/trials.md
+      - Trial Screening and Criteria Tags with the Decision Model: api/trial-tags-decision-model.md
       - Patient Summaries: api/patients.md
       - Structured Clinical Extraction: api/extraction.md
       - Extraction-Based Workup Checks: api/workup-queries.md

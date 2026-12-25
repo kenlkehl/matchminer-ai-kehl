@@ -34,7 +34,7 @@ config = load_preset("default")  # the same as load_default_preset()
 - **Sections with attributes:** `remote`, `embedding`, `trial`, `patient` and the other LLM sections are attributes of
   the returned `MMAIConfig` (`config.trial`, `config.llm_good_option`, ...).
 - **Sections read from `config.raw`:** `decision_model`, `workup_decision_model`, `workup_note_llm`,
-  `workup_note_decision_model`, `match_quality`, `exclusion_criteria`, `criteria_check`,
+  `workup_note_decision_model`, `trial_tags_decision_model`, `match_quality`, `exclusion_criteria`, `criteria_check`,
   `llm_criteria_check`, `guideline_treatment_check`, `good_option_prompt`, `good_option_check` and
   `good_option_checker`. Change them through
   `config.raw[...]`.
@@ -560,6 +560,19 @@ note is asked about each workup item on its own, and the patient-level answer is
 | `workup_note_decision_model.backend`, `device`, `dtype`, `token_budget`, `batch_size`, `set_size`, `compile`, `self_check` | as for `workup_decision_model` | The same meanings; with an adapter, the base checkpoint is self-checked before the adapter is merged |
 | `workup_note_decision_model.keep_per_note` | `true` | Each note's P(done) in the results (population reviews keep the five highest notes) |
 | `workup_note_decision_model.cutoffs.done`, `cutoffs.not_done` | `0.5`, `0.5` | The highest P(done) over the notes at or above `done`: documented as done; below `not_done`: not documented; between: unknown |
+
+## `trial_tags_decision_model`
+
+[Trial Screening and Criteria Tags with the Decision Model](../api/trial-tags-decision-model.md): the screen (does a
+trial evaluate a cancer treatment?) and the criteria-line tags (exclusion or inclusion; boilerplate or key) read from
+the decision model. Read from `config.raw["trial_tags_decision_model"]`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `model_name`, `revision` | `ksg-dfci/MatchEval-1226`, its pinned commit | The checkpoint; a Hub model's revision is required because its code runs |
+| `adapter`, `adapter_revision` | `null` (the questions zero-shot) | The trial-tags LoRA adapter (`training.trial_tags train`) merged into a private copy of the checkpoint: a local directory, or a Hub repository pinned by `adapter_revision` |
+| `backend`, `device`, `dtype`, `token_budget`, `batch_size`, `set_size`, `compile`, `self_check` | as for `workup_decision_model` | The same meanings; with an adapter, the base checkpoint is self-checked before the adapter is merged |
+| `cutoffs.cancer_treatment_trial`, `cutoffs.exclusion`, `cutoffs.boilerplate` | `0.5` each | P(yes) at or above the cutoff: a cancer treatment trial; an exclusion criterion (else inclusion); boilerplate (else a key criterion) |
 
 ## Decision-model cutoffs
 

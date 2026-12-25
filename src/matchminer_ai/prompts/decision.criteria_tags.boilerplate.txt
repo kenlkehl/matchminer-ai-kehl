@@ -1,0 +1,2 @@
+Is item [{number}] a boilerplate criterion, as defined above? When it is unclear, answer no.
+Item [{number}]: {item}
