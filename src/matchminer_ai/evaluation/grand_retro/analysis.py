@@ -18,6 +18,10 @@ enrolled (first enrollment on the trial in that year, among the cohort's patient
 enrolling, enrolled without being flagged, and enrolled with no qualifying timepoint.
 
 Model fits that fail (such as separation in small samples) are recorded, not raised.
+
+**Report.** ``report.md`` (``report.py``, v7): a self-contained account of the run's data sources, cohort,
+pipeline, outcomes, denominators, covariates, statistical methods and results, from the outputs above and
+the upstream stages' receipts.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ import numpy as np
 import pandas as pd
 
 from . import definitions as d
+from .report import write_report
 from .common import (
     ANALYSIS,
     MATCHING,
@@ -411,121 +416,29 @@ def trial_centric_table(root) -> pd.DataFrame:
     return table.sort_values(["year", "potentially_eligible"], ascending=[True, False]).reset_index(drop=True)
 
 
-# ------------------------------------------------------------------------------------------------- report
+# ------------------------------------------------------------------------------------------------- stage
 
 
-def _fmt(v, pct=False):
-    if v is None or (isinstance(v, float) and np.isnan(v)):
-        return "-"
-    return f"{100 * v:.1f}%" if pct else (f"{v:.3g}" if isinstance(v, float) else str(v))
-
-
-def _pretty(term: str) -> str:
-    """``C(race, Treatment(reference='White'))[T.Black]`` -> ``race: Black vs White`` (``:`` joins interactions)."""
-    import re
-
-    def one(t):
-        m = re.fullmatch(r"C\((\w+), Treatment\(reference='(.*)'\)\)\[T\.(.*)\]", t)
-        return f"{m.group(1)}: {m.group(3)} vs {m.group(2)}" if m else t
-    return " x ".join(one(t) for t in term.split(":"))
-
-
-def _or(v) -> str:
-    if v is None or np.isnan(v):
-        return "-"
-    return ">1000" if v > 1000 else ("<0.001" if v < 0.001 else f"{v:.2f}")
-
-
-def report(counts, treatment_summary, treatment_models, tests, enroll_summary, enroll_models, trial_table) -> str:
-    lines = ["# Grand retrospective (v23): results", "",
-             "Aggregate results only. Research analysis of model outputs; not clinical decisions.", ""]
-    lines += ["## Cohort", "", *[f"- {k}: {v}" for k, v in counts.items()], ""]
-    o = treatment_summary["overall"]
-    lines += ["## New treatment reasonable vs new treatment within 30 days", "",
-              f"Timepoints {o['n']}, patients {o['patients']}.", "",
-              "| | New treatment | None |", "|---|---|---|",
-              f"| Summary says Yes | {o['tp']} | {o['fp']} |", f"| Summary says No | {o['fn']} | {o['tn']} |", "",
-              f"Rate if Yes {_fmt(o['outcome_rate_if_yes'], True)}, if No {_fmt(o['outcome_rate_if_no'], True)}; "
-              f"sensitivity {_fmt(o['sensitivity'], True)}, specificity {_fmt(o['specificity'], True)}, "
-              f"PPV {_fmt(o['ppv'], True)}, NPV {_fmt(o['npv'], True)}.", ""]
-    ok = treatment_models[treatment_models.term.eq("ntr") & treatment_models.model.isin(["crude", "adjusted"])]
-    for r in ok.itertuples():
-        caveat = "" if r.stable else f" (unstable: {r.unstable_because})"
-        lines.append(f"- {r.model}: OR {r.odds_ratio:.2f} ({r.ci_low:.2f}-{r.ci_high:.2f}), p={r.p:.3g}{caveat}")
-    failed = treatment_models[treatment_models.get("error", pd.Series(dtype=object)).notna()] \
-        if "error" in treatment_models else pd.DataFrame()
-    if len(failed):
-        lines.append(f"- {len(failed)} model fit(s) failed (see treatment_models.parquet)")
-    if tests:
-        inter = treatment_models[treatment_models.model.eq("interactions")]
-        lines += ["", "Interaction of the call with each factor (joint Wald test, patient-clustered):", ""]
-        if len(inter) and "stable" in inter and not bool(inter.stable.iloc[0]):
-            lines += [f"**Not interpretable:** the interaction model is unstable ({inter.unstable_because.iloc[0]}; "
-                      f"{inter.events_per_parameter.iloc[0]:.1f} events per parameter).", ""]
-        lines += ["| Factor | Terms | chi2 | p |", "|---|---|---|---|"]
-        lines += [f"| {t['factor']} | {t['terms']} | {_fmt(t.get('chi2'))} | {_fmt(t.get('p'))} |" for t in tests]
-    lines += ["", "## Trial enrollment", ""]
-    for name, s in enroll_summary.items():
-        lines += [f"### Denominator: {name}", "", f"Timepoints {s['timepoints']}, patients {s['patients']}.", ""]
-        if s.get("lists"):
-            lines += ["Trials per timepoint among the top 30 open cohorts (the four specificity lists: reasonable "
-                      "cohorts that specifically require that dimension and that the patient meets):", "",
-                      "| Trial list | Timepoints with any | Median (IQR) trials | Mean |", "|---|---|---|---|"]
-            for k, v in s["lists"].items():
-                lines.append(f"| {LIST_LABELS[k]} | {v['with_any']} ({_fmt(v['fraction_with_any'], True)}) | "
-                             f"{_fmt(v['median'])} ({_fmt(v['q1'])}-{_fmt(v['q3'])}) | {_fmt(v['mean'])} |")
-            lines.append("")
-        lines += ["| Outcome | Events | Rate |", "|---|---|---|"]
-        for k, v in s.items():
-            if isinstance(v, dict) and "events" in v:
-                lines.append(f"| {k} | {v['events']} | {_fmt(v['rate'], True)} |")
-        lines.append("")
-        if s.get("enrolled_trial_ranks"):
-            heads = " | ".join(f"Top {t}" for t in RANK_THRESHOLDS)
-            lines += ["Where the enrolled trial ranked at the timepoint, among the cohorts open that day (TrialSpace; "
-                      f"the trial at its best cohort; the lists above use the top {d.TOP_K}). Pairs are timepoints "
-                      "and the trials enrolled on after them:", "",
-                      f"| Window | Pairs (patients, trials) | Not in pool | Not open | Ranked | {heads} | "
-                      "Median (IQR) cohort rank | Median trial rank | Median open cohorts (trials) |",
-                      "|---|---|---|---|---|" + "---|" * len(RANK_THRESHOLDS) + "---|---|---|"]
-            for window, v in s["enrolled_trial_ranks"].items():
-                tops = " | ".join(f"{v[f'top_{t}']}" for t in RANK_THRESHOLDS)
-                rank = "-" if v["median_cohort_rank"] is None else (
-                    f"{_fmt(v['median_cohort_rank'])} ({_fmt(v['q1_cohort_rank'])}-{_fmt(v['q3_cohort_rank'])})")
-                opened = "-" if v["median_open_cohorts"] is None else (
-                    f"{v['median_open_cohorts']:,.0f} ({v['median_open_trials']:,.0f})")
-                lines.append(f"| {window} | {v['pairs']} ({v['patients']}, {v['trials']}) | {v['not_in_pool']} | "
-                             f"{v['not_open']} | {v['ranked']} | {tops} | {rank} | {_fmt(v['median_trial_rank'])} | "
-                             f"{opened} |")
-            lines.append("")
-        primary = f"enrolled_any_{d.ENROLLMENT_DAYS}d"
-        m = enroll_models[(enroll_models.denominator == name) & (enroll_models.outcome == primary)] \
-            if len(enroll_models) else enroll_models
-        m = m[m.term.notna() & m.term.ne("Intercept")] if len(m) and "term" in m else m.iloc[0:0]
-        if len(m):
-            caveat = "" if bool(m.stable.iloc[0]) else f" Unstable ({m.unstable_because.iloc[0]}); not interpretable."
-            lines += [f"Demographic factors and {primary} (multivariable, patient-clustered).{caveat}", "",
-                      "| Term | OR (95% CI) | p |", "|---|---|---|"]
-            lines += [f"| {_pretty(r.term)} | {_or(r.odds_ratio)} ({_or(r.ci_low)} to {_or(r.ci_high)}) | {_fmt(r.p)} |"
-                      for r in m.itertuples()]
-            lines.append("")
-    if len(trial_table):
-        lines += ["## Trial-centric view (per trial and year)", ""]
-        for year, g in trial_table.groupby("year"):
-            tot = g.drop(columns=["trial_id", "year"]).sum()
-            lines += [f"### {year}", "", f"Trials {len(g)}; patient-trial pairs potentially eligible "
-                      f"{int(tot.potentially_eligible)} (after criteria {int(tot.potentially_eligible_after_criteria)});"
-                      f" enrolled {int(tot.enrolled)}: flagged before enrolling {int(tot.enrolled_and_flagged)}, not "
-                      f"flagged {int(tot.enrolled_not_flagged)}, no qualifying timepoint "
-                      f"{int(tot.enrolled_no_qualifying_timepoint)}.", ""]
-    return "\n".join(lines) + "\n"
+def cohort_description(frame) -> dict:
+    """Timepoints and patients of the analytic table: per patient, by year, and with each outcome (report 3, 8.1)."""
+    per = frame.groupby("patient_id").size()
+    flags = {"ntr": frame.ntr.fillna(False).astype(bool), "new_tx_30d": frame.new_tx_30d.astype(bool),
+             **{f"enrolled_any_{days}d": frame[f"enrolled_any_{days}d"].astype(bool)
+                for days in (d.ENROLLMENT_DAYS, d.ENROLLMENT_SENSITIVITY_DAYS)}}
+    return {"timepoints": len(frame), "patients": int(frame.patient_id.nunique()),
+            "timepoints_per_patient": {"median": float(per.median()), "q1": float(per.quantile(.25)),
+                                       "q3": float(per.quantile(.75)), "min": int(per.min()), "max": int(per.max())},
+            "timepoints_by_year": {str(int(y)): int(n) for y, n in frame.year.value_counts().sort_index().items()},
+            "carried_forward": int(frame.carried_forward.fillna(False).astype(bool).sum()),
+            "timepoints_with": {k: int(v.sum()) for k, v in flags.items()},
+            "patients_with": {k: int(frame.patient_id[v].nunique()) for k, v in flags.items()}}
 
 
 def build_analysis(root) -> dict:
     upstream = {"outcomes": receipt_id(root, OUTCOMES), "summaries": receipt_id(root, SUMMARIES),
                 "matching": receipt_id(root, MATCHING)}
     identity = {"definitions": d.as_identity(), "factors": FACTORS, "reference": REFERENCE, "upstream": upstream,
-                "analysis": "v6"}
+                "analysis": "v7"}
     out = stage_dir(root, ANALYSIS)
 
     def work():
@@ -546,11 +459,11 @@ def build_analysis(root) -> dict:
         write_parquet(e_rates.astype({"level": str}) if len(e_rates) else e_rates, out / "enrollment_rates.parquet")
         write_parquet(trial_table, out / "trial_centric.parquet")
         factor_counts = {f: {str(k): int(v) for k, v in frame[f].value_counts().items()} for f in FACTORS}
-        summary = {"treatment": t_summary, "interaction_tests": tests, "enrollment": e_summary,
-                   "factor_levels": factor_counts}
+        summary = {"cohort": cohort_description(frame), "treatment": t_summary, "interaction_tests": tests,
+                   "enrollment": e_summary, "factor_levels": factor_counts}
         write_json(summary, out / "summary.json")
         counts = {"timepoints": len(frame), "patients": int(frame.patient_id.nunique())}
-        (out / "report.md").write_text(report(counts, t_summary, t_models, tests, e_summary, e_models, trial_table))
+        write_report(root, out)
         return (["analytic_table.parquet", "treatment_models.parquet", "enrollment_models.parquet",
                  "enrollment_rates.parquet", "trial_centric.parquet", "summary.json", "report.md"],
                 {**counts, "treatment_2x2": t_summary["overall"]})

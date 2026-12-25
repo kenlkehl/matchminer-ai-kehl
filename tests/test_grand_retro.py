@@ -511,3 +511,75 @@ def test_batch_workers_exit_when_their_run_is_killed():
     if not gone(worker):
         os.kill(worker, signal.SIGKILL)
         pytest.fail("the batch worker outlived its run")
+
+
+def test_report_renders_a_self_contained_account():
+    # Synthetic analytic table through the real models; the report must explain and number every part.
+    from matchminer_ai.evaluation.grand_retro import report
+
+    rng = np.random.default_rng(5)
+    n = 3000
+    frame = pd.DataFrame({"patient_id": rng.integers(0, 600, n).astype(str), "year": rng.choice([2025, 2026], n),
+                          "carried_forward": rng.random(n) < 0.01})
+    frame["timepoint_id"] = [f"{p}_{i:04d}" for i, p in enumerate(frame.patient_id)]
+    frame["ntr"] = pd.array(rng.random(n) < 0.25, dtype="boolean")
+    frame["new_tx_30d"] = rng.random(n) < np.where(frame.ntr, 0.3, 0.05)
+    levels = {"age_group": ["<50", "50-64", "65-74", "75+"], "sex": ["Female", "Male"],
+              "race": ["White", "Black", "Asian"], "ethnicity": ["Non-Hispanic", "Hispanic"],
+              "language": ["English", "Non-English/unknown"], "marital": ["Married/partnered", "Not married/partnered"],
+              "payer": ["Private", "Medicare", "Medicaid", "Other/unknown"], "distance": ["<10 mi", "10-24 mi"],
+              "portal": ["Active", "Not active"]}
+    for f, values in levels.items():
+        frame[f] = rng.choice(values, n)
+    for days in (30, 90):
+        frame[f"enrolled_any_{days}d"] = frame.new_tx_30d & (rng.random(n) < (0.3 if days == 30 else 0.4))
+        for k in analysis.LIST_LABELS:
+            frame[f"enrolled_on_{k}_{days}d"] = frame[f"enrolled_any_{days}d"] & (rng.random(n) < 0.5)
+    for k in analysis.LIST_LABELS:
+        frame[f"n_{k}_trials"] = rng.integers(0, 10, n)
+        frame[f"any_{k}_trial"] = frame[f"n_{k}_trials"] > 0
+    t_models, t_summary, tests = analysis.treatment_analysis(frame)
+    e_models, e_rates, e_summary = analysis.enrollment_analysis(frame)
+    e_summary["all"]["enrolled_trial_ranks"] = {"30d": {
+        "pairs": 50, "timepoints": 40, "patients": 30, "trials": 20, "not_in_pool": 2, "not_open": 3, "ranked": 45,
+        "in_candidates": 25, "top_30": 25, "top_100": 35, "top_300": 44, "median_cohort_rank": 26.0,
+        "q1_cohort_rank": 9.0, "q3_cohort_rank": 85.0, "median_trial_rank": 19.0, "median_open_cohorts": 1650.0,
+        "median_open_trials": 750.0}}
+    trial_table = pd.DataFrame({"trial_id": ["NCT1", "NCT2"], "year": [2025, 2025], "potentially_eligible": [40, 10],
+                                "potentially_eligible_after_criteria": [20, 5],
+                                "enrolled_with_qualifying_timepoint": [4, 1],
+                                "enrolled_and_flagged": [3, 1], "enrolled_not_flagged": [1, 0],
+                                "enrolled_and_flagged_after_criteria": [2, 0], "patients_ranked": [500, 300],
+                                "enrolled": [5, 1], "enrolled_no_qualifying_timepoint": [1, 0]})
+    receipts = {
+        "cohort": {"identity": {"sample": 600, "seed": 23, "inputs": {"clinical": "1:1"}},
+                   "content": {"patients_in_window": 1000, "patients_selected": 600, "notes": 9000,
+                               "notes_by_source": {"clinical": 5000, "imaging": 3000, "path": 1000}}},
+        "summaries": {"identity": {"llm": {"model": "an-llm"}, "summary": {"chunk_size": 50000,
+                                                                          "reasoning_effort": "xhigh"}},
+                      "content": {"batches": [{"carried_forward": 3, "chunks": 3100}]}},
+        "outcomes": {"identity": {"inputs": {"protocol_enrollment": "1:1"}},
+                     "content": {"timepoints": n, "new_tx_30d": 300,
+                                 "enrollment_events_by_source": {"registration": 9}}},
+        "trials": {"content": {"protocols": 50, "trials": 45, "universe_trials": 30,
+                               "protocol_window_sources": {"accrual_dates": 40, "ctgov_window": 10}}},
+        "trial_cohorts": None,
+        "matching": {"identity": {"models": {"trialspace": ["ts", "0123456789"], "matcheval": ["me", "abcdef0123"]},
+                                  "lookback_days": 90}, "content": {"cohorts": 70}, "receipt_id": "r" * 64}}
+    ctx = {"run": "synthetic", "generated": "2026-12-25", "receipts": receipts,
+           "summary": {"cohort": analysis.cohort_description(frame), "treatment": t_summary,
+                       "interaction_tests": tests, "enrollment": e_summary},
+           "treatment_models": t_models, "enrollment_models": e_models, "enrollment_rates": e_rates,
+           "trial_table": trial_table, "software": {"statsmodels": "x", "pandas": "y"}}
+    text = report.render(ctx)
+    for heading in ("## Key results", "## 2. Data sources", "## 3. Patients and timepoints", "### 4.3 Trial matching",
+                    "## 5. Outcomes", "## 6. Covariates", "## 7. Statistical analysis", "### 8.2", "### 8.4a",
+                    "### 8.5", "### 8.6", "### 8.7", "## 9.", "## 10."):
+        assert heading in text, heading
+    o = t_summary["overall"]
+    assert f"| Yes | {o['tp']:,} | {o['fp']:,} |" in text
+    assert "Primary language: Non-English/unknown vs English" in text      # model terms read as words
+    assert "me (revision abcdef01)" in text and "4 of 5 (80.0%)" in text     # model ids; flagged before enrolling
+    import re
+
+    assert "C(" not in text and not re.search(r"\bnan\b|\bNone\b", text)
