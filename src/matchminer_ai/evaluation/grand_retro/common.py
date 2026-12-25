@@ -24,8 +24,9 @@ COHORT, SUMMARIES, EXTRACTION, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, ANALYS
     "cohort", "summaries", "extraction", "outcomes", "trials", "trial_cohorts", "matching", "analysis")
 GUIDELINES, WORKUP, TREATMENT, FIDELITY_TRIALS, FIDELITY_GUIDELINES = (
     "guidelines", "workup", "treatment", "fidelity_trials", "fidelity_guidelines")
+ENROLLED_RERANK = "enrolled_rerank"
 STAGES = (COHORT, SUMMARIES, EXTRACTION, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, ANALYSIS, GUIDELINES, WORKUP,
-          TREATMENT, FIDELITY_TRIALS, FIDELITY_GUIDELINES)
+          TREATMENT, FIDELITY_TRIALS, FIDELITY_GUIDELINES, ENROLLED_RERANK)
 LLM_STAGES = (SUMMARIES, EXTRACTION, TRIAL_COHORTS)
 KIND = "grand-retro-{}"
 VERSION = "mmai-grand-retro-v1"
