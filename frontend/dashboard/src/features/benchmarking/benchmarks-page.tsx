@@ -27,6 +27,7 @@ export function BenchmarksPage() {
   const data = runs.data;
   const fidelity = data?.runs.filter((r) => r.kind === "fidelity") ?? [];
   const judge = data?.runs.filter((r) => r.kind === "judge") ?? [];
+  const concordance = data?.runs.filter((r) => r.kind === "concordance") ?? [];
   return (
     <div className="flex flex-col gap-8">
       <PageHeader title="Benchmarking">
@@ -59,6 +60,18 @@ export function BenchmarksPage() {
               <p className="text-sm text-gray-500">No fidelity runs.</p>
             )}
           </section>
+          {concordance.length ? (
+            <section className="flex flex-col gap-2">
+              <h2 className="text-lg font-semibold">Guideline concordance</h2>
+              <p className="text-sm text-gray-600">
+                Grand retrospective runs: the workup documented before treatment decisions and
+                whether the treatments started were among the matched NCCN guideline space&apos;s
+                options (aggregates, small cells suppressed), with the workup LoRA&apos;s fidelity
+                to the workup labels.
+              </p>
+              <ConcordanceRuns runs={concordance} />
+            </section>
+          ) : null}
           <section className="flex flex-col gap-2">
             <h2 className="text-lg font-semibold">LLM as judge</h2>
             <p className="text-sm text-gray-600">
@@ -102,7 +115,12 @@ function FidelityRuns({ runs }: { runs: RunRow[] }) {
                 >
                   {run.name}
                 </Link>
-                <p className="text-xs text-gray-500">{run.folder}</p>
+                <p className="text-xs text-gray-500">
+                  {run.folder}
+                  {run.grand_retro
+                    ? ` · grand retrospective, ${run.grand_retro === "trials" ? "trial matching" : "NCCN guideline spaces"}`
+                    : ""}
+                </p>
               </TableCell>
               <TableCell>
                 {total ? (
@@ -124,6 +142,59 @@ function FidelityRuns({ runs }: { runs: RunRow[] }) {
             </TableRow>
           );
         })}
+      </TableBody>
+    </Table>
+  );
+}
+
+const CONCORDANCE_STAGES: [string, string][] = [
+  ["guidelines", "spaces"],
+  ["workup", "workup"],
+  ["treatment", "treatment"],
+];
+
+function ConcordanceRuns({ runs }: { runs: RunRow[] }) {
+  return (
+    <Table variant="list">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Run</TableHead>
+          <TableHead>Stages</TableHead>
+          <TableHead>Workup LoRA</TableHead>
+          <TableHead>Updated</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {runs.map((run) => (
+          <TableRow key={run.id}>
+            <TableCell>
+              <Link
+                to="/benchmarking/concordance/$runId"
+                params={{ runId: run.id }}
+                className="link font-medium"
+              >
+                {run.name}
+              </Link>
+              <p className="text-xs text-gray-500">{run.folder}</p>
+            </TableCell>
+            <TableCell>
+              <div className="flex flex-wrap gap-1">
+                {CONCORDANCE_STAGES.map(([stage, label]) => (
+                  <Badge key={stage} variant={run.stages?.[stage] ? "secondary" : "outline"}>
+                    {label}
+                    {run.stages?.[stage] ? "" : ": not yet"}
+                  </Badge>
+                ))}
+              </div>
+            </TableCell>
+            <TableCell className="whitespace-nowrap text-gray-600">
+              {run.evaluations
+                ? `${String(run.evaluations)} evaluation${run.evaluations === 1 ? "" : "s"}`
+                : "not yet evaluated"}
+            </TableCell>
+            <TableCell className="whitespace-nowrap text-gray-600">{stamp(run.updated)}</TableCell>
+          </TableRow>
+        ))}
       </TableBody>
     </Table>
   );

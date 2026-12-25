@@ -22,7 +22,10 @@ from matchminer_ai.population.prepare import (
 
 COHORT, SUMMARIES, EXTRACTION, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, ANALYSIS = (
     "cohort", "summaries", "extraction", "outcomes", "trials", "trial_cohorts", "matching", "analysis")
-STAGES = (COHORT, SUMMARIES, EXTRACTION, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, ANALYSIS)
+GUIDELINES, WORKUP, TREATMENT, FIDELITY_TRIALS, FIDELITY_GUIDELINES = (
+    "guidelines", "workup", "treatment", "fidelity_trials", "fidelity_guidelines")
+STAGES = (COHORT, SUMMARIES, EXTRACTION, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, ANALYSIS, GUIDELINES, WORKUP,
+          TREATMENT, FIDELITY_TRIALS, FIDELITY_GUIDELINES)
 LLM_STAGES = (SUMMARIES, EXTRACTION, TRIAL_COHORTS)
 KIND = "grand-retro-{}"
 VERSION = "mmai-grand-retro-v1"
@@ -95,7 +98,9 @@ def write_parquet(frame: pd.DataFrame, path) -> Path:
 
 
 def write_json(obj, path) -> Path:
+    """``obj`` as JSON at ``path`` (owner-only, atomically), its folder made if missing (the fidelity stages' metrics/)."""
     path = Path(path)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(obj, indent=2, default=str) + "\n")
     os.chmod(tmp, 0o600)

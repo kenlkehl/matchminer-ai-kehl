@@ -114,6 +114,26 @@ TrialSpace model and says so on Data and models if they differ.
     a larger count hidden alongside them as *, and a group with fewer than 11 patients shows n<11.
   - Synthetic patients have no demographics, so a synthetic run's PDF says so instead; synthetic mode never reads
     the extract.
+  - The grand retrospective's `fidelity_trials` and `fidelity_guidelines` stages
+    (`evaluation.grand_retro.fidelity`) are fidelity runs too, found inside the run folder. Their pages name the
+    rankers as the stages do (B: TrialSpace order; D: TrialSpace's top 30 candidates, or top 20 guideline spaces,
+    reranked by MatchEval's composite match score, as in the app), show only the workflows a run has, the guideline
+    run's retrieval at the top 1 beside its top 5, the per-criterion rows restricted to MatchEval-reasonable pairs,
+    and the label and candidate folders' receipts. They have no Table 1 or PDF export (the grand retrospective's
+    Table 1 is its `table1` stage).
+  - **Guideline concordance** (real mode): a grand retrospective run folder whose `guidelines`, `workup` or
+    `treatment` stage has written its `counts.json` (`evaluation.grand_retro.guidelines`). Its page
+    (`GET /api/benchmarks/concordance/{run_id}`) shows aggregates only: the share of timepoints whose top NCCN space
+    is a match and the matched timepoints by disease; workup completion before treatment decisions (by guideline,
+    by item with at least 20 checks, and the distribution of completion per decision point); the treatment
+    check's verdicts, concordance (listed, or listed with conditions the summary does not settle, among verdicts
+    other than too vague) overall and by guideline, and the treatment options most often matched (catalog names);
+    and **Workup LoRA distillation fidelity**, each `training.workup_notes evaluate` result in
+    `workup/label_data/metrics_<tag>.json` (per question and per patient item: AUROC, average precision, agreement,
+    precision and recall), or "not yet evaluated". The tables are read column by column, never the patient,
+    timepoint or note IDs, the treatment given, the LLM's reasons or the notes, and the stages' `report.md` files
+    are not served. Small cells are suppressed as in Table 1: counts of 1 to 10 show as <11, a larger count hidden
+    alongside them as *, and a row with fewer than 11 decision points shows no metrics.
 - **How this works:** how the models are trained and fit together at run time, and the structured extraction data
   model (see [How this works](#how-this-works) below).
 - **Data and models** (the last tab): the data sources, the TrialSpace round, the decision model, background jobs and

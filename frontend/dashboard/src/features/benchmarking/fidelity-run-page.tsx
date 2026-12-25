@@ -41,9 +41,11 @@ import type {
   FidelityJob,
   FidelityMetrics,
   FidelityRun,
+  GrandRetro,
   MeanInterval,
   PipelineRow,
   RankerDecision,
+  RetrievalMetrics,
   Share,
   StageReceipt,
   Table1Cell,
@@ -100,6 +102,108 @@ function denominatorLabel(ranker: string, k: number | null): string {
     return `D: TrialSpace top ${k === null ? "K" : String(k)} reranked by the composite match score (as in the app)`;
   return ranker;
 }
+
+/** Per-criterion rows restricted to the lines of MatchEval-reasonable pairs (grand retrospective). */
+const REASONABLE_SUFFIX = " - MatchEval-reasonable pairs";
+
+/** A question family's label; unknown families keep their own name. */
+function familyLabel(family: string): string {
+  if (family.endsWith(REASONABLE_SUFFIX)) {
+    const base = family.slice(0, -REASONABLE_SUFFIX.length);
+    return `${FAMILY_LABELS[base] ?? base} (MatchEval-reasonable pairs)`;
+  }
+  return FAMILY_LABELS[family] ?? family;
+}
+
+/** How a run names its rankers, workflows and decision scopes: the retro_fidelity runs' names, or the grand
+ * retrospective's (evaluation/grand_retro/fidelity.py: B = TrialSpace order, D = MatchEval's composite rerank). */
+interface Naming {
+  rankers: [string, string][];
+  short: Record<string, string>;
+  workflows: [string, string][];
+  scopes: [DecisionScope, string][];
+  denominator: (ranker: string, k: number | null) => string;
+  grand: GrandRetro | null;
+}
+
+const SCOPES: [DecisionScope, string][] = [
+  ["pooled", "Both workflows pooled"],
+  ["patient_centric", "Trials for a patient"],
+  ["trial_centric", "Patients for a trial"],
+];
+
+const RETRO_NAMING: Naming = {
+  rankers: RANKERS,
+  short: SHORT,
+  workflows: WORKFLOWS,
+  scopes: SCOPES,
+  denominator: denominatorLabel,
+  grand: null,
+};
+
+/** A grand retrospective stage: from the server, or from metrics that name their source. */
+function grandOf(run: FidelityRun): GrandRetro | null {
+  if (run.grand_retro) return run.grand_retro;
+  if (run.metrics?.source !== "grand_retro") return null;
+  return {
+    kind: run.metrics.retrieval_top1 ? "guidelines" : "trials",
+    folder: "",
+    top: 20,
+    candidates: null,
+  };
+}
+
+function namingOf(run: FidelityRun): Naming {
+  const grand = grandOf(run);
+  if (!grand) return RETRO_NAMING;
+  const depth = grand.candidates === null ? "K" : String(grand.candidates);
+  const top = String(grand.top);
+  const short = { trialspace_round2: "B", trialspace_round2_composite: "D" };
+  if (grand.kind === "guidelines") {
+    return {
+      rankers: [
+        ["trialspace_round2", `B: TrialSpace order of the top ${depth} guideline spaces`],
+        [
+          "trialspace_round2_composite",
+          "D: the same spaces reranked by MatchEval's composite match score (rank 1 = the top space)",
+        ],
+      ],
+      short,
+      workflows: [["patient_centric", "Guideline spaces for a timepoint"]],
+      scopes: [
+        ["pooled", "Pooled (clustered by patient)"],
+        ["patient_centric", "Per timepoint"],
+      ],
+      denominator: (r) =>
+        r === "trialspace_round2"
+          ? `B: TrialSpace top ${depth} spaces`
+          : r === "trialspace_round2_composite"
+            ? `D: top ${depth} spaces reranked by the composite match score`
+            : r,
+      grand,
+    };
+  }
+  return {
+    rankers: [
+      ["trialspace_round2", `B: TrialSpace order (top ${top} of ${depth})`],
+      [
+        "trialspace_round2_composite",
+        `D: TrialSpace top ${depth} reranked by MatchEval's composite match score (as in the app)`,
+      ],
+    ],
+    short,
+    workflows: WORKFLOWS,
+    scopes: SCOPES,
+    denominator: (r) =>
+      r === "trialspace_round2"
+        ? `B: TrialSpace top ${top}`
+        : r === "trialspace_round2_composite"
+          ? `D: TrialSpace top ${depth} reranked by the composite match score (as in the app)`
+          : r,
+    grand,
+  };
+}
+
 const BANDS = ["1-20", "21-50", "51-80", "81-100"];
 /** Rank bands of the retriever's list: an ordinal blue ramp, nearest ranks darkest (validated --ordinal). */
 const BAND_COLORS = ["#0d366b", "#1c5cab", "#3987e5", "#86b6ef"];
@@ -109,16 +213,33 @@ export function FidelityRunPage() {
   const { runId } = route.useParams();
   const query = useQuery(fidelityOptions(runId));
   const run = query.data;
+  const naming = run ? namingOf(run) : RETRO_NAMING;
+  const grand = naming.grand;
+  const title = grand
+    ? `Distillation fidelity: grand retrospective, ${grand.kind === "trials" ? "trial matching" : "NCCN guideline spaces"}${grand.folder ? ` (${grand.folder})` : ""}`
+    : `Distillation fidelity: ${run?.name ?? ""}`;
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-3">
         <BackToRuns />
-        <PageHeader title={`Distillation fidelity: ${run?.name ?? ""}`}>
-          <p>
-            How closely the distilled models (TrialSpace retrieval, its rerank by the decision
-            model, and the decision model's questions) reproduce the teacher model's labels on real
-            patients. The reference is the teacher's labels, not a clinician's review.
-          </p>
+        <PageHeader title={title}>
+          {grand ? (
+            <p>
+              How closely MatchEval (the decision model) and TrialSpace retrieval reproduce the
+              teacher&apos;s (Nemotron&apos;s) labels on the grand retrospective&apos;s own
+              candidates: real patients, one sampled timepoint each,{" "}
+              {grand.kind === "trials"
+                ? "against the trial cohorts open that day and, trial-centric, the patients for sampled cohort-years"
+                : "against the NCCN guideline spaces the workup and treatment checks use"}
+              . The reference is the teacher&apos;s labels, not a clinician&apos;s review.
+            </p>
+          ) : (
+            <p>
+              How closely the distilled models (TrialSpace retrieval, its rerank by the decision
+              model, and the decision model's questions) reproduce the teacher model's labels on
+              real patients. The reference is the teacher's labels, not a clinician's review.
+            </p>
+          )}
           {run ? (
             <p>
               {run.updated ? `Status updated ${stamp(run.updated)}.` : null}
@@ -126,7 +247,7 @@ export function FidelityRunPage() {
             </p>
           ) : null}
         </PageHeader>
-        {run?.metrics ? <ExportResults run={run} /> : null}
+        {run?.metrics && !grand ? <ExportResults run={run} /> : null}
       </div>
       {query.isPending ? (
         <Spinner className="size-6" />
@@ -134,15 +255,20 @@ export function FidelityRunPage() {
         <p className="text-sm text-red-700">{query.error.message}</p>
       ) : run ? (
         <>
-          <Stages run={run} />
+          <Stages run={run} grand={grand !== null} />
           {run.metrics ? (
-            <Results metrics={run.metrics} kBinding={run.k_binding} k={retrieverDepth(run)} />
+            <Results
+              metrics={run.metrics}
+              kBinding={run.k_binding}
+              k={grand ? grand.candidates : retrieverDepth(run)}
+              naming={naming}
+            />
           ) : (
             <p className="text-sm text-gray-600">
               The results appear here when the metrics stage has run.
             </p>
           )}
-          {run.metrics ? <Table1Section runId={run.id} /> : null}
+          {run.metrics && !grand ? <Table1Section runId={run.id} /> : null}
           <Notes run={run} />
         </>
       ) : null}
@@ -358,7 +484,14 @@ function Table1Section({ runId }: { runId: string }) {
 
 // --------------------------------------------------------------------------- stages
 
-/** The stage receipt a job writes (benchmarking.py FIDELITY_STAGES); the embedding jobs have none here. */
+/** The stage receipt a job writes (benchmarking.py FIDELITY_STAGES); the embedding jobs have none here. A grand
+ * retrospective stage's criteria sample is in candidates_criteria/, and its own receipt ("run") stands for metrics. */
+function receiptOf(run: FidelityRun, job: string, grand: boolean): StageReceipt | undefined {
+  if (grand && job === "criteria_sample") return run.stages.candidates_criteria;
+  if (grand && job === "metrics") return run.stages.metrics ?? run.stages.run;
+  return run.stages[receiptKey(job)];
+}
+
 function receiptKey(job: string): string {
   if (job === "retrieve") return "retrieval";
   const m = /^(decide|label)_(.+)$/.exec(job);
@@ -377,6 +510,10 @@ function stageLabel(job: string): string {
     lists_c: "Lists (c): decision rerank",
     lists_d: "Lists (d): composite rerank",
     metrics: "Metrics",
+    lists: "Candidate lists",
+    criteria_sample: "Criteria line sample",
+    label_match: "Teacher labels: match questions",
+    label_criteria: "Teacher labels: criteria lines",
   };
   if (fixed[job]) return fixed[job];
   let m = /^embed_(.+)_(patients|cohorts)$/.exec(job);
@@ -420,7 +557,7 @@ function took(job: FidelityJob, now: number): string {
   return job.finished ? duration(job.finished - job.started) : "";
 }
 
-function Stages({ run }: { run: FidelityRun }) {
+function Stages({ run, grand }: { run: FidelityRun; grand: boolean }) {
   const jobs = Object.entries(run.jobs);
   const counts: Record<string, number> = {};
   for (const [, job] of jobs) counts[job.state] = (counts[job.state] ?? 0) + 1;
@@ -480,7 +617,7 @@ function Stages({ run }: { run: FidelityRun }) {
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-gray-600">{took(job, now)}</TableCell>
                 <TableCell>
-                  <Receipt receipt={run.stages[receiptKey(name)]} />
+                  <Receipt receipt={receiptOf(run, name, grand)} />
                 </TableCell>
               </TableRow>
             ))}
@@ -548,14 +685,27 @@ function retrieverDepth(run: FidelityRun): number | null {
   return typeof k === "number" ? k : null;
 }
 
+/** Retrieval at other depths (``retrieval_top<k>``, the grand retrospective's guideline run), deepest first. */
+function otherRetrievals(metrics: FidelityMetrics): RetrievalMetrics[] {
+  const out: RetrievalMetrics[] = [];
+  for (const [key, value] of Object.entries(metrics)) {
+    if (/^retrieval_top\d+$/.test(key) && value && typeof value === "object" && "table" in value) {
+      out.push(value as RetrievalMetrics);
+    }
+  }
+  return out.sort((a, b) => b.top - a.top);
+}
+
 function Results({
   metrics,
   kBinding,
   k,
+  naming,
 }: {
   metrics: FidelityMetrics;
   kBinding: FidelityRun["k_binding"];
   k: number | null;
+  naming: Naming;
 }) {
   const byRanker = metrics.decision?.by_ranker;
   return (
@@ -566,16 +716,45 @@ function Results({
           full={metrics.full_pipeline}
           kBinding={kBinding}
           k={k}
+          naming={naming}
         />
       ) : null}
+      {otherRetrievals(metrics).map((retrieval) => (
+        <Retrieval
+          key={retrieval.top}
+          retrieval={retrieval}
+          full={undefined}
+          kBinding={null}
+          k={k}
+          naming={naming}
+          rankers={false}
+        />
+      ))}
       {metrics.decision ? (
-        <Decision decision={metrics.decision} criteriaSample={metrics.criteria_sample} />
+        <Decision
+          decision={metrics.decision}
+          criteriaSample={metrics.criteria_sample}
+          naming={naming}
+        />
       ) : null}
       {byRanker && Object.keys(byRanker).length ? (
-        <DecisionByRanker byRanker={byRanker} k={k} criteriaSample={metrics.criteria_sample} />
+        <DecisionByRanker
+          byRanker={byRanker}
+          k={k}
+          criteriaSample={metrics.criteria_sample}
+          naming={naming}
+        />
       ) : null}
     </>
   );
+}
+
+/** "persons (trials for a patient) or trials (patients for a trial)": a cluster-bootstrap run's clusters. */
+function clusterText(clusters: Record<string, string>, naming: Naming): string {
+  return naming.workflows
+    .filter(([w]) => clusters[w])
+    .map(([w, title]) => `${clusters[w] ?? ""}s (${title.replace(/ \(.*\)$/, "").toLowerCase()})`)
+    .join(" or ");
 }
 
 function Retrieval({
@@ -583,12 +762,25 @@ function Retrieval({
   full,
   kBinding,
   k,
+  naming,
+  rankers = true,
 }: {
-  retrieval: NonNullable<FidelityMetrics["retrieval"]>;
+  retrieval: RetrievalMetrics;
   full: FidelityMetrics["full_pipeline"];
   kBinding: FidelityRun["k_binding"];
   k: number | null;
+  naming: Naming;
+  /** Define the rankers (once a page: a second retrieval section at another depth does not repeat them). */
+  rankers?: boolean;
 }) {
+  // A grand retrospective run shows only the workflows it has (the guideline run has no trial-centric queries).
+  const workflows = naming.grand
+    ? naming.workflows.filter(([w]) =>
+        Object.keys(retrieval.table).some((key) => key.startsWith(`${w}/`)),
+      )
+    : naming.workflows;
+  const clusters =
+    naming.grand && retrieval.clusters ? clusterText(retrieval.clusters, naming) : "";
   const top = retrieval.top;
   const rows = Object.values(retrieval.table);
   const scoreDomain = domainOf(
@@ -610,21 +802,36 @@ function Retrieval({
           P@{top}: the share of each query's top {top} that the teacher judged a reasonable match,
           over the list's labeled pairs (unlabeled pairs are counted beside it). Mean score: the
           teacher's 0–6 match score of the list, from its yes/no answers: 0 unless the pair is
-          reasonable, else 1 + cancer type + burden + treatment history + 2 × biomarker. 95%
-          intervals bootstrap the queries; paired differences resample the same queries.
+          reasonable, else 1 + cancer type + burden + treatment history + 2 × biomarker.{" "}
+          {clusters
+            ? `95% intervals bootstrap clusters of queries, ${clusters}; paired differences resample the same clusters.`
+            : "95% intervals bootstrap the queries; paired differences resample the same queries."}
+          {naming.grand?.kind === "guidelines" && top === 1
+            ? " At the top 1, P@1 is the share of timepoints whose first space the teacher judged reasonable."
+            : ""}
           {full
             ? " These ranker comparisons cover the seeded comparison queries; the full pipeline's table covers every query."
             : ""}
         </>
       }
     >
-      <RankerDefinitions retrieval={retrieval} k={k} />
+      {rankers ? <RankerDefinitions retrieval={retrieval} k={k} naming={naming} /> : null}
       <div className="flex flex-col gap-8">
-        {WORKFLOWS.map(([workflow, title]) => (
+        {workflows.map(([workflow, title]) => (
           <div key={workflow} className="flex flex-col gap-4">
             <h3 className="text-base font-semibold">{title}</h3>
-            <RetrievalTable retrieval={retrieval} workflow={workflow} scoreDomain={scoreDomain} />
-            <Differences retrieval={retrieval} workflow={workflow} domains={domains} />
+            <RetrievalTable
+              retrieval={retrieval}
+              workflow={workflow}
+              scoreDomain={scoreDomain}
+              naming={naming}
+            />
+            <Differences
+              retrieval={retrieval}
+              workflow={workflow}
+              domains={domains}
+              naming={naming}
+            />
             {full?.table[`${workflow}/${full.ranker}`] ? (
               <FullPipeline
                 row={full.table[`${workflow}/${full.ranker}`]}
@@ -642,52 +849,95 @@ function Retrieval({
 }
 
 /** What each ranker in the run's retrieval table is, with (d)'s composite formula (lists.py ``composite``). */
+const COMPOSITE = (
+  <span className="font-medium whitespace-nowrap text-gray-900">
+    P(reasonable) × (1 + P(cancer type) + P(burden) + P(treatment history) + 2 × P(biomarker)) / 6
+  </span>
+);
+
 function RankerDefinitions({
   retrieval,
   k,
+  naming,
 }: {
-  retrieval: NonNullable<FidelityMetrics["retrieval"]>;
+  retrieval: RetrievalMetrics;
   k: number | null;
+  naming: Naming;
 }) {
   const top = retrieval.top;
   const depth = k === null ? "K" : String(k);
   const present = new Set(Object.keys(retrieval.table).map((key) => key.split("/").pop()));
-  const definitions: [string, ReactNode][] = [
-    ["embeddinggemma2", <>base EmbeddingGemma 2: cosine top {top}.</>],
-    ["trialspace_round2", <>TrialSpace round 2: cosine top {top}.</>],
-    [
-      "trialspace_round2_decision",
-      <>
-        TrialSpace's top {depth}, reranked by the decision model's P(reasonable); top {top}.
-      </>,
-    ],
-    [
-      "trialspace_round2_composite",
-      <>
-        the app's ordering: TrialSpace's top {depth}, reranked by the composite match score; top{" "}
-        {top}. Composite ={" "}
-        <span className="font-medium whitespace-nowrap text-gray-900">
-          P(reasonable) × (1 + P(cancer type) + P(burden) + P(treatment history) + 2 × P(biomarker))
-          / 6
-        </span>
-        , where each P is the decision model's P(yes) for that question. A yes on cancer type,
-        burden, treatment history or biomarker means the cohort specifically requires that dimension
-        and the patient documentedly meets it. This is the teacher's 0–6 score scaled to 0–1, with
-        the decision model's probabilities in place of the teacher's yes/no answers, so it moves up
-        pairs that meet a cohort's specific requirements, not only reasonable ones. Ties go by
-        TrialSpace rank.
-      </>,
-    ],
-  ];
+  const grand = naming.grand;
+  const grandDefinitions: [string, ReactNode][] = grand
+    ? [
+        [
+          "trialspace_round2",
+          grand.kind === "trials" ? (
+            <>
+              TrialSpace-1226 cosine order of each query&apos;s top {depth} candidates
+              (patient-centric: the cohorts open at DFCI that day; trial-centric: the matching
+              stage&apos;s qualifying patients); top {top}.
+            </>
+          ) : (
+            <>
+              TrialSpace-1226 cosine order of the timepoint&apos;s top {depth} NCCN guideline
+              spaces; top {top}.
+            </>
+          ),
+        ],
+        [
+          "trialspace_round2_composite",
+          <>
+            the app&apos;s ordering: the same {depth} candidates reranked by MatchEval&apos;s
+            composite match score; top {top}
+            {grand.kind === "guidelines"
+              ? " (rank 1 is the top space the workup and treatment stages use)"
+              : ""}
+            . Composite = {COMPOSITE}, where each P is MatchEval&apos;s P(yes) for that question.
+            Ties go by TrialSpace similarity.
+          </>,
+        ],
+      ]
+    : [];
+  const definitions: [string, ReactNode][] = grand
+    ? grandDefinitions
+    : [
+        ["embeddinggemma2", <>base EmbeddingGemma 2: cosine top {top}.</>],
+        ["trialspace_round2", <>TrialSpace round 2: cosine top {top}.</>],
+        [
+          "trialspace_round2_decision",
+          <>
+            TrialSpace's top {depth}, reranked by the decision model's P(reasonable); top {top}.
+          </>,
+        ],
+        [
+          "trialspace_round2_composite",
+          <>
+            the app's ordering: TrialSpace's top {depth}, reranked by the composite match score; top{" "}
+            {top}. Composite ={" "}
+            <span className="font-medium whitespace-nowrap text-gray-900">
+              P(reasonable) × (1 + P(cancer type) + P(burden) + P(treatment history) + 2 ×
+              P(biomarker)) / 6
+            </span>
+            , where each P is the decision model's P(yes) for that question. A yes on cancer type,
+            burden, treatment history or biomarker means the cohort specifically requires that
+            dimension and the patient documentedly meets it. This is the teacher's 0–6 score scaled
+            to 0–1, with the decision model's probabilities in place of the teacher's yes/no
+            answers, so it moves up pairs that meet a cohort's specific requirements, not only
+            reasonable ones. Ties go by TrialSpace rank.
+          </>,
+        ],
+      ];
   const shown = definitions.filter(([ranker]) => present.has(ranker));
   if (!shown.length) return null;
+  const short = naming.short;
   return (
     <div className="max-w-4xl text-sm text-gray-600">
       <p className="font-medium text-gray-900">Rankers</p>
       <ul className="mt-1 flex list-none flex-col gap-1">
         {shown.map(([ranker, text]) => (
           <li key={ranker}>
-            <span className="font-medium text-gray-900">{SHORT[ranker]}</span> {text}
+            <span className="font-medium text-gray-900">{short[ranker] ?? ranker}</span> {text}
           </li>
         ))}
       </ul>
@@ -725,12 +975,21 @@ function RetrievalTable({
   retrieval,
   workflow,
   scoreDomain,
+  naming,
 }: {
-  retrieval: NonNullable<FidelityMetrics["retrieval"]>;
+  retrieval: RetrievalMetrics;
   workflow: string;
   scoreDomain: Domain;
+  naming: Naming;
 }) {
-  const present = RANKERS.filter(([r]) => retrieval.table[`${workflow}/${r}`]);
+  // the run's known rankers in order, then any other ranker its table has
+  const known = naming.rankers.filter(([r]) => retrieval.table[`${workflow}/${r}`]);
+  const others: [string, string][] = Object.keys(retrieval.table)
+    .filter((key) => key.startsWith(`${workflow}/`))
+    .map((key) => key.slice(workflow.length + 1))
+    .filter((r) => !naming.rankers.some(([n]) => n === r))
+    .map((r) => [r, r]);
+  const present = [...known, ...others];
   if (!present.length) return <p className="text-sm text-gray-500">No queries.</p>;
   const pDomain: Domain = [0, 1];
   return (
@@ -815,10 +1074,12 @@ function Differences({
   retrieval,
   workflow,
   domains,
+  naming,
 }: {
-  retrieval: NonNullable<FidelityMetrics["retrieval"]>;
+  retrieval: RetrievalMetrics;
   workflow: string;
   domains: { precision: Domain; mean_score: Domain };
+  naming: Naming;
 }) {
   const get = (metric: string, first: string, second: string): MeanInterval | undefined =>
     retrieval.paired_differences[`${workflow}/${metric}/${first}-minus-${second}`];
@@ -844,7 +1105,7 @@ function Differences({
           {rows.map(([a, b]) => {
             const p = get("precision", a, b);
             const s = get("mean_score", a, b);
-            const label = `${SHORT[a] ?? a} − ${SHORT[b] ?? b}`;
+            const label = `${naming.short[a] ?? a} − ${naming.short[b] ?? b}`;
             return (
               <TableRow key={`${a}-${b}`}>
                 <TableCell className="min-w-56">{label}</TableCell>
@@ -1036,14 +1297,14 @@ function KBinding({ values, top }: { values: Record<string, number>; top: number
 
 // --------------------------------------------------------------------------- decision model
 
-const SCOPES: [DecisionScope, string][] = [
-  ["pooled", "Both workflows pooled"],
-  ["patient_centric", "Trials for a patient"],
-  ["trial_centric", "Patients for a trial"],
-];
-
 /** How the per-criterion lines were drawn (metrics v6 ``criteria_sample``; older runs: the stratified sample). */
-function criteriaSampleText(sample: CriteriaSample | undefined): string {
+function criteriaSampleText(sample: CriteriaSample | undefined, grand = false): string {
+  if (grand && sample?.kind === "stratified" && sample.lines) {
+    return (
+      `a stratified sample of ${sample.lines.toLocaleString()} lines from ranker D's top-20 pairs, ` +
+      `up to ${(sample.per_stratum ?? 0).toLocaleString()} per workflow in a seeded order (every checkable line of a pair)`
+    );
+  }
   if (sample?.kind === "query_sample" && sample.query_fraction && sample.lines_per_pair) {
     return (
       `${String(sample.lines_per_pair)} seeded lines per pair of ranker D's top 20 for a seeded ` +
@@ -1057,11 +1318,14 @@ function criteriaSampleText(sample: CriteriaSample | undefined): string {
 function Decision({
   decision,
   criteriaSample,
+  naming,
 }: {
   decision: NonNullable<FidelityMetrics["decision"]>;
   criteriaSample?: CriteriaSample;
+  naming: Naming;
 }) {
-  const scopes = SCOPES.filter(([s]) => decision[s]);
+  const grand = naming.grand;
+  const scopes = naming.scopes.filter(([s]) => decision[s]);
   const [scope, setScope] = useState<DecisionScope>(scopes[0]?.[0] ?? "pooled");
   const tables = decision[scope] ?? {};
   const families = Object.entries(tables);
@@ -1074,17 +1338,39 @@ function Decision({
     <Section
       title="Decision model against the teacher"
       description={
-        <>
-          On the merged top {20} pairs of the rankers: one row per unique pair (boilerplate: per
-          unique combination of the two boilerplate texts; criteria:{" "}
-          {criteriaSampleText(criteriaSample)}). Yes means potentially eligible or not clearly
-          failing; for the cancer type, burden, treatment history and biomarker questions, yes means
-          the cohort specifically requires it and the patient is documented to meet it. AUPRC (no)
-          scores 1 − P(yes) against the no class; its chance level is the no prevalence. 95%
-          intervals
-          {draws ? ` from ${draws.toLocaleString()} draws` : ""} resample{" "}
-          {scope === "pooled" ? "patients" : "queries"}.
-        </>
+        grand ? (
+          <>
+            On every candidate pair of the run (each query&apos;s top {grand.candidates ?? "K"}{" "}
+            {grand.kind === "trials" ? "candidates" : "guideline spaces"}): one row per unique pair
+            {grand.kind === "trials" ? (
+              <>
+                {" "}
+                (criteria: {criteriaSampleText(criteriaSample, true)}; the rows marked
+                MatchEval-reasonable pairs keep the lines of pairs MatchEval calls reasonable, the
+                pairs the matching stage checks line by line)
+              </>
+            ) : null}
+            . There is no boilerplate question: the grand retrospective checks every criteria line.
+            Yes means potentially eligible or not clearly failing; for the cancer type, burden,
+            treatment history and biomarker questions, yes means the cohort specifically requires it
+            and the patient is documented to meet it. AUPRC (no) scores 1 − P(yes) against the no
+            class; its chance level is the no prevalence. 95% intervals
+            {draws ? ` from ${draws.toLocaleString()} draws` : ""} resample{" "}
+            {scope === "pooled" ? "patients" : "queries"}.
+          </>
+        ) : (
+          <>
+            On the merged top {20} pairs of the rankers: one row per unique pair (boilerplate: per
+            unique combination of the two boilerplate texts; criteria:{" "}
+            {criteriaSampleText(criteriaSample)}). Yes means potentially eligible or not clearly
+            failing; for the cancer type, burden, treatment history and biomarker questions, yes
+            means the cohort specifically requires it and the patient is documented to meet it.
+            AUPRC (no) scores 1 − P(yes) against the no class; its chance level is the no
+            prevalence. 95% intervals
+            {draws ? ` from ${draws.toLocaleString()} draws` : ""} resample{" "}
+            {scope === "pooled" ? "patients" : "queries"}.
+          </>
+        )
       }
     >
       <ScopeTabs scopes={scopes} scope={scope} onChange={setScope} />
@@ -1109,9 +1395,7 @@ function Decision({
         <TableBody>
           {families.map(([family, m]) => (
             <TableRow key={family}>
-              <TableCell className="font-medium whitespace-nowrap">
-                {FAMILY_LABELS[family] ?? family}
-              </TableCell>
+              <TableCell className="font-medium whitespace-nowrap">{familyLabel(family)}</TableCell>
               <TableCell className="text-right tabular-nums">
                 <div>{count(m.n)}</div>
                 {m.n ? <div className="text-xs text-gray-500">({count(m.clusters)})</div> : null}
@@ -1126,7 +1410,7 @@ function Decision({
                       high={m.auroc?.high}
                       domain={aurocDomain}
                       width={96}
-                      label={`AUROC, ${FAMILY_LABELS[family] ?? family}`}
+                      label={`AUROC, ${familyLabel(family)}`}
                     />
                   </TableCell>
                   <MetricCell m={m.auprc_yes} base={m.prevalence_yes} />
@@ -1199,16 +1483,22 @@ function DecisionByRanker({
   byRanker,
   k,
   criteriaSample,
+  naming,
 }: {
   byRanker: Record<string, RankerDecision>;
   k: number | null;
   criteriaSample?: CriteriaSample;
+  naming: Naming;
 }) {
+  const grand = naming.grand;
+  const labelOf = naming.denominator;
   const rankers = [
-    ...RANKERS.map(([r]) => r).filter((r) => byRanker[r]),
-    ...Object.keys(byRanker).filter((r) => !RANKERS.some(([known]) => known === r)),
+    ...naming.rankers.map(([r]) => r).filter((r) => byRanker[r]),
+    ...Object.keys(byRanker).filter((r) => !naming.rankers.some(([known]) => known === r)),
   ];
-  const scopes = SCOPES.filter(([s]) => rankers.some((r) => byRanker[r]?.[s]));
+  const scopes = naming.scopes.filter(([s]) => rankers.some((r) => byRanker[r]?.[s]));
+  // No boilerplate question (the grand retrospective): no coverage to report
+  const boilerplate = rankers.some((r) => (byRanker[r]?.counts.boilerplate_combinations ?? 0) > 0);
   const [scope, setScope] = useState<DecisionScope>(scopes[0]?.[0] ?? "pooled");
   const tablesOf = (ranker: string): DecisionTables => byRanker[ranker]?.[scope] ?? {};
   const families = [...new Set(rankers.flatMap((r) => Object.keys(tablesOf(r))))];
@@ -1228,11 +1518,13 @@ function DecisionByRanker({
       description={
         <>
           The decision model against the teacher on each ranker's own top {20} lists (the rankers
-          are defined under Retrieval, D with its composite formula) instead of their merged union:
-          one row per unique pair of the ranker's lists (criteria: only for the rankers the lines
-          were sampled from, {criteriaSampleText(criteriaSample)}; boilerplate: per unique
-          combination of the two boilerplate texts). Prevalence is the teacher's yes rate. 95%
-          intervals{draws ? ` from ${draws.toLocaleString()} draws` : ""} resample{" "}
+          are defined under Retrieval, D with its composite formula) instead of{" "}
+          {grand ? "every candidate pair" : "their merged union"}: one row per unique pair of the
+          ranker's lists (criteria: only for the rankers the lines were sampled from,{" "}
+          {criteriaSampleText(criteriaSample, grand !== null)}
+          {grand ? "" : "; boilerplate: per unique combination of the two boilerplate texts"}).
+          Prevalence is the teacher's yes rate. 95% intervals
+          {draws ? ` from ${draws.toLocaleString()} draws` : ""} resample{" "}
           {scope === "pooled" ? "patients" : "queries"}.
         </>
       }
@@ -1264,7 +1556,7 @@ function DecisionByRanker({
               <Fragment key={family}>
                 {shown.map((ranker, i) => {
                   const m = tablesOf(ranker)[family];
-                  const label = denominatorLabel(ranker, k);
+                  const label = labelOf(ranker, k);
                   return (
                     <TableRow
                       key={ranker}
@@ -1278,7 +1570,7 @@ function DecisionByRanker({
                           rowSpan={shown.length}
                           className="align-top font-medium whitespace-nowrap"
                         >
-                          {FAMILY_LABELS[family] ?? family}
+                          {familyLabel(family)}
                         </TableCell>
                       ) : null}
                       <TableCell className="min-w-60 whitespace-normal">{label}</TableCell>
@@ -1301,7 +1593,7 @@ function DecisionByRanker({
                               high={m.auroc?.high}
                               domain={aurocDomain}
                               width={96}
-                              label={`AUROC, ${FAMILY_LABELS[family] ?? family}, ${label}`}
+                              label={`AUROC, ${familyLabel(family)}, ${label}`}
                             />
                           </TableCell>
                           <MetricCell m={m.auprc_yes} />
@@ -1332,31 +1624,33 @@ function DecisionByRanker({
           </TableRow>
         </TableFooter>
       </Table>
-      <div className="flex max-w-4xl flex-col gap-1 text-sm text-gray-600">
-        <p>
-          <span className="font-medium text-gray-900">Boilerplate coverage.</span>{" "}
-          {rankers
-            .map((r) => {
-              const c = byRanker[r]?.counts;
-              if (!c) return null;
-              const share = c.boilerplate_combinations
-                ? ` (${num((100 * c.boilerplate_combinations_labeled) / c.boilerplate_combinations, 1)}%)`
-                : "";
-              return `${denominatorLabel(r, k)}: ${count(c.boilerplate_combinations_labeled)} of ${count(c.boilerplate_combinations)} combinations labeled${share}`;
-            })
-            .filter(Boolean)
-            .join("; ")}
-          .
-        </p>
-        {partial.length ? (
+      {boilerplate ? (
+        <div className="flex max-w-4xl flex-col gap-1 text-sm text-gray-600">
           <p>
-            Boilerplate rows cover only the combinations with a teacher label. Where that is fewer
-            than all of a ranker's combinations (a run that labels no new boilerplate and reuses an
-            earlier run's labels), its boilerplate metrics describe that labeled subset, not all of
-            its pairs.
+            <span className="font-medium text-gray-900">Boilerplate coverage.</span>{" "}
+            {rankers
+              .map((r) => {
+                const c = byRanker[r]?.counts;
+                if (!c) return null;
+                const share = c.boilerplate_combinations
+                  ? ` (${num((100 * c.boilerplate_combinations_labeled) / c.boilerplate_combinations, 1)}%)`
+                  : "";
+                return `${labelOf(r, k)}: ${count(c.boilerplate_combinations_labeled)} of ${count(c.boilerplate_combinations)} combinations labeled${share}`;
+              })
+              .filter(Boolean)
+              .join("; ")}
+            .
           </p>
-        ) : null}
-      </div>
+          {partial.length ? (
+            <p>
+              Boilerplate rows cover only the combinations with a teacher label. Where that is fewer
+              than all of a ranker's combinations (a run that labels no new boilerplate and reuses
+              an earlier run's labels), its boilerplate metrics describe that labeled subset, not
+              all of its pairs.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </Section>
   );
 }
@@ -1408,7 +1702,7 @@ function Reliability({ tables }: { tables: Record<string, FamilyMetrics> }) {
       </p>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-4">
         {families.map(([family, m]) => {
-          const title = FAMILY_LABELS[family] ?? family;
+          const title = familyLabel(family);
           return (
             <figure key={family} className="flex flex-col gap-1 rounded-lg border p-3">
               <figcaption>
