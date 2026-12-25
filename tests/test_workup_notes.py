@@ -210,3 +210,29 @@ def test_concordance_and_its_command_line_take_both_methods(config, tmp_path):
     assert models.raw["workup_note_llm"]["max_concurrent_requests"] == 8
     assert models.raw["workup_note_decision_model"]["device"] == "cpu"
     assert concordance._reviewer("note_llm", models)[0] == "served-model"
+
+
+def test_adapter_load_check_passes_a_loaded_adapter_and_refuses_initial_values(tmp_path):
+    """A LoRA adapter whose matrices kept their initial values (lora_B zero) scores as the base: refused, not merged."""
+    torch = pytest.importorskip("torch")
+    peft = pytest.importorskip("peft")
+
+    def base():
+        return torch.nn.Sequential(torch.nn.Linear(8, 8, bias=False), torch.nn.Linear(8, 2, bias=False))
+
+    torch.manual_seed(0)
+    trained = peft.get_peft_model(base(), peft.LoraConfig(r=2, target_modules=["0", "1"]))
+    with torch.no_grad():
+        for name, weight in trained.named_parameters():
+            if "lora_B" in name:
+                weight.normal_()
+    trained.save_pretrained(tmp_path)
+
+    loaded = peft.PeftModel.from_pretrained(base(), str(tmp_path), torch_device="cpu")
+    assert workup_notes.check_adapter_loaded(loaded, str(tmp_path)) == 4
+    with torch.no_grad():
+        for name, weight in loaded.named_parameters():
+            if "lora_B" in name:
+                weight.zero_()
+    with pytest.raises(RuntimeError, match="did not load: 2 of its 4 tensors"):
+        workup_notes.check_adapter_loaded(loaded, str(tmp_path))

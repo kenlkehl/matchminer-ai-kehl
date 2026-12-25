@@ -365,6 +365,35 @@ def decision_identity(settings: Mapping[str, Any]) -> dict[str, Any]:
             "cutoffs": dict(settings["cutoffs"])}
 
 
+def check_adapter_loaded(peft_model, adapter: str, revision: str | None = None) -> int:
+    """Raise unless every tensor in the adapter's file sits in ``peft_model`` with the file's values (to within the
+    rounding of a lower-precision copy); returns the number of tensors checked.
+
+    A load that leaves the LoRA matrices at their initial values is otherwise silent: the merged model scores exactly
+    as the base, and peft logs nothing. Seen with peft 0.20 when the adapter was read onto the default GPU while the
+    model sat on another one (``cuda:1``) and the base's self-check had already run there: none of the file's tensors
+    reached the model (every lora_B stayed zero)."""
+    from peft.utils import get_peft_model_state_dict, load_peft_weights
+
+    expected = load_peft_weights(adapter, device="cpu", **({"revision": revision} if revision else {}))
+    loaded = get_peft_model_state_dict(peft_model)
+    wrong = []
+    for key, want in expected.items():
+        got = loaded.get(key)
+        if got is None or tuple(got.shape) != tuple(want.shape):
+            wrong.append(key)
+            continue
+        want, got = want.float(), got.detach().float().cpu()
+        if float((got - want).norm()) > 1e-2 * float(want.norm()) + 1e-8:
+            wrong.append(key)
+    if wrong:
+        raise RuntimeError(
+            f"The adapter {Path(adapter).name} did not load: {len(wrong)} of its {len(expected)} tensors are missing "
+            f"from the model or differ from the file (first: {wrong[0]}). Its scores would be the base model's. "
+            "Check that the adapter matches the base model, and the device it was loaded on.")
+    return len(expected)
+
+
 def load_note_decision_model(settings: Mapping[str, Any]):
     """The note-by-note decision model (cached). Without an adapter, the package's shared copy of the checkpoint;
     with one, a private copy with the adapter merged in (after the base's self-check)."""
@@ -398,10 +427,12 @@ def load_note_decision_model(settings: Mapping[str, Any]):
         base_check = check_decision_model(model, model_identity({"model_name": name, "revision": revision}),
                                           mode=settings["self_check"])
         engine = model.engine
-        # torch_device: peft otherwise probes every visible GPU while loading (a context on each, other jobs' GPUs too).
-        merged = PeftModel.from_pretrained(model, str(Path(adapter).expanduser()) if adapter_local else adapter,
-                                           revision=None if adapter_local else settings.get("adapter_revision"),
-                                           torch_device=str(device))
+        # torch_device: peft otherwise probes every visible GPU while loading (a context on each, other jobs' GPUs too)
+        # and, with the model on another GPU than the default, can leave the adapter unloaded (check_adapter_loaded).
+        source = str(Path(adapter).expanduser()) if adapter_local else adapter
+        adapter_revision = None if adapter_local else settings.get("adapter_revision")
+        merged = PeftModel.from_pretrained(model, source, revision=adapter_revision, torch_device=str(device))
+        check_adapter_loaded(merged, source, adapter_revision)
         model = merged.merge_and_unload().eval()
         if getattr(model, "engine", None) is not engine:  # the System One API stays on the merged model
             model.engine = engine
