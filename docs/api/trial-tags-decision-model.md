@@ -15,9 +15,7 @@ The LLM step also tags each line inclusion or exclusion; that tag is not asked h
 from matchminer_ai import load_default_preset
 from matchminer_ai.trials.decision_tags import screen_trials_with_decision_model, tag_criteria_with_decision_model
 
-config = load_default_preset()
-config.raw["trial_tags_decision_model"].update(adapter="ksg-dfci/MatchEval-TrialTags-LoRA-1226",
-                                               adapter_revision="<commit>")
+config = load_default_preset()  # MatchEval-1226 + ksg-dfci/MatchEval-TrialTags-LoRA-1226, both pinned
 screened, metadata = screen_trials_with_decision_model([trial_text], config=config)
 tagged, metadata = tag_criteria_with_decision_model([(cohort_name, eligibility_criteria)], config=config)
 # screened[0]: p_cancer_treatment_trial, cancer_treatment_trial ("yes" | "no")
@@ -38,8 +36,10 @@ tagged, metadata = tag_criteria_with_decision_model([(cohort_name, eligibility_c
 ## Settings
 
 The `trial_tags_decision_model` preset section: `model_name`/`revision` (MatchEval-1226, pinned), `adapter`/
-`adapter_revision` (a local adapter directory, or a Hub repository pinned to a commit; the adapter is merged into a
-private copy of the model, so match scoring is unchanged), `device`, `dtype`, `token_budget`, `batch_size` and the
+`adapter_revision` (by default the published
+[`ksg-dfci/MatchEval-TrialTags-LoRA-1226`](https://huggingface.co/ksg-dfci/MatchEval-TrialTags-LoRA-1226), pinned;
+a local adapter directory, or a Hub repository pinned to a commit; the adapter is merged into a private copy of the
+model, so match scoring is unchanged), `device`, `dtype`, `token_budget`, `batch_size` and the
 `cutoffs` (`cancer_treatment_trial`, `boilerplate`; P(yes) at or above each cutoff reads as yes). Without an adapter
 the questions are asked zero-shot, which MatchEval was not trained for.
 
@@ -50,7 +50,10 @@ training run's own LLM answers (Nemotron 3.5 Super): the screen of every Clinica
 kept, and the per-line boilerplate tags of every merged cohort of the 5,000 sampled trials (from their synthetic
 protocols and listings), with the run's trial-level train/validation/test split. `external` adds a test split of
 trials neither MatchEval-1226 nor the adapter saw, from the later all-ClinicalTrials.gov extraction. The LoRA training
-is shared with the note-by-note adapter (`training.decision_lora`). See the adapter's model card for the data, method
-and metrics.
+is shared with the note-by-note adapter (`training.decision_lora`).
+
+Agreement with the teacher's labels (AUROC): on the test split's trials, 0.998 for the screen and 0.993 for
+boilerplate; on the external trials, 0.997 and 0.990 (zero-shot MatchEval-1226: 0.74 and 0.69 on the test split). See
+the adapter's model card for the data, method and metrics.
 
 Research use only: the answers are screening signals for human review, as the LLM steps' are.

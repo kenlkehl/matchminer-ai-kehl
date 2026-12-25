@@ -570,7 +570,7 @@ Read from `config.raw["trial_tags_decision_model"]`.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `model_name`, `revision` | `ksg-dfci/MatchEval-1226`, its pinned commit | The checkpoint; a Hub model's revision is required because its code runs |
-| `adapter`, `adapter_revision` | `null` (the questions zero-shot) | The trial-tags LoRA adapter (`training.trial_tags train`) merged into a private copy of the checkpoint: a local directory, or a Hub repository pinned by `adapter_revision` |
+| `adapter`, `adapter_revision` | `ksg-dfci/MatchEval-TrialTags-LoRA-1226`, its pinned commit (`null` asks the questions zero-shot) | The trial-tags LoRA adapter (`training.trial_tags train`) merged into a private copy of the checkpoint: a local directory, or a Hub repository pinned by `adapter_revision` |
 | `backend`, `device`, `dtype`, `token_budget`, `batch_size`, `set_size`, `compile`, `self_check` | as for `workup_decision_model` | The same meanings; with an adapter, the base checkpoint is self-checked before the adapter is merged |
 | `cutoffs.cancer_treatment_trial`, `cutoffs.boilerplate` | `0.5` each | P(yes) at or above the cutoff: a cancer treatment trial; a boilerplate criterion (else a key criterion) |
 

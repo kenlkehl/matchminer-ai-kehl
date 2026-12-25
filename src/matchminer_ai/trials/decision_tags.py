@@ -37,7 +37,8 @@ PROMPTS = {
 }
 CUTOFFS = {"cancer_treatment_trial": 0.5, "boilerplate": 0.5}
 DEFAULTS = {"model_name": "ksg-dfci/MatchEval-1226", "revision": "6de6f5ece6c2ef387f1076a80066d23335fd46f0",
-            "adapter": None, "adapter_revision": None, "backend": "transformers", "device": "auto", "dtype": "auto",
+            "adapter": "ksg-dfci/MatchEval-TrialTags-LoRA-1226",
+            "adapter_revision": "ca33b097a6f9bb2129a210883f748cac1ea8f589", "backend": "transformers", "device": "auto", "dtype": "auto",
             "token_budget": 65536, "batch_size": 32, "set_size": None, "compile": False, "self_check": "error",
             "cutoffs": CUTOFFS}
 _LOCK = threading.Lock()  # one batch on the decision model at a time (jobs run in threads)
