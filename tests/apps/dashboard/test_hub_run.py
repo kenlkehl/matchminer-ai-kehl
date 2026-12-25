@@ -190,7 +190,8 @@ def test_another_trial_set_from_a_cohort_table_and_trial_tables(dataset, tmp_pat
         "cohort_boilerplate_criteria": [""] * 3, "cohort_criteria_items": [items] * 3,
         "cohort_criteria_source": ["ctgov"] * 3, "cancer_treatment_trial": ["yes"] * 3}), tmp_path / "cohorts.parquet")
     pq.write_table(pa.table({"nct_id": ["NCT00000009", "NCT00000010"], "title": ["Melanoma A", "Melanoma B"],
-                             "overall_status": ["RECRUITING", "COMPLETED"], "phases": ['["PHASE2"]', '["PHASE1"]']}),
+                             "overall_status": ["RECRUITING", "COMPLETED"], "phases": ['["PHASE2"]', '["PHASE1"]'],
+                             "last_update_post_date": ["2026-10-14", "2026-10-15"]}),
                    tmp_path / "trials.parquet")
     settings = DashSettings(mode="synthetic", synthetic_run=dataset["root"], store_dir=tmp_path / "store",
                             device="cpu", trial_cohorts=tmp_path / "cohorts.parquet",
@@ -201,6 +202,8 @@ def test_another_trial_set_from_a_cohort_table_and_trial_tables(dataset, tmp_pat
     assert (trial["short_title"], trial["status"], trial["is_open"]) == ("Melanoma A", "Recruiting", True)
     assert [store["cohorts"][c]["name"] for c in trial["cohort_ids"]] == ["Arm A", "Arm B"]
     assert store["cohorts"][trial["cohort_ids"][0]]["items"][0]["text"] == "Metastatic melanoma."
+    # How current the trials are, from the tables themselves (the overview shows it, not the store's build time).
+    assert store["data_dates"] == {"listings_as_of": "2026-10-15", "extracted": None, "oa_snapshot": None}
 
 
 def test_published_trial_vectors_are_taken_only_from_the_same_encoder(tmp_path):

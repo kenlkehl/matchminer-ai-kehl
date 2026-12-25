@@ -1,3 +1,5 @@
+import type { DataDates } from "./api";
+
 export function percent(p: number): string {
   return `${String(Math.round(p * 100))}%`;
 }
@@ -10,6 +12,35 @@ export function when(seconds: number | null | undefined): string {
     hour: "numeric",
     minute: "2-digit",
   });
+}
+
+/** "Oct 15, 2026" for a YYYY-MM-DD date (read as a local day, so it never shifts across time zones). */
+export function day(date: string | null | undefined): string {
+  if (!date) return "";
+  return new Date(`${date.slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+/** How current the trials are, from the data's own dates: the ClinicalTrials.gov listings, the OA snapshot and the
+ *  cohort extractions; never the server's start, which only says when the trials were loaded (an older server). */
+export function dataDatesText(dates: DataDates | null | undefined, builtAt: number): string {
+  const parts: string[] = [];
+  if (dates?.listings_as_of)
+    parts.push(`ClinicalTrials.gov listings as of ${day(dates.listings_as_of)}`);
+  if (dates?.oa_snapshot)
+    parts.push(`trial details from the OA snapshot of ${day(dates.oa_snapshot)}`);
+  if (dates?.extracted) {
+    const [first, last] = dates.extracted;
+    parts.push(
+      first === last
+        ? `cohorts extracted ${day(first)}`
+        : `cohorts extracted ${day(first)} to ${day(last)}`,
+    );
+  }
+  return parts.length ? parts.join("; ") : `loaded ${when(builtAt)}`;
 }
 
 export function isoWhen(iso: string | null | undefined): string {

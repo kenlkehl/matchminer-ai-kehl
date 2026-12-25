@@ -282,7 +282,10 @@ export interface Meta {
   workup_decision_model?: boolean;
   /** Whether the workup method "note_decision_model" is offered (site config workup_note_decision_model.enabled). */
   workup_note_decision_model?: boolean;
+  /** When the server built its trial store (a restart rebuilds it), not how current the trial data are. */
   built_at: number;
+  /** The trial data's own dates; absent from an older server. */
+  data_dates?: DataDates | null;
   counts: {
     trials: number;
     cohorts: number;
@@ -304,6 +307,16 @@ export interface Meta {
   management_revision?: number;
   /** The GoodOption catalog's state; null: a store built before the drugs; absent: an older server. */
   good_options?: { state: "ready" | "missing" | "error"; message: string | null } | null;
+}
+
+/** The trial data's own dates (YYYY-MM-DD), each null when the data do not give it. */
+export interface DataDates {
+  /** The newest ClinicalTrials.gov listing update in the trial tables: when the export was pulled, or just after. */
+  listings_as_of: string | null;
+  /** The OA snapshot the trial details (status, PIs, sites) come from. */
+  oa_snapshot: string | null;
+  /** The first and last day of the cohort extractions. */
+  extracted: [string, string] | null;
 }
 
 export interface OverviewGroup {

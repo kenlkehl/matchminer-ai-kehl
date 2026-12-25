@@ -130,14 +130,17 @@ def trial_index(store: dict, common: bool) -> tuple[list[str], TextIndex]:
 
 def status_note(state) -> str:
     """What a trial's status means in this mode (the assistant must not imply more)."""
+    dates = state.store.get("data_dates") or {}
     if state.settings.real:
-        built = time.strftime("%Y-%m-%d", time.localtime(state.store.get("built_at") or time.time()))
+        built = dates.get("oa_snapshot") or time.strftime("%Y-%m-%d",
+                                                          time.localtime(state.store.get("built_at") or time.time()))
         return ("Each trial's status is the institution's own accrual status (OnCore) from the OA trial-table "
-                f"snapshot the store was built from (store built {built}); 'Open to accrual' (open: true) means open "
+                f"snapshot the store was built from (snapshot of {built}); 'Open to accrual' (open: true) means open "
                 "at this institution. Recruitment at other sites is not in the data. " + SLOTS_NOTE)
+    pulled = f"; listings as of {dates['listings_as_of']}" if dates.get("listings_as_of") else ""
     return ("Each trial's status is its ClinicalTrials.gov overall status from the synthetic run's export (trials first "
-            "posted 2020 onward); open: true means Recruiting or Not yet recruiting. It is not site-specific and may be "
-            "out of date. " + SLOTS_NOTE)
+            f"posted 2020 onward{pulled}); open: true means Recruiting or Not yet recruiting. It is not site-specific "
+            "and may be out of date. " + SLOTS_NOTE)
 
 
 SLOTS_NOTE = ("Cohort-level slots are only those staff entered on Clinical trial management: trial_details shows them "

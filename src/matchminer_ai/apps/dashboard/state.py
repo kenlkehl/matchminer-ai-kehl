@@ -441,7 +441,8 @@ class DashState:
 
     def describe(self) -> dict:
         s = self.store
-        return {"mode": self.settings.mode, "store": {"built_at": s["built_at"], "build_seconds": s["build_seconds"], "counts": s["counts"],
+        return {"mode": self.settings.mode, "store": {"built_at": s["built_at"], "data_dates": s.get("data_dates"),
+                          "build_seconds": s["build_seconds"], "counts": s["counts"],
                           "signature": s["signature"], "rules": s["rules"], "error": self.store_error,
                           "last_check": self.last_check, "path": str(self.settings.store_path),
                           "poll_seconds": self.settings.rebuild_poll_seconds},

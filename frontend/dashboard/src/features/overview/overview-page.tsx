@@ -28,7 +28,7 @@ import { Input } from "@/components/ui/input";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Spinner } from "@/components/ui/spinner";
 import type { CenterInfo, CenterView, CohortRow, TrialSummary } from "@/lib/api";
-import { when } from "@/lib/format";
+import { dataDatesText } from "@/lib/format";
 import { management, useManagementChange } from "@/lib/management";
 import { centerOptions, metaOptions } from "@/lib/queries";
 
@@ -67,12 +67,13 @@ export function OverviewPage() {
     <CenterOverview
       center={center}
       builtAt={meta.data.built_at}
+      dates={dataDatesText(meta.data.data_dates, meta.data.built_at)}
       managementRevision={meta.data.management_revision}
     />
   ) : (
     <Landing
       centers={meta.data.centers}
-      builtAt={meta.data.built_at}
+      dates={dataDatesText(meta.data.data_dates, meta.data.built_at)}
       trials={meta.data.counts.trials}
     />
   );
@@ -89,11 +90,11 @@ function Loading() {
 /** No center chosen: every disease center's dashboard, largest first. */
 function Landing({
   centers,
-  builtAt,
+  dates,
   trials,
 }: {
   centers: CenterInfo[];
-  builtAt: number;
+  dates: string;
   trials: number;
 }) {
   return (
@@ -101,8 +102,8 @@ function Landing({
       <PageHeader title="Trials Overview">
         <p>
           {trials} trials across {centers.length} disease centers, from their protocols (or their
-          ClinicalTrials.gov listings) as extracted so far; updated {when(builtAt)}. Choose a
-          disease center to see its trials and cohorts.
+          ClinicalTrials.gov listings) as extracted so far; {dates}. Choose a disease center to see
+          its trials and cohorts.
         </p>
       </PageHeader>
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3">
@@ -190,10 +191,12 @@ function useOverview(view: CenterView | undefined) {
 function CenterOverview({
   center,
   builtAt,
+  dates,
   managementRevision,
 }: {
   center: CenterInfo;
   builtAt: number;
+  dates: string;
   managementRevision: number | undefined;
 }) {
   const query = useQuery(centerOptions(center.id, builtAt, managementRevision));
@@ -258,7 +261,8 @@ function CenterOverview({
         <p>
           {center.name}: {center.trials} trials, with each cohort's eligibility criteria as
           extracted from its protocol (or, before its protocol is processed, its ClinicalTrials.gov
-          listing). Updated {when(builtAt)}; new extractions appear here as they finish.
+          listing). {dates.charAt(0).toUpperCase() + dates.slice(1)}. New extractions appear here as
+          they finish.
         </p>
       </PageHeader>
       {view ? <FilterPanel overview={overview} view={view} /> : null}

@@ -32,7 +32,7 @@ from . import grouping
 from .core import cancer_types
 from .core.cache import file_stamp
 from .core.corpus import cohort_number
-from .pipeline import FORMAT, VERSIONS, center_id, counts, dashboard_state, phase_label
+from .pipeline import FORMAT, VERSIONS, center_id, counts, dashboard_state, data_dates, phase_label
 
 PIPELINE_VERSION = "synthetic-2026-11-21.1"
 SAMPLE = "ctgov_sample_trials.csv"
@@ -55,7 +55,8 @@ def _text(value) -> str:
     return str(value).strip()
 
 
-TABLE_COLUMNS = ("nct_id", "phases", "overall_status", "title", "brief_summary", "detailed_description")
+TABLE_COLUMNS = ("nct_id", "phases", "overall_status", "title", "brief_summary", "detailed_description",
+                 "last_update_post_date")  # the newest listing update: how current the trials are
 NUMERIC_COLUMNS = ("cohort_count", "cohort_number", "cohort_index", "space_index")
 
 
@@ -220,6 +221,7 @@ class SyntheticBuilder:
             grouping.assign_groups(center, trials, cohorts, rules)
         ordered = sorted(centers.values(), key=lambda c: (-len(c["trial_ids"]), c["name"]))
         return {"format": FORMAT, "built_at": time.time(), "build_seconds": round(time.monotonic() - started, 2),
+                "data_dates": data_dates(listings=[row.get("last_update_post_date") for row in meta.values()]),
                 "signature": signature, "oa_db": None, "source": "synthetic",
                 "rules": {"path": str(self.sources.grouping), "centers": rules.describe()},
                 "centers": ordered, "trials": trials, "cohorts": cohorts, "higher_threshold_groups": [],
