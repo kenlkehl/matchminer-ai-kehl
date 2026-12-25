@@ -19,6 +19,7 @@ import sys
 from .common import (
     ANALYSIS,
     COHORT,
+    ENROLLED_RERANK,
     EXTRACTION,
     FIDELITY_GUIDELINES,
     FIDELITY_TRIALS,
@@ -80,6 +81,8 @@ def parse_args(argv=None):
                    "not depend on the patients) to link instead of rebuilding")
     # GPU stages
     p.add_argument("--device", default="auto", help="torch device for TrialSpace and MatchEval (such as cuda:1)")
+    p.add_argument("--rerank-top", type=int, default=50,
+                   help="enrolled_rerank: TrialSpace candidates per timepoint re-ranked by the MatchEval composite")
     p.add_argument("--trial-centric", choices=["cutoff", "exhaustive", "both", "off"], default="cutoff",
                    help="trial-side candidate scoring for the trial-centric view")
     # Guideline, workup, treatment and fidelity stages
@@ -208,6 +211,10 @@ def main(argv=None) -> int:
                                          model=args.label_model, max_in_flight=args.label_max_in_flight,
                                          patients=args.fidelity_patients, seed=args.seed, device=args.device,
                                          training_trials=args.training_trials, catalogs=args.catalogs)
+        elif name == ENROLLED_RERANK:
+            from .enrolled_rerank import build_enrolled_rerank
+
+            receipt = build_enrolled_rerank(root, device=args.device, top_n=args.rerank_top)
         log(f"stage {name} complete: {receipt.get('content', {}) if isinstance(receipt, dict) else ''}"[:2000])
     return 0
 

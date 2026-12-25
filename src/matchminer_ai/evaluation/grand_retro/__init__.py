@@ -39,6 +39,8 @@ Stages (resumable, each writes a path-free ``stage_receipt.json`` last; ``run.py
   trials      the trial universe, each trial's open window, and its cohorts
   matching    TrialSpace retrieval among open trials, MatchEval, the per-criterion screen, trial-centric scoring (GPU)
   analysis    the analytic table, regression models, the trial-centric table and report.md
+  enrolled_rerank  each enrolled trial's rank when TrialSpace's top 50 at its timepoints is re-ranked by
+              the MatchEval composite (GPU; after matching), with its own report.md
 
 Every output describes real patients: directories 700, files 600 (umask 077), outputs only under the site's PHI
 roots, and logs carry counts only.
