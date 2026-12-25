@@ -564,15 +564,15 @@ note is asked about each workup item on its own, and the patient-level answer is
 ## `trial_tags_decision_model`
 
 [Trial Screening and Criteria Tags with the Decision Model](../api/trial-tags-decision-model.md): the screen (does a
-trial evaluate a cancer treatment?) and the criteria-line tags (exclusion or inclusion; boilerplate or key) read from
-the decision model. Read from `config.raw["trial_tags_decision_model"]`.
+trial evaluate a cancer treatment?) and the key/boilerplate tag of each criteria line, read from the decision model.
+Read from `config.raw["trial_tags_decision_model"]`.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `model_name`, `revision` | `ksg-dfci/MatchEval-1226`, its pinned commit | The checkpoint; a Hub model's revision is required because its code runs |
 | `adapter`, `adapter_revision` | `null` (the questions zero-shot) | The trial-tags LoRA adapter (`training.trial_tags train`) merged into a private copy of the checkpoint: a local directory, or a Hub repository pinned by `adapter_revision` |
 | `backend`, `device`, `dtype`, `token_budget`, `batch_size`, `set_size`, `compile`, `self_check` | as for `workup_decision_model` | The same meanings; with an adapter, the base checkpoint is self-checked before the adapter is merged |
-| `cutoffs.cancer_treatment_trial`, `cutoffs.exclusion`, `cutoffs.boilerplate` | `0.5` each | P(yes) at or above the cutoff: a cancer treatment trial; an exclusion criterion (else inclusion); boilerplate (else a key criterion) |
+| `cutoffs.cancer_treatment_trial`, `cutoffs.boilerplate` | `0.5` each | P(yes) at or above the cutoff: a cancer treatment trial; a boilerplate criterion (else a key criterion) |
 
 ## Decision-model cutoffs
 

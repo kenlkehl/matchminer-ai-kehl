@@ -1,2 +1,0 @@
-Is item [{number}] an exclusion criterion (a condition that keeps a person from taking part, or part of one), rather than an inclusion criterion?
-Item [{number}]: {item}

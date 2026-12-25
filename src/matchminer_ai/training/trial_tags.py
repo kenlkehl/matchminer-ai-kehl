@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A LoRA adapter for trial screening and criteria-line tags (``trials.decision_tags``).
+"""A LoRA adapter for trial screening and key/boilerplate criteria tags (``trials.decision_tags``).
 
 ``python -m matchminer_ai.training.trial_tags prepare|external|train|evaluate``
 
@@ -9,11 +9,11 @@ The labels are the synthetic training run's own LLM answers (no new labeling), w
 - the cancer-treatment screen of every ClinicalTrials.gov listing the ctgov rule kept (``upstream/screen/screen.jsonl``:
   yes = a cancer treatment trial), on the listing as the screen read it (``ctgov_trial_text``; each listing's
   SHA-256 must equal the one the screen recorded, else it is left out and counted);
-- the per-line criteria tags of every merged cohort of the sampled trials, from their synthetic protocols and their
-  ClinicalTrials.gov listings (``trials_deboilerplate_v4``'s ``deboilerplate.json`` files: ``criterion_type``
-  inclusion or exclusion, ``boilerplate`` true or false).
+- the per-line key/boilerplate tags of every merged cohort of the sampled trials, from their synthetic protocols and
+  their ClinicalTrials.gov listings (``trials_deboilerplate_v4``'s ``deboilerplate.json`` files: ``boilerplate`` true
+  or false; the step's inclusion/exclusion tag is not trained, a line's heading gives it).
 
-- ``prepare``: ``examples.jsonl``, one row per trial (screen) or cohort (criteria tags) with the state and questions
+- ``prepare``: ``examples.jsonl``, one row per trial (screen) or cohort (key/boilerplate) with the state and questions
   rendered by ``trials.decision_tags`` (the decision model's own text), the answers, the split and token counts.
   States whose state with one question exceeds ``--max-length`` tokens are dropped and counted.
 - ``external``: an external test split from the all-ClinicalTrials.gov cohort extraction (same screen and per-line
@@ -21,9 +21,9 @@ The labels are the synthetic training run's own LLM answers (no new labeling), w
   and the per-line tags of a seeded sample of trials outside the 5,000 and the train split (``examples_external.jsonl``).
 - ``train``: the shared LoRA training (``training.decision_lora``) on the train split's examples, on MatchEval-1226
   by default (its match families stay in its weights; the adapter is merged into a private copy when loaded).
-- ``evaluate``: the decision model (with or without an adapter) on a split: per question family (screen, exclusion,
-  boilerplate) and per source AUROC, average precision and agreement at the cutoff, and for exclusion the agreement
-  of the items' own headings with the labels; writes ``metrics_<tag>.json`` and ``scores_<tag>.parquet``.
+- ``evaluate``: the decision model (with or without an adapter) on a split: per question family (screen,
+  boilerplate) and per source AUROC, average precision and agreement at the cutoff; writes ``metrics_<tag>.json``
+  and ``scores_<tag>.parquet``.
 
 Synthetic and public data only: ClinicalTrials.gov listings, synthetic protocols, and labels from an LLM.
 """
@@ -45,7 +45,7 @@ from matchminer_ai.training.decision_lora import (BASE_MODEL, BASE_REVISION, add
 SPLITS = ('train', 'validation', 'test')
 EXTERNAL = 'external'  # examples_external.jsonl (the external step)
 RUN_SPLITS = {'train': 'train', 'val': 'validation', 'test': 'test'}
-FAMILIES = ('screen', 'exclusion', 'boilerplate')
+FAMILIES = ('screen', 'boilerplate')
 SOURCES = {'protocol': 'trials_deboilerplate_v4/synthetic_protocols/cohort_extraction/trials/*/deboilerplate.json',
            'ctgov': 'trials_deboilerplate_v4/upstream/ctgov_deboilerplate/*/deboilerplate.json'}
 
@@ -154,8 +154,9 @@ def _count_tokens(examples, args):
 
 
 def _criteria_example(tags, *, source, trial, cohort_number, cohort_name, items, split, counts):
-    """One cohort's example from its tagged items (number, heading or label, text, criterion_type, boilerplate), or
-    None without a labeled item (or with a gap in the numbering)."""
+    """One cohort's example from its tagged items (number, heading or label, text, criterion_type, boilerplate): one
+    question per line whose answer validated (a valid criterion_type and a boolean boilerplate; an unanswered line
+    reads as criterion_type None), or None without one (or with a gap in the numbering)."""
     items = sorted(items, key=lambda i: i['number'])
     if not items:
         return None
@@ -168,15 +169,12 @@ def _criteria_example(tags, *, source, trial, cohort_number, cohort_name, items,
         if item.get('criterion_type') not in ('inclusion', 'exclusion') or not isinstance(item.get('boilerplate'), bool):
             counts[f'{source}:unlabeled_item'] += 1
             continue
-        questions[f'exclusion_{n}'] = tags.exclusion_question(n, item['text'])
         questions[f'boilerplate_{n}'] = tags.boilerplate_question(n, item['text'])
-        answers[f'exclusion_{n}'] = 'yes' if item['criterion_type'] == 'exclusion' else 'no'
         answers[f'boilerplate_{n}'] = 'yes' if item['boilerplate'] else 'no'
     if not questions:
         return None
     return dict(task='criteria', source=source, trial_id=trial, cohort=int(cohort_number), split=split,
-                state=tags.criteria_state(cohort_name or '', pairs), questions=questions, answers=answers,
-                headings={str(n): h for n, (h, _) in enumerate(pairs, 1)})
+                state=tags.criteria_state(cohort_name or '', pairs), questions=questions, answers=answers)
 
 
 def external(args):
@@ -251,20 +249,19 @@ def train(args):
     notice = (
         f"# Modification notice\n\nA LoRA adapter trained by MatchMiner-AI (`matchminer_ai.training.trial_tags`) on "
         f"[{args.base_model}](https://huggingface.co/{args.base_model}) at revision {args.base_revision}, itself a "
-        "fine-tune of LiquidAI/d1-2B, for trial screening (does a trial evaluate a cancer treatment?) and criteria-line "
-        "tags (is a line an exclusion criterion; is it boilerplate?). Trained on ClinicalTrials.gov listings and "
+        "fine-tune of LiquidAI/d1-2B, for trial screening (does a trial evaluate a cancer treatment?) and key or "
+        "boilerplate criteria (is a line of a cohort's criteria boilerplate?). Trained on ClinicalTrials.gov listings and "
         "synthetic protocols with labels from an LLM. The LFM Open License v1.0 (`LICENSE`) applies, including its "
         "commercial-use limitation.\n\nResearch use only: its answers are screening signals for human review.\n")
     train_adapter(args, rows, prepared, notice=notice, contract_extra=dict(
-        task='trial screening and criteria-line tags',
-        polarity=('screen: yes = the trial evaluates a cancer treatment; exclusion: yes = an exclusion criterion '
-                  '(no = inclusion); boilerplate: yes = boilerplate (no = a key criterion)')))
+        task='trial screening and key/boilerplate criteria tags',
+        polarity=('screen: yes = the trial evaluates a cancer treatment; boilerplate: yes = boilerplate (no = a key '
+                  'criterion)')))
 
 
 def evaluate(args):
     import pandas as pd
     from matchminer_ai import load_default_preset
-    from matchminer_ai.trials.cohort_boilerplate import heading_type
     from matchminer_ai.trials.decision_tags import SECTION, answer_states, trial_tags_settings
 
     data = Path(args.data_dir)
@@ -284,14 +281,11 @@ def evaluate(args):
     records = []
     for e, s in zip(examples, scores):
         for name, value in e['answers'].items():
-            family = _family(name)
-            heading = heading_type(e.get('headings', {}).get(name.split('_', 1)[1], '')) if family != 'screen' else None
             records.append(dict(task=e['task'], source=e['source'], trial_id=e['trial_id'], cohort=e['cohort'],
-                                question=name, family=family, p_yes=s[name], label=int(value == 'yes'),
-                                heading=heading))
+                                question=name, family=_family(name), p_yes=s[name], label=int(value == 'yes')))
     frame = pd.DataFrame(records)
     cut = settings['cutoffs']
-    cutoff = {'screen': cut['cancer_treatment_trial'], 'exclusion': cut['exclusion'], 'boilerplate': cut['boilerplate']}
+    cutoff = {'screen': cut['cancer_treatment_trial'], 'boilerplate': cut['boilerplate']}
     result = dict(tag=args.tag, split=args.split, model=args.model, revision=args.revision, adapter=args.adapter,
                   seconds=round(time.time() - started, 1), states=len(examples), cutoffs=cutoff,
                   model_metadata={k: v for k, v in metadata.items() if k != 'self_check'})
@@ -302,12 +296,6 @@ def evaluate(args):
         result[family] = binary_metrics(part.p_yes.tolist(), part.label.tolist(), cutoff[family])
         for source, sub in part.groupby('source'):
             result[f'{family}:{source}'] = binary_metrics(sub.p_yes.tolist(), sub.label.tolist(), cutoff[family])
-    ex = frame[(frame.family == 'exclusion') & frame.heading.notna()]
-    if not ex.empty:
-        result['exclusion_heading_rule'] = dict(
-            n=len(ex), share_of_items=len(ex) / int((frame.family == 'exclusion').sum()),
-            heading_agreement=float(((ex.heading == 'exclusion').astype(int) == ex.label).mean()),
-            model_agreement=float(((ex.p_yes >= cutoff['exclusion']).astype(int) == ex.label).mean()))
     frame.to_parquet(data / f'scores_{args.tag}.parquet', index=False)
     write_json(data / f'metrics_{args.tag}.json', result)
     print(json.dumps(result, indent=1), flush=True)

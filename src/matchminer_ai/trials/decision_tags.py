@@ -1,15 +1,15 @@
-"""Trial screening and criteria-line tags with the decision model (no LLM).
+"""Trial screening and key/boilerplate criteria tags with the decision model (no LLM).
 
 The decision model (MatchEval-1226 with the ``ksg-dfci`` trial-tags LoRA adapter, ``training.trial_tags``) answers
-the questions two LLM steps of cohort extraction ask, as probabilities read in one forward pass:
+two questions of LLM steps of cohort extraction, as probabilities read in one forward pass:
 
 - **Screen** (``cohort_screen.screen_trials``): does a trial evaluate a cancer treatment? One state per trial document
   (a ClinicalTrials.gov listing as :func:`~matchminer_ai.trials.cohort_workflow.ctgov_trial_text` builds it, or a
   protocol's text) with one question.
-- **Criteria tags** (``cohort_boilerplate.remove_boilerplate_criteria``): is each line of a cohort's eligibility
-  criteria an exclusion (else inclusion) criterion, and is it boilerplate (else key)? One state per cohort (its name
-  and numbered criteria, as :func:`~matchminer_ai.trials.cohort_boilerplate.number_criteria` shows them, with the two
-  definitions) and two questions per line.
+- **Key or boilerplate** (``cohort_boilerplate.remove_boilerplate_criteria``): is each line of a cohort's eligibility
+  criteria boilerplate (else a key criterion)? One state per cohort (its name and numbered criteria, as
+  :func:`~matchminer_ai.trials.cohort_boilerplate.number_criteria` shows them, after the definition) and one question
+  per line. Whether a line is an inclusion or an exclusion criterion is not asked: its heading gives it.
 
 The adapter learned the LLM steps' answers on the synthetic training run's trials (Nemotron 3.5 Super labels). The
 state and question texts live here, in ``decision.trial_screen.*`` and ``decision.criteria_tags.*``; training renders
@@ -33,10 +33,9 @@ PROMPTS = {
     "screen_state": "decision.trial_screen.state.txt",
     "screen": "decision.trial_screen.question.txt",
     "criteria_state": "decision.criteria_tags.state.txt",
-    "exclusion": "decision.criteria_tags.exclusion.txt",
     "boilerplate": "decision.criteria_tags.boilerplate.txt",
 }
-CUTOFFS = {"cancer_treatment_trial": 0.5, "exclusion": 0.5, "boilerplate": 0.5}
+CUTOFFS = {"cancer_treatment_trial": 0.5, "boilerplate": 0.5}
 DEFAULTS = {"model_name": "ksg-dfci/MatchEval-1226", "revision": "6de6f5ece6c2ef387f1076a80066d23335fd46f0",
             "adapter": None, "adapter_revision": None, "backend": "transformers", "device": "auto", "dtype": "auto",
             "token_budget": 65536, "batch_size": 32, "set_size": None, "compile": False, "self_check": "error",
@@ -80,23 +79,14 @@ def criteria_state(cohort_name: str, items: Sequence[tuple[str, str]]) -> str:
                  eligibility_criteria=number_criteria(list(items)))
 
 
-def exclusion_question(number: int, item: str) -> str:
-    """Is item ``number`` (from 1) an exclusion criterion? (yes = exclusion, no = inclusion)."""
-    return _fill(_prompt("exclusion"), number=str(int(number)), item=str(item).strip())
-
-
 def boilerplate_question(number: int, item: str) -> str:
     """Is item ``number`` (from 1) boilerplate? (yes = boilerplate, no = a key criterion)."""
     return _fill(_prompt("boilerplate"), number=str(int(number)), item=str(item).strip())
 
 
 def criteria_questions(items: Sequence[tuple[str, str]]) -> dict[str, str]:
-    """Both questions of every item, named ``exclusion_<n>`` and ``boilerplate_<n>`` (n from 1)."""
-    out = {}
-    for n, (_, line) in enumerate(items, 1):
-        out[f"exclusion_{n}"] = exclusion_question(n, line)
-        out[f"boilerplate_{n}"] = boilerplate_question(n, line)
-    return out
+    """The question of every item, named ``boilerplate_<n>`` (n from 1)."""
+    return {f"boilerplate_{n}": boilerplate_question(n, line) for n, (_, line) in enumerate(items, 1)}
 
 
 # --------------------------------------------------------------------------- #
@@ -183,8 +173,8 @@ def tag_criteria_with_decision_model(
     progress_callback: Callable[[int, int], None] | None = None,
 ) -> tuple[list[list[dict[str, Any]]], dict[str, Any]]:
     """For each ``(cohort_name, eligibility_criteria)``: its items (``split_criteria``), each with number, heading,
-    text, ``p_exclusion``, ``p_boilerplate`` and the tags at the cutoffs (``criterion_type`` "exclusion" or
-    "inclusion", ``boilerplate`` True or False), in order, and the metadata."""
+    text, ``p_boilerplate`` and ``boilerplate`` (True at or above the cutoff, else a key criterion), in order, and the
+    metadata."""
     settings = trial_tags_settings(config)
     cut = settings["cutoffs"]
     items = [split_criteria(str(criteria or "")) for _, criteria in cohorts]
@@ -193,9 +183,7 @@ def tag_criteria_with_decision_model(
     out, it = [], iter(scores)
     for its in items:
         s = next(it) if its else {}
-        out.append([{"number": n, "heading": heading, "text": line, "p_exclusion": s[f"exclusion_{n}"],
-                     "p_boilerplate": s[f"boilerplate_{n}"],
-                     "criterion_type": "exclusion" if s[f"exclusion_{n}"] >= cut["exclusion"] else "inclusion",
+        out.append([{"number": n, "heading": heading, "text": line, "p_boilerplate": s[f"boilerplate_{n}"],
                      "boilerplate": s[f"boilerplate_{n}"] >= cut["boilerplate"]}
                     for n, (heading, line) in enumerate(its, 1)])
     return out, metadata

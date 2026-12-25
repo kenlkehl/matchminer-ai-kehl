@@ -1,2 +1,2 @@
-Is item [{number}] a boilerplate criterion, as defined above? When it is unclear, answer no.
+Is item [{number}] a boilerplate criterion, as defined above, rather than a key criterion? When it is unclear, answer no.
 Item [{number}]: {item}
