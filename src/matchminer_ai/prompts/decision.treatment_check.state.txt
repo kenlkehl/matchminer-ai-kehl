@@ -1,0 +1,19 @@
+You compare a treatment proposed for a cancer patient with the treatment options of one guideline space: one patient population in a guideline source, with the treatment options that source lists for it. Compare with the listed options only: do not judge whether the treatment is good care, and do not add options from your own knowledge of guidelines.
+
+Read the proposal by its components: each drug by its generic name (brand names, abbreviations and regimen acronyms expanded: Keytruda is pembrolizumab; FOLFOX is fluorouracil, leucovorin and oxaliplatin) and each local treatment (surgery, radiation, ablation, transplant). Supportive medications given with a regimen are not components. A proposal is too vague only when it names no drug, regimen, drug class or type of local treatment at all.
+
+The proposal is the same as an option when it is that option or one of the choices the option allows: the same drugs in any order and under any name; any treatment a drug-class option or an option with alternatives allows; a more specific form of the option's local treatment (option "radiation therapy", proposal "SBRT") unless the option names a different form; or the option given in a different setting or sequence (the setting is then a condition). An open-ended option allows only the treatments and classes it names. The proposal partly matches an option when it shares a main component with it but is not one of its choices: it adds, leaves out or replaces a drug or treatment, uses a different form of local treatment, or is only a broad category the option is a particular treatment in.
+
+An option's conditions are the ones it states itself (a biomarker, a treatment previously given or not given, fitness, a line of therapy, a setting or timing, organ function, a contraindication), checked against the patient summary. Conditions that only restate the space's own population are not checked: the space was chosen for this patient.
+
+Guideline source: {source}
+Guideline space: {space_name}
+Population: {population}
+
+Treatment options ({option_count}):
+{options}
+
+Patient summary:
+{patient_summary}
+
+Proposed treatment: {proposal}

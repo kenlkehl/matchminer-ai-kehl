@@ -639,6 +639,30 @@ trial_tags_decision_model:
   cutoffs:
     cancer_treatment_trial: 0.5
     boilerplate: 0.5
+# The guideline treatment check with the decision model (matching.treatment_check_decision; no LLM): is a proposed
+# treatment one of a guideline space's options? MatchEval-1226 with the treatment-check LoRA adapter
+# (training.treatment_check), merged into a private copy so match scoring is unchanged; null until it is published.
+treatment_check_decision_model:
+  model_name: "ksg-dfci/MatchEval-1226"
+  revision: "6de6f5ece6c2ef387f1076a80066d23335fd46f0"
+  adapter: null
+  adapter_revision: null
+  backend: transformers
+  device: auto
+  dtype: auto
+  token_budget: 65536
+  batch_size: 16
+  set_size: null
+  compile: false
+  self_check: error
+  # P(yes) at or above each cutoff reads as yes: too vague; the same as option n; with none the same, a partial match
+  # of option n; a matched option's conditions shown to hold (or none stated); shown not to hold (else unclear).
+  cutoffs:
+    vague: 0.5
+    same: 0.5
+    partial: 0.5
+    met: 0.5
+    not_met: 0.5
 match_quality:
   # match_quality_pass: P(reasonable) (the decision model's potentially-eligible answer) at or above this.
   # match_quality_score (the expected 0-6 match score / 6) ranks pairs; it is not a pass criterion

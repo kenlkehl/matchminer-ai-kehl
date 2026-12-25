@@ -1,0 +1,1 @@
+No option is the same as the proposed treatment. Does it partly match option [{number}] ({name}), sharing a main component with it, as one of the options closest to it?

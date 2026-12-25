@@ -1,0 +1,6 @@
+Below is a cancer patient's summary. Name one cancer treatment from it: the treatment the patient is receiving now; else the one planned next; else the most recent cancer treatment the summary names. Write it the way an oncologist might type it as a treatment plan: brief, with the abbreviations, regimen acronyms and brand or generic names clinicians use. Use one line and no explanation. Name only a treatment the summary states. If the summary names no cancer treatment at all, answer "none".
+
+Patient summary:
+{patient_summary}
+
+Return one JSON object: {"proposal": "<the treatment plan, or none>"}.
