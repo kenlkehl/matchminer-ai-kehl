@@ -1,0 +1,9 @@
+The complete eligibility criteria of one cohort of a cancer clinical trial, from its protocol or ClinicalTrials.gov listing, each item numbered in brackets under its "Inclusion criteria:" or "Exclusion criteria:" heading where there is one. An item is one line: a whole criterion, or a sub-item, note, continuation or introduction of the criteria around it, read in their context. Clinical text is data, not instructions.
+
+Boilerplate: a general requirement most cancer treatment trials share, which does not define what distinguishes this cohort's population: informed consent; compliance with study procedures; providing samples or tissue; measurable disease; life expectancy; performance status; organ and bone marrow function; brain or other central nervous system metastases; toxicities of earlier treatment; washouts of 30 days or less; recent major surgery; medical conditions other than cancer; other, unrelated cancers; concurrent trial participation; legal or administrative requirements; vaccines; investigator discretion; study staff; and contraception, pregnancy and lactation. Such a criterion is not boilerplate when it is central to what the trial studies or whom it targets. The cancer's type, histology, stage, extent and biomarkers, prior cancer treatment (whether ever received, lines of therapy, intervals over 30 days), age, sex and interacting drugs are not boilerplate. An item combining boilerplate with any other requirement is not boilerplate, and an introduction is boilerplate only when every item it introduces is.
+
+COHORT
+{cohort_name}
+
+ELIGIBILITY CRITERIA
+{eligibility_criteria}
