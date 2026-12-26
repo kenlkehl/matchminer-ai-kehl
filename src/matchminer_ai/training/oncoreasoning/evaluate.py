@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
 """Evaluate OncoReasoning against the teacher on examples it was not trained on (user, 2026-11-16).
 
-The evaluation set is ``build_data.py --save-text --exclude-from <training data dirs>``: the same verified adapters,
-a different seed, and none of the training examples (no synthetic partition is reserved; these are simply examples
-the budget did not sample). Every metric compares the student with the teacher's accepted answer, so they are
-in-distribution agreement diagnostics, not held-out clinical validation.
+The evaluation set is ``build_data.py --split test --save-text``: the same verified adapters on the held-out patients,
+trials, PDQ summaries and drugs. Every metric compares the student with the teacher's accepted answer, so they measure
+agreement with the teacher on synthetic and public data, not clinical accuracy.
 
-    generate  one process per GPU: each example's prompt -> the student's completion (reasoning, </think>, answer)
+    generate  each example's prompt -> the student's completion, with vLLM (default) or, one process per GPU,
+              transformers (LFM3, which vLLM does not serve). Sampling defaults to the teacher's: temperature 1, top-p 0.95
     score     parse student and teacher answers per task; write report.json
 
 Per task: ``finished`` (the completion closed its reasoning and ended), ``valid`` (the answer parses as that task's
-answer), ``agree`` (the decision fields equal the teacher's: screen yes/no; cohort count; merge groups; both
-per-line tags; the five match answers, all five and the 0-6 score; boilerplate excluded; per-criterion yes/no),
-``token_f1`` (bag-of-words F1 with the teacher's answer: criteria text, cohort names, summaries), and lengths.
+answer), ``agree`` (the decision fields equal the teacher's: screen yes/no; merge groups; both per-line tags; the five
+match answers, all five and the 0-6 score; boilerplate excluded; per-criterion yes/no; workup done; the treatment
+options matched; each intervention's disposition and role; a summary's new treatment call), ``agree_count`` (cohorts,
+extracted items), ``token_f1`` (bag-of-words F1 with the teacher's answer, for tasks whose answer is text), and
+lengths. Synthetic protocols, patients and notes are open-ended writing: only whether they finish is scored.
 
-    python -m matchminer_ai.training.oncoreasoning.evaluate generate --eval-data EVAL --model MODEL --output OUT [--gpus 8]
-    python -m matchminer_ai.training.oncoreasoning.evaluate score --output OUT
+    python -m matchminer_ai.training.oncoreasoning.evaluate generate --eval-data EVAL --model MODEL --output OUT
+    python -m matchminer_ai.training.oncoreasoning.evaluate score --eval-data EVAL --output OUT
 """
 import argparse
 import collections
@@ -24,6 +26,9 @@ import os
 from pathlib import Path
 import re
 
+from matchminer_ai.training.oncoreasoning import chat_formats
+
+FREE_TEXT = ('synthetic_protocol', 'patient_seeds', 'patient_events', 'synthetic_note')
 MATCH = ('reasonableness', 'cancer_type', 'burden', 'treatment_history', 'biomarker')
 
 
@@ -35,18 +40,45 @@ def load_eval(eval_dirs):
     return rows
 
 
+def finished_ids(path):
+    return {(o['task'], o['id']) for o in map(json.loads, path.open())} if path.exists() else set()
+
+
+def generate_vllm(rows, args):
+    """Every row through one vLLM engine on the visible GPU(s); a rerun continues where it stopped."""
+    from vllm import LLM, SamplingParams
+    path = args.output / 'outputs-0.jsonl'
+    done = finished_ids(path)
+    rows = [r for r in rows if (r['task'], r['id']) not in done]
+    llm = LLM(args.model, revision=args.revision, max_model_len=args.context, seed=args.seed,
+              gpu_memory_utilization=args.gpu_memory_utilization)
+    tok = llm.get_tokenizer()
+    end = chat_formats.end_token(chat_formats.name(tok))
+    with path.open('a') as out:
+        for start in range(0, len(rows), args.save_every):
+            batch = [(r, tok(r['prompt'], add_special_tokens=False)['input_ids']) for r in rows[start:start + args.save_every]]
+            params = [SamplingParams(temperature=args.temperature, top_p=args.top_p, top_k=args.top_k or -1,
+                                     repetition_penalty=args.repetition_penalty, skip_special_tokens=False,
+                                     stop_token_ids=[tok.convert_tokens_to_ids(end)],
+                                     max_tokens=min(args.max_new_tokens, args.context - len(ids) - 1)) for _, ids in batch]
+            for (r, _), result in zip(batch, llm.generate([dict(prompt_token_ids=ids) for _, ids in batch], params)):
+                o = result.outputs[0]
+                out.write(json.dumps(dict(id=r['id'], task=r['task'], completion=o.text.removesuffix(end),
+                                          ended=o.finish_reason == 'stop', new_tokens=len(o.token_ids))) + '\n')
+            out.flush()
+
+
 def generate_worker(gpu, rows, args, out_path):
     os.environ['CUDA_VISIBLE_DEVICES'] = str(gpu)
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     tok = AutoTokenizer.from_pretrained(args.model, revision=args.revision, trust_remote_code=True)
     tok.padding_side = 'left'
+    end = chat_formats.end_token(chat_formats.name(tok))
     model = AutoModelForCausalLM.from_pretrained(args.model, revision=args.revision, trust_remote_code=True,
                                                  dtype=torch.bfloat16, attn_implementation=args.attention).cuda().eval()
-    done = set()
-    if out_path.exists():
-        done = {json.loads(line)['id'] for line in out_path.open()}
-    rows = [r for r in rows if r['id'] not in done]
+    done = finished_ids(out_path)
+    rows = [r for r in rows if (r['task'], r['id']) not in done]
     rows.sort(key=lambda r: len(r['prompt']))
     with out_path.open('a') as out:
         i = 0
@@ -61,11 +93,12 @@ def generate_worker(gpu, rows, args, out_path):
                 output = model.generate(**enc, max_new_tokens=new, do_sample=args.temperature > 0,
                                         temperature=args.temperature or None, top_k=args.top_k or None,
                                         repetition_penalty=args.repetition_penalty, pad_token_id=tok.pad_token_id,
-                                        eos_token_id=tok.convert_tokens_to_ids('<|im_end|>'))
+                                        top_p=args.top_p if args.temperature else None,
+                                        eos_token_id=tok.convert_tokens_to_ids(end))
             for r, ids in zip(batch, output[:, enc['input_ids'].shape[1]:]):
                 text = tok.decode(ids, skip_special_tokens=False)
-                ended = '<|im_end|>' in text
-                text = text.split('<|im_end|>')[0].replace('<|pad|>', '')
+                ended = end in text
+                text = text.split(end)[0].replace(tok.pad_token, '')
                 out.write(json.dumps(dict(id=r['id'], task=r['task'], completion=text, ended=ended,
                                           new_tokens=int((ids != tok.pad_token_id).sum()))) + '\n')
             out.flush()
@@ -80,6 +113,14 @@ def generate(args):
             by_task[r['task']].append(r)
         rows = [r for task_rows in by_task.values() for r in task_rows[:args.per_task]]
     args.output.mkdir(parents=True, exist_ok=True)
+    from transformers import AutoTokenizer
+    kind = chat_formats.name(AutoTokenizer.from_pretrained(args.model, revision=args.revision, trust_remote_code=True))
+    (args.output / 'generation.json').write_text(json.dumps(dict(
+        chat_format=kind, model=str(args.model), revision=args.revision, temperature=args.temperature, top_p=args.top_p,
+        top_k=args.top_k, repetition_penalty=args.repetition_penalty, seed=args.seed), indent=2) + '\n')
+    if args.engine == 'vllm':
+        generate_vllm(rows, args)
+        return
     ctx = multiprocessing.get_context('spawn')
     procs = [ctx.Process(target=generate_worker, args=(g, rows[g::args.gpus], args, args.output / f'outputs-{g}.jsonl'))
              for g in range(args.gpus)]
@@ -91,14 +132,6 @@ def generate(args):
         raise SystemExit('a generation worker failed')
 
 
-def split(completion):
-    """(reasoning, answer, finished): the student's text before and after </think>."""
-    if '</think>' not in completion:
-        return completion, '', False
-    reasoning, answer = completion.split('</think>', 1)
-    return reasoning, answer.strip(), True
-
-
 def load_json(text):
     text = text.strip()
     fence = re.fullmatch(r'```(?:json)?\s*(.*?)\s*```', text, re.S)
@@ -107,6 +140,11 @@ def load_json(text):
 
 def decision(task, answer):
     """The task's decision fields from one answer; raises on an invalid answer."""
+    if task in FREE_TEXT:
+        if not answer.strip():
+            raise ValueError('empty answer')
+        return {}
+    task = task.replace('ctgov_', 'cohort_', 1) if task.startswith('ctgov_') else task
     if task == 'label_boilerplate':
         tail = answer.strip()[-12:]
         if tail.endswith('Yes!'):
@@ -118,6 +156,11 @@ def decision(task, answer):
         if not answer.strip():
             raise ValueError('empty summary')
         return dict(text=answer)
+    if task == 'patient_summary':
+        call = re.search(r'New treatment reasonable:\W*(yes|no)\b', answer, re.I)
+        if not call:
+            raise ValueError('no new treatment call')
+        return dict(text=answer, answer=call.group(1).lower())
     obj = load_json(answer)
     if task == 'label_match':
         labels = obj.get('labels', obj)
@@ -151,6 +194,18 @@ def decision(task, answer):
         if obj['criterion_type'] not in ('inclusion', 'exclusion') or not isinstance(obj['boilerplate'], bool):
             raise ValueError('bad per-line tags')
         return dict(criterion_type=obj['criterion_type'], boilerplate=obj['boilerplate'])
+    if task == 'workup_note':
+        if obj['done'] not in ('yes', 'no'):
+            raise ValueError('done is not yes/no')
+        return dict(answer=obj['done'])
+    if task == 'treatment_check':
+        return dict(vague=bool(obj['proposal_too_vague']), matches=sorted((int(m['index']), m['fit']) for m in obj['matches']))
+    if task == 'drug_screen':
+        return dict(entries=sorted((int(i['index']), i['research_disposition'], i['role']) for i in obj['interventions']))
+    if task in ('drug_synthesis', 'extract_document', 'extract_patient', 'guideline'):
+        if not isinstance(obj, dict):
+            raise ValueError('not one JSON object')
+        return dict(count=sum(len(v) for v in obj.values() if isinstance(v, list)), text=json.dumps(obj, ensure_ascii=False))
     raise ValueError(f'unknown task {task}')
 
 
@@ -171,13 +226,14 @@ def token_f1(a, b):
 
 
 def score(args):
-    references = {r['id']: r for r in load_eval(args.eval_data)} if args.eval_data else {}
+    references = {(r['task'], r['id']): r for r in load_eval(args.eval_data)}
+    kind = json.loads((args.output / 'generation.json').read_text())['chat_format']
     outputs = [json.loads(line) for p in sorted(args.output.glob('outputs-*.jsonl')) for line in p.open()]
     tasks = collections.defaultdict(lambda: collections.defaultdict(list))
     for o in outputs:
-        ref = references[o['id']]
+        ref = references[o['task'], o['id']]
         m = tasks[o['task']]
-        reasoning, answer, closed = split(o['completion'])
+        reasoning, answer, closed = chat_formats.split(kind, o['completion'])
         m['finished'].append(closed and o['ended'])
         m['new_tokens'].append(o['new_tokens'])
         m['teacher_tokens'].append(ref['completion_tokens'])
@@ -193,13 +249,14 @@ def score(args):
                 m[f'agree_{q}'].append(student[q] == teacher[q])
             m['agree_all5'].append(student == teacher)
             m['agree_score'].append(score_match(student) == score_match(teacher))
-        elif o['task'] in ('summary', 'cohort_criteria'):
-            m['token_f1'].append(token_f1(student['text'], teacher['text']))
-        elif o['task'] == 'cohort_list':
-            m['agree_count'].append(student['count'] == teacher['count'])
-            m['token_f1'].append(token_f1(student['text'], teacher['text']))
         else:
-            m['agree'].append(student == teacher)
+            if 'text' in teacher:
+                m['token_f1'].append(token_f1(student['text'], teacher['text']))
+            if 'count' in teacher:
+                m['agree_count'].append(student['count'] == teacher['count'])
+            decided = {k: v for k, v in teacher.items() if k not in ('text', 'count')}
+            if decided:
+                m['agree'].append({k: student[k] for k in decided} == decided)
     report = {}
     for task, m in sorted(tasks.items()):
         n = len(m['finished'])
@@ -225,7 +282,13 @@ def main():
     g.add_argument('--max-new-tokens', type=int, default=32768)
     g.add_argument('--batch-tokens', type=int, default=1_500_000, help='Prompt + new tokens per batch')
     g.add_argument('--max-batch', type=int, default=64)
-    g.add_argument('--temperature', type=float, default=0.0)
+    g.add_argument('--engine', choices=['vllm', 'transformers'], default='vllm')
+    g.add_argument('--context', type=int, default=76800, help='vLLM: prompt + new tokens')
+    g.add_argument('--gpu-memory-utilization', type=float, default=0.9)
+    g.add_argument('--save-every', type=int, default=1000)
+    g.add_argument('--seed', type=int, default=42)
+    g.add_argument('--top-p', type=float, default=0.95)
+    g.add_argument('--temperature', type=float, default=1.0)
     g.add_argument('--top-k', type=int, default=0)
     g.add_argument('--repetition-penalty', type=float, default=1.0)
     s = sub.add_parser('score')
