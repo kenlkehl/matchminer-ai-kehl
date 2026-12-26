@@ -1,6 +1,9 @@
 """The analysis stage's ``report.md``: the run's methods and results in one self-contained document (v8: with the
 guideline sections of ``guideline_report`` when the guideline stages are complete; v9: section 8.5's re-ranked
-orders from the ``enrolled_rerank`` stage when it is complete and built on this run's matching).
+orders from the ``enrolled_rerank`` stage when it is complete and built on this run's matching; v10: how the models
+were trained (4.6, ``training_report``), the distillation-fidelity evaluations (4.7 and 8.11, ``fidelity_report``),
+the guideline checks by MatchEval and its adapters (8.10, ``guideline_report``) and the run folder's
+``run_notes.json`` among the points to keep in mind).
 
 User, 2026-12-25: "rewrite and regenerate report so it is more self-contained for a naive reader--including data
 sources, denominators, explanations of model inputs and outputs. think like a document i can refer to in isolation
@@ -29,23 +32,33 @@ from . import definitions as d
 from .common import (
     COHORT,
     ENROLLED_RERANK,
+    FIDELITY_GUIDELINES,
+    FIDELITY_TRIALS,
     GUIDELINES,
     KIND,
     MATCHING,
     OUTCOMES,
     SUMMARIES,
     TREATMENT,
+    TREATMENT_DM,
     TRIAL_COHORTS,
     TRIALS,
     WORKUP,
+    WORKUP_DM,
     completed_receipt,
     stage_dir,
 )
+from .fidelity_report import fidelity_receipts
 from .matching import QUESTION_CUTOFF
 
 #: The upstream stages whose receipts (settings and counts) the report reads; trial_cohorts, the guideline stages
-#: (guidelines, workup, treatment) and enrolled_rerank are optional.
-RECEIPTS = (COHORT, SUMMARIES, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, GUIDELINES, WORKUP, TREATMENT, ENROLLED_RERANK)
+#: (guidelines, workup, treatment and their decision-model versions), the fidelity stages and enrolled_rerank are
+#: optional.
+RECEIPTS = (COHORT, SUMMARIES, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, GUIDELINES, WORKUP, TREATMENT, WORKUP_DM,
+            TREATMENT_DM, FIDELITY_TRIALS, FIDELITY_GUIDELINES, ENROLLED_RERANK)
+#: Run-specific notes (a JSON object with a "notes" list of sentences) in the run folder, printed among the points to
+#: keep in mind: facts about this run that its receipts do not record (such as which model builds served it).
+RUN_NOTES = "run_notes.json"
 #: The stages enrolled_rerank is built on: its summary is used only when they are this run's current receipts.
 RERANK_UPSTREAM = (MATCHING, OUTCOMES, SUMMARIES)
 
@@ -142,6 +155,12 @@ OUTPUT_FILES = {
     "treatment_concordance_rates.parquet": "treatment-concordance categories by covariate level",
     "workup_models.parquet": "the workup item models: every term with OR, 95% CI, p and the fit's stability",
     "workup_rates.parquet": "workup items done and completion by covariate level",
+    "treatment_concordance_dm_models.parquet": "the treatment-concordance models on MatchEval's verdicts (section "
+                                               "8.10)",
+    "treatment_concordance_dm_rates.parquet": "treatment-concordance categories by covariate level, MatchEval's "
+                                              "verdicts",
+    "workup_dm_models.parquet": "the workup item models on MatchEval's item states",
+    "workup_dm_rates.parquet": "workup items done and completion by covariate level, MatchEval's item states",
 }
 
 
@@ -155,18 +174,35 @@ def _receipt(root, name):
         return None
 
 
-def rerank_receipt(root):
-    """The enrolled_rerank stage's receipt when it is complete and built on this run's current matching, outcomes and
-    summaries receipts; else None (absent, incomplete or stale)."""
-    r = _receipt(root, ENROLLED_RERANK)
+def current_receipt(root, name, required=()):
+    """Stage ``name``'s receipt when it is complete and every upstream receipt it was built on (its identity's
+    ``upstream``) is this run's current one, with ``required`` among them; else None (absent, incomplete or stale)."""
+    r = _receipt(root, name)
     if not r:
         return None
     built_on = (r.get("identity") or {}).get("upstream") or {}
-    for name in RERANK_UPSTREAM:
-        current = _receipt(root, name)
-        if not current or built_on.get(name) != current.get("receipt_id"):
+    if any(s not in built_on for s in required):
+        return None
+    for stage_name, receipt in built_on.items():
+        current = _receipt(root, stage_name)
+        if not current or receipt != current.get("receipt_id"):
             return None
     return r
+
+
+def rerank_receipt(root):
+    """The enrolled_rerank stage's receipt when it is complete and built on this run's current matching, outcomes and
+    summaries receipts; else None (absent, incomplete or stale)."""
+    return current_receipt(root, ENROLLED_RERANK, RERANK_UPSTREAM)
+
+
+def run_notes(root) -> list[str]:
+    """The run folder's ``run_notes.json`` notes, or none."""
+    path = Path(root) / RUN_NOTES
+    if not path.exists():
+        return []
+    notes = json.loads(path.read_text()).get("notes") or []
+    return [str(n) for n in notes if str(n).strip()]
 
 
 def gather(root, out) -> dict:
@@ -179,13 +215,21 @@ def gather(root, out) -> dict:
         path = out / name
         return pd.read_parquet(path) if path.exists() else pd.DataFrame()
 
+    from . import fidelity_report
+    from .guideline_analysis import decision_model_receipts
+
     receipts = {name: _receipt(root, name) for name in RECEIPTS}
     receipts[ENROLLED_RERANK] = rerank_receipt(root)
+    dm = decision_model_receipts(root)
+    receipts.update({name: dm.get(name) for name in (WORKUP_DM, TREATMENT_DM)})
+    current = fidelity_receipts(root)
+    receipts.update({name: current.get(name) for name in (FIDELITY_TRIALS, FIDELITY_GUIDELINES)})
     rerank = None
     if receipts[ENROLLED_RERANK]:
         rerank = json.loads((stage_dir(root, ENROLLED_RERANK) / "summary.json").read_text())
     return {"run": Path(root).name, "generated": date.today().isoformat(),
-            "receipts": receipts, "rerank": rerank,
+            "receipts": receipts, "rerank": rerank, "fidelity": fidelity_report.load(root),
+            "run_notes": run_notes(root),
             "summary": json.loads((out / "summary.json").read_text()),
             "treatment_models": table("treatment_models.parquet"),
             "enrollment_models": table("enrollment_models.parquet"),
@@ -195,6 +239,8 @@ def gather(root, out) -> dict:
             "concordance_rates": table("treatment_concordance_rates.parquet"),
             "workup_models": table("workup_models.parquet"),
             "workup_rates": table("workup_rates.parquet"),
+            "concordance_dm_models": table("treatment_concordance_dm_models.parquet"),
+            "workup_dm_models": table("workup_dm_models.parquet"),
             "files": [name for name in OUTPUT_FILES if (out / name).exists() or name == "report.md"],
             "software": {"statsmodels": statsmodels.__version__, "pandas": pd.__version__}}
 
@@ -374,9 +420,9 @@ def _key_results(ctx) -> list[str]:
         lines.append(f"- **Trial-centric:** of enrollees with a timepoint in the {_lookback(ctx)} days before "
                      f"enrolling, {_of(flagged, qualifying)} had been flagged as a reasonable match for that trial "
                      "before enrolling.")
-    from . import guideline_report
+    from . import fidelity_report, guideline_report
 
-    return lines + guideline_report.key_results(ctx) + [""]
+    return lines + guideline_report.key_results(ctx) + fidelity_report.key_results(ctx) + [""]
 
 
 def _lookback(ctx) -> int:
@@ -446,7 +492,7 @@ def _pipeline(ctx) -> list[str]:
     tc, cc = _content(ctx, "trials"), _content(ctx, "trial_cohorts")
     mi, mc = _identity(ctx, MATCHING), _content(ctx, MATCHING)
     pool_trials = int(tc.get("universe_trials_with_cohorts", 0)) + int(cc.get("trials_with_cohorts", 0))
-    lines = ["## 4. What the pipeline did at each timepoint", "",
+    lines = ["## 4. The pipeline: what it did at each timepoint, and how its models were trained", "",
              "### 4.1 Patient summary (language model)", "",
              f"- **Model:** {llm}, an open-weight model used as released (not fine-tuned), with reasoning effort "
              f"{summary.get('reasoning_effort', '-')}, on self-hosted inference servers (no third-party API).",
@@ -936,7 +982,7 @@ def _trial_centric_results(ctx) -> list[str]:
 
 
 def _interpretation(ctx) -> list[str]:
-    from . import guideline_report
+    from . import fidelity_report, guideline_report, training_report
 
     return ["## 9. Points to keep in mind", "",
             "- Outcomes come from structured records only. New treatment does not include surgery or radiation, which "
@@ -954,6 +1000,8 @@ def _interpretation(ctx) -> list[str]:
             "- The covariates other than age and payer are the extract's current values, not values as of the "
             "timepoint.",
             *guideline_report.caveats(ctx),
+            *fidelity_report.caveats(ctx), *training_report.caveats(ctx),
+            *[f"- {note}" for note in ctx.get("run_notes") or []],
             "- The counts are not small-cell suppressed: suppress counts of 1-10 (and the cells that would reveal "
             "them) before publication.", ""]
 
@@ -985,11 +1033,13 @@ def render(ctx) -> str:
              "timepoint, how the outcomes and denominators are defined, how the models were fit, and the results. "
              "Aggregate counts only; research analysis of model outputs, not clinical decisions. Every definition "
              "below is the one the run used.", ""]
+    from . import fidelity_report as f
     from . import guideline_report as g
+    from . import training_report as tr
 
-    for part in (_key_results, lambda c: _design(), _sources, _cohort, _pipeline, g.pipeline, _outcomes, g.outcomes,
-                 _covariates, _methods, g.methods, _treatment_results, _enrollment_results,
-                 _trial_centric_results, g.results, _interpretation, _provenance):
+    for part in (_key_results, lambda c: _design(), _sources, _cohort, _pipeline, g.pipeline, tr.methods, f.methods,
+                 _outcomes, g.outcomes, _covariates, _methods, g.methods, _treatment_results, _enrollment_results,
+                 _trial_centric_results, g.results, f.results, _interpretation, _provenance):
         lines += part(ctx)
     return "\n".join(lines).rstrip() + "\n"
 

@@ -52,7 +52,7 @@ from .common import (
     write_json,
     write_parquet,
 )
-from .report import rerank_receipt, write_report
+from .report import fidelity_receipts, rerank_receipt, run_notes, write_report
 
 FACTORS = ["age_group", "sex", "race", "ethnicity", "language", "marital", "payer", "distance", "portal"]
 DENOMINATORS = {"all": None, "treatment_reasonable": "ntr", "new_treatment_started": "new_tx_30d"}
@@ -460,9 +460,14 @@ def build_analysis(root) -> dict:
     rerank = rerank_receipt(root)
     if rerank:
         upstream[ENROLLED_RERANK] = rerank["receipt_id"]
+    # v10: the guideline checks by MatchEval and its adapters (sensitivity analyses and agreement with the LLM), and
+    # the distillation-fidelity stages the report reads, each when complete and built on this run's current stages.
+    upstream.update({name: r["receipt_id"] for name, r in ga.decision_model_receipts(root).items()})
+    upstream.update({name: r["receipt_id"] for name, r in fidelity_receipts(root).items()})
     identity = {"definitions": d.as_identity(), "factors": FACTORS, "reference": REFERENCE, "upstream": upstream,
                 "treatment_categories": {k: list(v) for k, v in ga.CATEGORY_VERDICTS.items()},
-                "guideline_pooling": [ga.MIN_GUIDELINE_TIMEPOINTS, ga.MIN_GUIDELINE_DECISIONS], "analysis": "v9"}
+                "guideline_pooling": [ga.MIN_GUIDELINE_TIMEPOINTS, ga.MIN_GUIDELINE_DECISIONS],
+                "labelers": list(ga.LABELERS), "run_notes": run_notes(root), "analysis": "v10"}
     out = stage_dir(root, ANALYSIS)
 
     def work():
@@ -507,6 +512,31 @@ def build_analysis(root) -> dict:
             summary["workup"] = w_summary
             counts["workup_decision_points"] = w_summary["decision_points"]
             log(f"Workup: {w_summary['decision_points']} checked decision points")
+        # The same checks by MatchEval and its adapters: the same analyses on their answers, and agreement.
+        dm = ga.load_guideline_outputs(root, "decision_model")
+        agreement = {}
+        if "treatment" in dm:
+            c_models, c_rates, c_summary = ga.treatment_concordance_analysis(frame, dm["treatment"], FACTORS,
+                                                                             covariate_terms)
+            write_parquet(c_models, out / "treatment_concordance_dm_models.parquet")
+            write_parquet(c_rates, out / "treatment_concordance_dm_rates.parquet")
+            names += ["treatment_concordance_dm_models.parquet", "treatment_concordance_dm_rates.parquet"]
+            summary["treatment_concordance_dm"] = c_summary
+            if "treatment" in loaded:
+                agreement["treatment"] = ga.treatment_agreement(frame, loaded["treatment"], dm["treatment"], FACTORS)
+            log(f"Treatment concordance (decision model): {c_summary['assessable']} assessable timepoints")
+        if "items" in dm:
+            w_models, w_rates, w_summary = ga.workup_analysis(frame, dm["items"], dm["points"], FACTORS,
+                                                              covariate_terms, fit_logit, _table_rows)
+            write_parquet(w_models, out / "workup_dm_models.parquet")
+            write_parquet(w_rates, out / "workup_dm_rates.parquet")
+            names += ["workup_dm_models.parquet", "workup_dm_rates.parquet"]
+            summary["workup_dm"] = w_summary
+            if "items" in loaded:
+                agreement["workup"] = ga.workup_agreement(loaded["items"], dm["items"], loaded["points"], dm["points"])
+            log(f"Workup (decision model): {w_summary['decision_points']} checked decision points")
+        if agreement:
+            summary["labeler_agreement"] = agreement
         write_json(summary, out / "summary.json")
         write_report(root, out)
         return ([*names, "summary.json", "report.md"], {**counts, "treatment_2x2": t_summary["overall"]})
