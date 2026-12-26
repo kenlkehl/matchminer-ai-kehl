@@ -104,6 +104,16 @@ def _source(space: Mapping[str, Any]) -> str:
     return f"{name} ({version})" if version else name
 
 
+def format_options(options: Sequence[Mapping[str, Any]]) -> str:
+    """The numbered options as the check shows them: ``[n] name`` with its category and conditions."""
+    lines = []
+    for number, option in enumerate(options, 1):
+        lines.append(f"[{number}] {option['name'] or 'Unnamed option'}")
+        lines.append(f"    Category: {option['category'] or 'Not stated'}")
+        lines.append(f"    Conditions: {option['conditions'] or 'None stated'}")
+    return "\n".join(lines)
+
+
 def treatment_check_messages(space: Mapping[str, Any], proposal: str,
                              patient_summary: str | None = None) -> list[dict[str, str]]:
     """The check's chat messages: the system prompt, then the space, its numbered options, the summary and the
@@ -114,17 +124,12 @@ def treatment_check_messages(space: Mapping[str, Any], proposal: str,
     if len(proposal) > MAX_PROPOSAL_CHARS:
         raise ValueError(f"Keep the proposed treatment under {MAX_PROPOSAL_CHARS} characters.")
     options = _options(space)
-    lines = []
-    for number, option in enumerate(options, 1):
-        lines.append(f"[{number}] {option['name'] or 'Unnamed option'}")
-        lines.append(f"    Category: {option['category'] or 'Not stated'}")
-        lines.append(f"    Conditions: {option['conditions'] or 'None stated'}")
     values = {
         "source": _source(space),
         "space_name": _text(space.get("name")) or "Unnamed space",
         "population": (str(space.get("clinical_space_summary") or "").strip() or "Not stated."),
         "option_count": str(len(options)),
-        "options": "\n".join(lines),
+        "options": format_options(options),
         "patient_summary": (patient_summary or "").strip() or "Not supplied.",
         "proposal": proposal,
     }
@@ -380,6 +385,7 @@ __all__ = [
     "VERDICTS",
     "check_proposed_treatment_with_llm",
     "check_proposed_treatments_with_llm",
+    "format_options",
     "parse_treatment_check",
     "treatment_check_messages",
     "treatment_verdict",

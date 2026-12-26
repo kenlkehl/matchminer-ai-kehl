@@ -59,6 +59,10 @@ Section `guideline_treatment_check`: `structured_outputs`, `max_attempts`, the s
 and the model (`local`, `remote`), like the other LLM checks. The dashboard sends it to the browser session's
 **Guideline treatment checks** connection.
 
+## With the decision model
+
+[The decision-model check](treatment-check-decision-model.md) asks the same questions of the decision model (MatchEval-1226 with a treatment-check LoRA adapter trained on this check's answers), per option, and derives the verdict by the same rules, with no LLM.
+
 ## Evaluation
 
 The prompt was developed on a pilot of real NCCN, PDQ and DFCI Pathways spaces with fabricated summaries and

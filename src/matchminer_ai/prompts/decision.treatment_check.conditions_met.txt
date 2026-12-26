@@ -1,0 +1,1 @@
+Option [{number}] ({name}) matches the proposed treatment. Does the patient summary show that every condition this option states holds, or does the option state no condition beyond the space's own population?

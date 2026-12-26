@@ -1,0 +1,8 @@
+Below is one treatment option as a cancer guideline lists it. {instruction}
+
+Write it the way an oncologist might type a proposed treatment plan in the chart or an order: brief, with the abbreviations, regimen acronyms and brand or generic names clinicians use; a dose or schedule only where it would be natural. Use one line, no explanation, and do not mention the guideline.
+
+Guideline option: {option}
+Its conditions, for context only (do not copy them): {conditions}
+
+Return one JSON object: {"proposal": "<the proposed treatment plan>"}.

@@ -1,0 +1,1 @@
+Option [{number}] ({name}) matches the proposed treatment. Does the patient summary show that at least one condition this option states does not hold?

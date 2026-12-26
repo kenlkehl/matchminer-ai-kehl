@@ -66,6 +66,7 @@ nav:
       - Exclusion Criteria: api/exclusion-criteria.md
       - Criteria Check: api/criteria-check.md
       - Guideline Treatment Check: api/treatment-check.md
+      - Guideline Treatment Check with the Decision Model: api/treatment-check-decision-model.md
       - Good Option Research and Scoring: api/good-options.md
       - LLM Server Helper: api/llm.md
       - Local Model Server: api/local-server.md
