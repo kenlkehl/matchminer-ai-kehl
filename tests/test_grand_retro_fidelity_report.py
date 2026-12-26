@@ -123,3 +123,49 @@ def test_training_caveat_only_when_adapters_were_used():
 
     assert "PDQ" in tr.caveats(_training_ctx())[0]
     assert tr.caveats(_training_ctx(adapters=False)) == []
+
+
+def test_run_figures_link_the_trial_selection_diagram(tmp_path):
+    import pytest
+
+    from matchminer_ai.evaluation.grand_retro import training_report as tr
+
+    figures, out = tmp_path / "figures", tmp_path / "run" / "analysis"
+    figures.mkdir()
+    out.mkdir(parents=True)
+    pdf = figures / "trial_selection_consort.pdf"
+    pdf.write_bytes(b"%PDF-1.4 synthetic")
+    for k in (2, 1, 10):
+        (figures / f"trial_selection_consort_page{k}.png").write_bytes(b"png")
+    (figures / "trial_selection_consort_page1.svg").write_text("svg")
+    run = tmp_path / "run"
+    assert report.run_figures(run) == {}
+    (run / "run_notes.json").write_text(json.dumps({"figures": {"trial_selection": str(pdf)}}))
+
+    found = report.run_figures(run, out)["trial_selection"]
+    assert [p.rsplit("_", 1)[1] for p in found["pages"]] == ["page1.png", "page2.png", "page10.png"]
+    assert found["links"]["pdf"] == "../../figures/trial_selection_consort.pdf"
+    assert len(found["sha256"]) == 64 and "links" not in report.run_figures(run)["trial_selection"]
+
+    ctx = {**_training_ctx(), "figures": report.run_figures(run, out)}
+    text = "\n".join(tr.methods(ctx))
+    assert ("Flow diagram of steps 1-2, with every exclusion's count: [PDF](../../figures/trial_selection_consort.pdf)"
+            "; PNG [page 1](../../figures/trial_selection_consort_page1.png)") in text
+    assert "Flow diagram" not in "\n".join(tr.methods(_training_ctx()))
+
+    (run / "run_notes.json").write_text(json.dumps({"figures": {"trial_selection": str(figures / "gone.pdf")}}))
+    with pytest.raises(ValueError, match="not an existing PDF"):
+        report.run_figures(run)
+    (run / "run_notes.json").write_text(json.dumps({"figures": {"other": str(pdf)}}))
+    with pytest.raises(ValueError, match="unknown figure"):
+        report.run_figures(run)
+
+
+def test_single_page_figure_links_its_png(tmp_path):
+    pdf = tmp_path / "flow.pdf"
+    pdf.write_bytes(b"%PDF")
+    (tmp_path / "flow.png").write_bytes(b"png")
+    (tmp_path / "run_notes.json").write_text(json.dumps({"figures": {"trial_selection": str(pdf)}}))
+    ctx = {"figures": report.run_figures(tmp_path, tmp_path)}
+    assert report.figure_links(ctx, "trial_selection") == "[PDF](flow.pdf); [PNG](flow.png)"
+    assert report.figure_links({}, "trial_selection") == ""
