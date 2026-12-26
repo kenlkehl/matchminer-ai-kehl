@@ -35,6 +35,32 @@ def test_rerank_orders_by_composite_and_places_trials_at_their_best_cohort():
     assert t2.composite_rank.to_dict() == {"c4": 1, "c1": 2}   # tie on the composite: higher similarity first
 
 
+
+def test_list_orders_keep_their_own_members():
+    # top_k = 2, top_n = 3: c4 (rank 4) is in no TrialSpace list, but is disease-agnostic, so the agnostic list has it.
+    c = _candidates()
+    c["agnostic"] = c.cohort_trial_id.eq("c4") & c.timepoint_id.eq("t1")
+    c = er.rerank(c, top_n=3, top_k=2)
+    t1 = c[c.timepoint_id.eq("t1")].set_index("cohort_trial_id")
+    assert t1.composite_k_rank.dropna().to_dict() == {"c1": 1, "c2": 2}            # composite: c1 0.30 > c2 0.10
+    assert t1.composite_rank.dropna().to_dict() == {"c1": 2, "c2": 3, "c3": 1}
+    assert t1.agnostic_k_rank.dropna().to_dict() == {"c1": 2, "c2": 3, "c4": 1}   # c4's 0.70 tops the merged list
+    assert pd.isna(t1.loc["c4", "trialspace_rank"]) and int(t1.loc["c3", "trialspace_rank"]) == 3
+
+
+def test_oracle_adds_only_the_enrolled_trial_to_the_base_list():
+    c = _candidates()
+    c = er.rerank(c, top_n=3, top_k=2)
+    pairs = pd.DataFrame({"timepoint_id": ["t1"], "trial_id": ["C"]})   # C (c4, rank 4) is outside both base lists
+    o = er.oracle_ranks(c, pairs).iloc[0]
+    assert o.oracle_cohort == "c4" and o.oracle_score == 0.70
+    assert (o.oracle_k_rank, o.oracle_k_trial_rank) == (1, 1)             # 0.70 beats c1 0.30 and c2 0.10
+    pairs = pd.DataFrame({"timepoint_id": ["t1"], "trial_id": ["B"]})   # B's c2 (0.10) under A's c1 and c3
+    o = er.oracle_ranks(c, pairs).iloc[0]
+    assert (o.oracle_n_rank, o.oracle_n_trial_rank) == (3, 2)             # two cohorts of one trial (A) above it
+    assert (o.oracle_k_rank, o.oracle_k_trial_rank) == (2, 2)             # base top 2 without B: c1 only
+
+
 def _ranks():
     return pd.DataFrame({
         "timepoint_id": ["t1", "t1", "t2", "t2"], "patient_id": ["p1", "p1", "p2", "p2"],
@@ -99,7 +125,8 @@ def test_report_renders_a_self_contained_account():
     cand["timepoint_date"] = pd.Timestamp("2025-01-01") + pd.to_timedelta(cand.timepoint_id.str[1:].astype(int), "D")
     for label in er.MATCHEVAL_LABELS:
         cand[f"match_quality_{label}"] = rng.random(len(cand))
-    cand = er.rerank(cand)
+    cand["agnostic"] = cand.cohort_trial_id.isin(["c10", "c11"])
+    cand = er.rerank(cand, top_n=8, top_k=4)
     tps = cand.drop_duplicates("timepoint_id")[["timepoint_id", "patient_id", "timepoint_date"]]
     ranks = tps.assign(trial_id=[f"T{i % 7}" for i in range(len(tps))], within_primary=[i % 3 > 0 for i in range(len(tps))],
                        status=["ranked" if i % 9 else "not_open" for i in range(len(tps))])
@@ -112,8 +139,9 @@ def test_report_renders_a_self_contained_account():
     enrolled["names_no_disease"] = [i % 4 == 0 for i in range(len(enrolled))]
     dens = tps[["timepoint_id"]].assign(ntr=[i % 2 == 0 for i in range(len(tps))],
                                         new_tx_30d=[i % 5 > 0 for i in range(len(tps))])
-    summary = {"top_n": 12, "top_k": 30, "cutoff": 0.5, "timepoints": len(tps), "candidate_pairs": len(cand),
-               "reused_pairs": 300, "scored_pairs": 180, "rank_mismatches": 0, "device": "cuda:1",
+    summary = {"top_n": 8, "top_k": 30, "cutoff": 0.5, "question_cutoff": 0.5, "timepoints": len(tps),
+               "cohorts": 12, "agnostic_cohorts": 2, "candidate_pairs": len(cand),
+               "reused_pairs": 300, "scored_pairs": 180, "scored_now": 0, "rank_mismatches": 0, "device": "cuda:1",
                "parity": {"pairs": 64, "match_quality_score": {"max_abs_diff": 0.01, "mean_abs_diff": 0.001},
                           "reasonable_agreement": 1.0},
                **er.summarize(enrolled, cand, dens)}
@@ -123,8 +151,11 @@ def test_report_renders_a_self_contained_account():
     text = er.render_report({"run": "synthetic", "generated": "2026-12-25", "summary": summary,
                              "receipts": receipts})
     for heading in ("## Key results", "## 1. The question", "## 2. Data", "## 3. Method", "### 4.1", "### 4.2",
-                    "### 4.3", "### 4.4", "### 4.5", "## 5. Points to keep in mind", "## 6. Files and provenance"):
+                    "### 4.3", "### 4.4", "### 4.5", "### 4.6", "## 5. Points to keep in mind",
+                    "## 6. Files and provenance"):
         assert heading in text
-    assert "→" in text and "P(reasonable) x (1 + P(cancer type)" in text
+    for label, _ in er.order_text(8, 30).values():
+        assert label in text
+    assert "P(reasonable) x (1 + P(cancer type)" in text
     assert "Phase 1 or 1/2" in text and "Every cohort names no disease" in text
     assert not re.search(r"\bnan\b|\bNone\b", text)

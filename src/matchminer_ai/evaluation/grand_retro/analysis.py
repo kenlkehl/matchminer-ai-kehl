@@ -19,7 +19,12 @@ enrolling, enrolled without being flagged, and enrolled with no qualifying timep
 
 Model fits that fail (such as separation in small samples) are recorded, not raised.
 
-**Report.** ``report.md`` (``report.py``, v7): a self-contained account of the run's data sources, cohort,
+**Guideline outcomes** (``guideline_analysis``, v8; when the guideline stages are complete). The treatment started
+after each timepoint against the matched NCCN space (concordant, partly concordant, not concordant, clinical trial)
+and the workup documented before each treatment decision, overall, by guideline and by covariate, with
+patient-clustered models (multinomial for the treatment category, logistic for workup items).
+
+**Report.** ``report.md`` (``report.py``, v8): a self-contained account of the run's data sources, cohort,
 pipeline, outcomes, denominators, covariates, statistical methods and results, from the outputs above and
 the upstream stages' receipts.
 """
@@ -32,7 +37,6 @@ import numpy as np
 import pandas as pd
 
 from . import definitions as d
-from .report import write_report
 from .common import (
     ANALYSIS,
     MATCHING,
@@ -45,6 +49,7 @@ from .common import (
     write_json,
     write_parquet,
 )
+from .report import write_report
 
 FACTORS = ["age_group", "sex", "race", "ethnicity", "language", "marital", "payer", "distance", "portal"]
 DENOMINATORS = {"all": None, "treatment_reasonable": "ntr", "new_treatment_started": "new_tx_30d"}
@@ -434,11 +439,23 @@ def cohort_description(frame) -> dict:
             "patients_with": {k: int(frame.patient_id[v].nunique()) for k, v in flags.items()}}
 
 
+def covariate_terms(data) -> str:
+    """The model terms of the covariates with at least two categories present in ``data``."""
+    return " + ".join(_term(f) for f in usable_factors(data, FACTORS))
+
+
 def build_analysis(root) -> dict:
+    from . import guideline_analysis as ga
+
     upstream = {"outcomes": receipt_id(root, OUTCOMES), "summaries": receipt_id(root, SUMMARIES),
                 "matching": receipt_id(root, MATCHING)}
+    # The guideline stages (guidelines, workup, treatment) run after this one in STAGES; their outcomes are analysed
+    # when they are complete, and the identity records which were.
+    guideline = {name: r["receipt_id"] for name, r in ga.guideline_receipts(root).items()}
+    upstream.update(guideline)
     identity = {"definitions": d.as_identity(), "factors": FACTORS, "reference": REFERENCE, "upstream": upstream,
-                "analysis": "v7"}
+                "treatment_categories": {k: list(v) for k, v in ga.CATEGORY_VERDICTS.items()},
+                "guideline_pooling": [ga.MIN_GUIDELINE_TIMEPOINTS, ga.MIN_GUIDELINE_DECISIONS], "analysis": "v8"}
     out = stage_dir(root, ANALYSIS)
 
     def work():
@@ -461,11 +478,30 @@ def build_analysis(root) -> dict:
         factor_counts = {f: {str(k): int(v) for k, v in frame[f].value_counts().items()} for f in FACTORS}
         summary = {"cohort": cohort_description(frame), "treatment": t_summary, "interaction_tests": tests,
                    "enrollment": e_summary, "factor_levels": factor_counts}
-        write_json(summary, out / "summary.json")
+        names = ["analytic_table.parquet", "treatment_models.parquet", "enrollment_models.parquet",
+                 "enrollment_rates.parquet", "trial_centric.parquet"]
         counts = {"timepoints": len(frame), "patients": int(frame.patient_id.nunique())}
+        loaded = ga.load_guideline_outputs(root)
+        if "treatment" in loaded:
+            c_models, c_rates, c_summary = ga.treatment_concordance_analysis(frame, loaded["treatment"], FACTORS,
+                                                                             covariate_terms)
+            write_parquet(c_models, out / "treatment_concordance_models.parquet")
+            write_parquet(c_rates, out / "treatment_concordance_rates.parquet")
+            names += ["treatment_concordance_models.parquet", "treatment_concordance_rates.parquet"]
+            summary["treatment_concordance"] = c_summary
+            counts["concordance_assessable"] = c_summary["assessable"]
+            log(f"Treatment concordance: {c_summary['assessable']} assessable timepoints")
+        if "items" in loaded:
+            w_models, w_rates, w_summary = ga.workup_analysis(frame, loaded["items"], loaded["points"], FACTORS,
+                                                              covariate_terms, fit_logit, _table_rows)
+            write_parquet(w_models, out / "workup_models.parquet")
+            write_parquet(w_rates, out / "workup_rates.parquet")
+            names += ["workup_models.parquet", "workup_rates.parquet"]
+            summary["workup"] = w_summary
+            counts["workup_decision_points"] = w_summary["decision_points"]
+            log(f"Workup: {w_summary['decision_points']} checked decision points")
+        write_json(summary, out / "summary.json")
         write_report(root, out)
-        return (["analytic_table.parquet", "treatment_models.parquet", "enrollment_models.parquet",
-                 "enrollment_rates.parquet", "trial_centric.parquet", "summary.json", "report.md"],
-                {**counts, "treatment_2x2": t_summary["overall"]})
+        return ([*names, "summary.json", "report.md"], {**counts, "treatment_2x2": t_summary["overall"]})
 
     return stage(root, ANALYSIS, identity, work, upstream=upstream)
