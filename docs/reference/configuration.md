@@ -34,7 +34,7 @@ config = load_preset("default")  # the same as load_default_preset()
 - **Sections with attributes:** `remote`, `embedding`, `trial`, `patient` and the other LLM sections are attributes of
   the returned `MMAIConfig` (`config.trial`, `config.llm_good_option`, ...).
 - **Sections read from `config.raw`:** `decision_model`, `workup_decision_model`, `workup_note_llm`,
-  `workup_note_decision_model`, `trial_tags_decision_model`, `match_quality`, `exclusion_criteria`, `criteria_check`,
+  `workup_note_decision_model`, `trial_tags_decision_model`, `treatment_check_decision_model`, `match_quality`, `exclusion_criteria`, `criteria_check`,
   `llm_criteria_check`, `guideline_treatment_check`, `good_option_prompt`, `good_option_check` and
   `good_option_checker`. Change them through
   `config.raw[...]`.
@@ -573,6 +573,19 @@ Read from `config.raw["trial_tags_decision_model"]`.
 | `adapter`, `adapter_revision` | `ksg-dfci/MatchEval-TrialTags-LoRA-1226`, its pinned commit (`null` asks the questions zero-shot) | The trial-tags LoRA adapter (`training.trial_tags train`) merged into a private copy of the checkpoint: a local directory, or a Hub repository pinned by `adapter_revision` |
 | `backend`, `device`, `dtype`, `token_budget`, `batch_size`, `set_size`, `compile`, `self_check` | as for `workup_decision_model` | The same meanings; with an adapter, the base checkpoint is self-checked before the adapter is merged |
 | `cutoffs.cancer_treatment_trial`, `cutoffs.boilerplate` | `0.5` each | P(yes) at or above the cutoff: a cancer treatment trial; a boilerplate criterion (else a key criterion) |
+
+## `treatment_check_decision_model`
+
+[Guideline Treatment Check with the Decision Model](../api/treatment-check-decision-model.md): is a proposed
+treatment one of a guideline space's options, and do that option's conditions hold, read from the decision model.
+Read from `config.raw["treatment_check_decision_model"]`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `model_name`, `revision` | `ksg-dfci/MatchEval-1226`, its pinned commit | The checkpoint; a Hub model's revision is required because its code runs |
+| `adapter`, `adapter_revision` | `null` (the questions zero-shot) | The treatment-check LoRA adapter (`training.treatment_check train`) merged into a private copy of the checkpoint: a local directory, or a Hub repository pinned by `adapter_revision` |
+| `backend`, `device`, `dtype`, `token_budget`, `batch_size`, `set_size`, `compile`, `self_check` | as for `workup_decision_model` (`batch_size` 16) | The same meanings; with an adapter, the base checkpoint is self-checked before the adapter is merged |
+| `cutoffs.vague`, `same`, `partial`, `met`, `not_met` | `0.5` each | P(yes) at or above the cutoff reads as yes: too vague; the same as option n; with none the same, a partial match of option n; a matched option's conditions shown to hold (or none stated); shown not to hold (else unclear) |
 
 ## Decision-model cutoffs
 
