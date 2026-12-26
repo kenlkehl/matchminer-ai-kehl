@@ -1,14 +1,17 @@
 import { cn } from "cn";
 import { useState } from "react";
 
+import { GuidelineCheckToggle, useCheckEngineFor } from "@/components/guideline-check-toggle";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { api, type JobStart, waitForJob } from "@/lib/api";
+import { CHECK_ENGINE_LABELS, type CheckEngine } from "@/lib/guideline-checks";
 
 import { EndpointNotice } from "../fields";
 import { getPatient, setPatient, usePatient } from "../store";
 import type {
+  DecisionTreatmentCheck,
   TreatmentCheck,
   TreatmentCheckEntry,
   TreatmentMatch,
@@ -20,9 +23,9 @@ const KEEP = 10;
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Is `proposal` one of the space's treatment options? A job of the session (the server's LLM jobs); the checks
- * are kept per search and space, newest first, in this tab only. */
-async function checkTreatment(spaceIndex: number, proposal: string) {
+/** Is `proposal` one of the space's treatment options? A job of the session with `engine` (MatchEval and its
+ * adapter in the app, or the LLM); the checks are kept per search and space, newest first, in this tab only. */
+async function checkTreatment(spaceIndex: number, proposal: string, engine: CheckEngine) {
   const s = getPatient();
   if (!s.retrievalJobId) return;
   const key = `${s.retrievalJobId}:${String(spaceIndex)}`;
@@ -39,7 +42,7 @@ async function checkTreatment(spaceIndex: number, proposal: string) {
     treatmentChecks: {
       ...p.treatmentChecks,
       [key]: [
-        { id, proposal, status: "running" as const },
+        { id, proposal, engine, status: "running" as const },
         ...(p.treatmentChecks[key] ?? []),
       ].slice(0, KEEP),
     },
@@ -49,6 +52,7 @@ async function checkTreatment(spaceIndex: number, proposal: string) {
       retrieval_job_id: s.retrievalJobId,
       space_index: spaceIndex,
       proposal,
+      method: engine,
     });
     const result = await waitForJob<{ check: TreatmentCheck }>(start.job.id);
     update({ status: "done", result: result.check });
@@ -60,6 +64,7 @@ async function checkTreatment(spaceIndex: number, proposal: string) {
 /** "Is this treatment one of the options?": the Treatment tab's check of a proposed treatment. */
 export function TreatmentCheckPanel({ index }: { index: number }) {
   const s = usePatient();
+  const { engine } = useCheckEngineFor("treatment_check");
   const [proposal, setProposal] = useState("");
   const key = `${s.retrievalJobId ?? ""}:${String(index)}`;
   const checks = s.treatmentChecks[key] ?? [];
@@ -67,18 +72,21 @@ export function TreatmentCheckPanel({ index }: { index: number }) {
   const text = proposal.trim();
   const submit = () => {
     if (!text || running || !s.retrievalJobId) return;
-    void checkTreatment(index, text);
+    void checkTreatment(index, text, engine);
   };
   return (
     <section className="flex flex-col gap-3 rounded-md border border-gray-200 bg-slate-50 p-3">
       <div>
         <h4 className="text-sm font-semibold">Is a proposed treatment one of these options?</h4>
         <p className="text-xs text-gray-600">
-          An LLM compares the treatment you enter with this space&apos;s listed options, and checks
-          the matched options&apos; own conditions against the patient summary. It does not judge
-          whether the treatment is appropriate.
+          {engine === "decision_model"
+            ? "MatchEval with its treatment-check adapter runs in this app and gives the probability that the treatment you enter is, or partly is, each of this space's listed options, and that the matched options' own conditions hold or do not hold from the patient summary. No patient text leaves the app. Its cutoffs are not calibrated."
+            : "An LLM compares the treatment you enter with this space's listed options, and checks the matched options' own conditions against the patient summary."}{" "}
+          The verdict comes from the same rules either way. It does not judge whether the treatment
+          is appropriate.
         </p>
       </div>
+      <GuidelineCheckToggle check="treatment_check" />
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
@@ -100,7 +108,7 @@ export function TreatmentCheckPanel({ index }: { index: number }) {
           Check treatment
         </Button>
       </form>
-      <EndpointNotice tasks={["treatment_check"]} />
+      {engine === "llm" ? <EndpointNotice tasks={["treatment_check"]} /> : null}
       {checks.map((c) => (
         <CheckResult key={c.id} entry={c} />
       ))}
@@ -129,7 +137,8 @@ function CheckResult({ entry }: { entry: TreatmentCheckEntry }) {
   if (entry.status === "running") {
     return (
       <div className="flex items-center gap-2 rounded-md border border-gray-200 bg-white p-3 text-sm">
-        <Spinner className="size-3.5" /> Checking “{entry.proposal}”…
+        <Spinner className="size-3.5" /> Checking “{entry.proposal}”
+        {entry.engine ? ` with ${CHECK_ENGINE_LABELS[entry.engine]}` : ""}…
       </div>
     );
   }
@@ -141,11 +150,12 @@ function CheckResult({ entry }: { entry: TreatmentCheckEntry }) {
     );
   }
   const r = entry.result;
+  const decision = r.engine === "decision_model" ? r : null;
   return (
     <article className="flex flex-col gap-2 rounded-md border border-gray-200 bg-white p-3 text-sm">
       <p className="text-gray-700">
         <span className="font-medium text-gray-900">“{r.proposal}”</span>
-        {r.proposal_components.length ? (
+        {r.engine !== "decision_model" && r.proposal_components.length ? (
           <span className="text-gray-500"> · read as {r.proposal_components.join(", ")}</span>
         ) : null}
       </p>
@@ -177,19 +187,35 @@ function CheckResult({ entry }: { entry: TreatmentCheckEntry }) {
                 {CONDITIONS[m.conditions]}
                 {m.conditions_note ? `: ${m.conditions_note}` : "."}
               </p>
+              {decision ? <p className="text-xs text-gray-500">{matchProbabilities(m)}</p> : null}
             </li>
           ))}
         </ul>
       ) : null}
-      {r.reason ? <p className="text-gray-800">{r.reason}</p> : null}
-      <p className="text-xs text-gray-500">
-        {r.connection.label}
-        {r.summary_used
-          ? ""
-          : " · No patient summary was sent, so conditions could not be checked."}
-        {r.parse_status === "parsed" ? "" : ` · ${r.parse_status}`}
-      </p>
-      {r.answer_text || r.reasoning_text ? (
+      {decision ? (
+        <>
+          <p className="text-xs text-gray-500">
+            {decision.label} ({modelName(decision)})
+            {decision.summary_used
+              ? ""
+              : " · No patient summary was read, so conditions could not be checked."}
+          </p>
+          <DecisionDetails check={decision} />
+        </>
+      ) : null}
+      {r.engine !== "decision_model" && r.reason ? (
+        <p className="text-gray-800">{r.reason}</p>
+      ) : null}
+      {r.engine !== "decision_model" ? (
+        <p className="text-xs text-gray-500">
+          {r.connection.label}
+          {r.summary_used
+            ? ""
+            : " · No patient summary was sent, so conditions could not be checked."}
+          {r.parse_status === "parsed" ? "" : ` · ${r.parse_status}`}
+        </p>
+      ) : null}
+      {r.engine !== "decision_model" && (r.answer_text || r.reasoning_text) ? (
         <details className="text-xs">
           <summary className="cursor-pointer text-gray-600">
             The LLM&apos;s answer and reasoning
@@ -208,5 +234,57 @@ function CheckResult({ entry }: { entry: TreatmentCheckEntry }) {
         </details>
       ) : null}
     </article>
+  );
+}
+
+const probability = (p: number | undefined) => (p === undefined ? "–" : p.toFixed(2));
+
+/** "P(same) 0.91 · P(conditions hold) 0.80 · P(a condition does not hold) 0.05": MatchEval's answers behind a match. */
+function matchProbabilities(m: TreatmentMatch) {
+  return [
+    m.fit === "same" ? `P(same) ${probability(m.p_same)}` : `P(partly) ${probability(m.p_partial)}`,
+    `P(conditions hold) ${probability(m.p_conditions_met)}`,
+    `P(a condition does not hold) ${probability(m.p_conditions_not_met)}`,
+  ].join(" · ");
+}
+
+/** "MatchEval-1226 with MatchEval-TreatmentCheck-LoRA-1226". */
+function modelName(check: DecisionTreatmentCheck) {
+  const name = (value: string) => value.split("/").pop() ?? value;
+  const { model_name: model, adapter } = check.model;
+  return adapter ? `${name(model)} with ${name(adapter)}` : name(model);
+}
+
+/** MatchEval's probabilities and cutoffs, in place of an LLM's answer and reasoning. */
+function DecisionDetails({ check }: { check: DecisionTreatmentCheck }) {
+  const cutoffs = Object.entries(check.model.cutoffs);
+  return (
+    <details className="text-xs">
+      <summary className="cursor-pointer text-gray-600">MatchEval&apos;s probabilities</summary>
+      <ul className="mt-1 flex flex-col gap-0.5 text-gray-700">
+        <li>P(too vague to compare) {probability(check.p_too_vague)}</li>
+        {check.matches.map((m) => (
+          <li key={m.index}>
+            Option {m.index}: {matchProbabilities(m)}
+          </li>
+        ))}
+        {cutoffs.length ? (
+          <li className="text-gray-500">
+            Cutoffs (not calibrated):{" "}
+            {cutoffs
+              .map(([family, cut]) => `${family.replace("_", " ")} ${String(cut)}`)
+              .join(", ")}
+          </li>
+        ) : null}
+        <li className="text-gray-500">
+          {check.model.model_name}
+          {check.model.revision ? ` @ ${check.model.revision.slice(0, 8)}` : ""}
+          {check.model.adapter ? ` + ${check.model.adapter}` : ""}
+          {check.model.adapter_fingerprint
+            ? ` @ ${check.model.adapter_fingerprint.slice(0, 8)}`
+            : ""}
+        </li>
+      </ul>
+    </details>
   );
 }

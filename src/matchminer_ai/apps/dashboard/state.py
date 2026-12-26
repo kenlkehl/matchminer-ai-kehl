@@ -154,8 +154,8 @@ class DashState:
         self.assistant = Assistant(self)
         # Every job manager, so one route finds and stops any job (core.jobs).
         self.registry = JobRegistry(model=self.jobs, background=self.background, llm=self.llm.jobs,
-                                    guidelines=self.guidelines.jobs, benchmarks=self.benchmarks.jobs,
-                                    assistant=self.assistant.jobs)
+                                    guidelines=self.guidelines.jobs, guideline_checks=self.guidelines.checks,
+                                    benchmarks=self.benchmarks.jobs, assistant=self.assistant.jobs)
         self.startup_seconds = round(time.monotonic() - started, 1)
 
     # ------------------------------------------------------------------ the patient corpus

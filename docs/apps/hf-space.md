@@ -107,6 +107,9 @@ folder the revision does not have reads as a missing path, so that feature is un
 - `dashboard.synthetic.workup_note_decision_model`: `enabled: false`, so the note-by-note decision-model workup check
   ([note by note](../api/workup-note-by-note.md)) is not offered either. The note-by-note LLM check is, on the
   Space's own model server or a visitor's OpenRouter key like the other LLM methods.
+- `dashboard.synthetic.treatment_check_decision_model`: `enabled: false`, so the Treatment tab's
+  [decision-model check](../api/treatment-check-decision-model.md) (a further merged copy of MatchEval) is not offered;
+  the **Checks with** toggle's MatchEval side is disabled there and both checks use the LLM.
 
 Clinical trial management's file (`no_phi/dashboard_trial_management/` under the data root) starts empty and is shared
 by everyone using the Space.

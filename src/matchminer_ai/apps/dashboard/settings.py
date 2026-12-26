@@ -172,6 +172,10 @@ class DashSettings(Settings):
     # dashboard.<mode>.workup_note_decision_model, the same way (preset section workup_note_decision_model: device,
     # adapter, cutoffs, ...; ``enabled: false`` hides the method).
     workup_note_decision_model: dict = field(default_factory=dict)
+    # The guideline treatment check's decision model (the Treatment tab's "MatchEval + adapter"): the site config's
+    # dashboard.<mode>.treatment_check_decision_model, the same way (preset section treatment_check_decision_model;
+    # ``enabled: false`` leaves the LLM as the only engine).
+    treatment_check_decision_model: dict = field(default_factory=dict)
 
     def __post_init__(self):
         if self.mode not in MODES:
@@ -287,11 +291,17 @@ class DashSettings(Settings):
     def store_path(self) -> Path:
         return self.store_dir / "dashboard.json"
 
+# The site config's per-mode switches and overrides of the guideline features' local decision models (the workup
+# methods "decision_model" and "note_decision_model", and the treatment check's "MatchEval + adapter").
+LOCAL_DECISION_MODELS = ("workup_decision_model", "workup_note_decision_model", "treatment_check_decision_model")
+
+
 def guideline_settings(dash: "DashSettings", decision_model: dict | None = None):
     """The guideline features' settings (``guidelines.settings.Settings``) for the app: real mode reads real
     patients; the default model connection is the app's (``--llm-*``); TrialSpace and the decision model run on
-    the app's device with the app's decision model (``decision_model``: its preset section). The workup decision
-    models' overrides and switches come from ``dash.workup_decision_model`` and ``dash.workup_note_decision_model``.
+    the app's device with the app's decision model (``decision_model``: its preset section). The other local decision
+    models' overrides and switches come from ``dash.workup_decision_model``, ``dash.workup_note_decision_model`` and
+    ``dash.treatment_check_decision_model``.
 
     With ``--local-server-only`` there is no default connection until the local model server is ready (an empty
     endpoint, which LLM tasks refuse), whatever the ``--llm-*`` options and the site config name. With OpenRouter as
@@ -299,25 +309,24 @@ def guideline_settings(dash: "DashSettings", decision_model: dict | None = None)
     session's own key then serves (until a session pastes one, LLM tasks say to)."""
     from .guidelines.settings import LOCAL, OPENROUTER, Settings as GuidelineSettings, default_task_connections
 
-    workup = dict(getattr(dash, "workup_decision_model", None) or {})
-    note_workup = dict(getattr(dash, "workup_note_decision_model", None) or {})
+    local = {key: dict(getattr(dash, key, None) or {}) for key in LOCAL_DECISION_MODELS}
     if dash.openrouter_only:
         from matchminer_ai.llm import openrouter
 
         model = openrouter.presets()["default"]
         return GuidelineSettings(phi=dash.real, llm_backend=OPENROUTER, endpoint=openrouter.ENDPOINT, model=model,
                                  tokenizer=openrouter.model_settings(model)["tokenizer"], reasoning=False,
-                                 device=dash.device, decision_model=dict(decision_model or {}), workup_decision_model=workup,
-                                 workup_note_decision_model=note_workup, task_connections={})
+                                 device=dash.device, decision_model=dict(decision_model or {}), task_connections={},
+                                 **local)
     if dash.local_server_only:
         return GuidelineSettings(phi=dash.real, llm_backend=LOCAL, endpoint="", model="", tokenizer="",
-                                 device=dash.device, decision_model=dict(decision_model or {}), workup_decision_model=workup,
-                                 workup_note_decision_model=note_workup, task_connections={})
+                                 device=dash.device, decision_model=dict(decision_model or {}), task_connections={},
+                                 **local)
     backend = LOCAL if dash.llm_backend == "openai" else dash.llm_backend
     return GuidelineSettings(phi=dash.real, llm_backend=backend, endpoint=dash.llm_endpoint or "http://localhost:8000/v1",
                              model=dash.llm_model, tokenizer=dash.llm_tokenizer or dash.llm_model, device=dash.device,
-                             decision_model=dict(decision_model or {}), workup_decision_model=workup,
-                             workup_note_decision_model=note_workup, task_connections=default_task_connections())
+                             decision_model=dict(decision_model or {}), task_connections=default_task_connections(),
+                             **local)
 
 
 def _flag(name: str) -> bool:
@@ -523,7 +532,7 @@ def parse_settings(argv: list[str] | None = None) -> DashSettings:
     if frames:
         listed = frames.split(",") if isinstance(frames, str) else frames
         values["frame_ancestors"] = tuple(str(f).strip() for f in listed if str(f).strip())
-    for key in ("workup_decision_model", "workup_note_decision_model"):
+    for key in LOCAL_DECISION_MODELS:
         workup = load_site_config().get(f"dashboard.{args.mode}.{key}") or {}
         if not isinstance(workup, dict):
             raise SystemExit(f"site config dashboard.{args.mode}.{key} must be a mapping")

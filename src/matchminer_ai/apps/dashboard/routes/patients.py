@@ -405,10 +405,24 @@ def router(state: DashState) -> APIRouter:
         """The session's connection for the check (Data and Models)."""
         return Connection.for_task(state.guidelines.task_settings(owner(request), task))
 
+    def guideline_check(request: Request, task: str, what: str) -> dict:
+        """Whether the session's connection for a guideline check's LLM option (the note-by-note LLM workup check,
+        the treatment check) can send now; the toggle beside the decision model's option shows why not."""
+        from ..treatment_check import unavailable
+
+        chosen = connection(request, task)
+        reason = unavailable(chosen, what)
+        return {"available": reason is None, "reason": reason, "connection": chosen.describe()}
+
     @api.get("/api/llm")
     def llm(request: Request):
         return {**state.llm.describe({"good_option": connection(request, "good_option")}),
-                "decisions": state.llm_decisions.describe(connection(request, LLM_DECISIONS_TASK), owner(request))}
+                "decisions": state.llm_decisions.describe(connection(request, LLM_DECISIONS_TASK), owner(request)),
+                # "Checks with: MatchEval + adapter | LLM" (Patient-centric Guidelines, Guideline concordance
+                # reporting): the LLM side's connections.
+                "guideline_checks": {
+                    "workup": guideline_check(request, "workup", "the guideline concordance checks"),
+                    "treatment_check": guideline_check(request, "treatment_check", "the guideline treatment check")}}
 
     @api.post("/api/good-option")
     def good_option(body: LLMCheckRequest, request: Request):

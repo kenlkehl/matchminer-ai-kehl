@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
 
+import { GuidelineCheckToggle } from "@/components/guideline-check-toggle";
 import { AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -9,6 +10,14 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
+import {
+  engineFor,
+  followEngine,
+  isNoteMethod,
+  NOTE_METHODS,
+  type NoteMethod,
+  useCheckEngine,
+} from "@/lib/guideline-checks";
 import { metaOptions } from "@/lib/queries";
 
 import { type LLMAnswer, LLMAnswerDialog, LLMMatchBadge } from "../../matching/llm-score-view";
@@ -16,21 +25,14 @@ import { reviewWorkup } from "../actions";
 import { EndpointNotice } from "../fields";
 import { JobProgress } from "../job-progress";
 import { MAX_NOTE_CHARACTERS } from "../notes";
-import {
-  getPatient,
-  isBusy,
-  isNoteMethod,
-  recordsBody,
-  setPatient,
-  usePatient,
-  usesExtraction,
-} from "../store";
+import { getPatient, isBusy, recordsBody, setPatient, usePatient, usesExtraction } from "../store";
 import type { ExtractionCost, GuidelineSpace, NoteCost, WorkupMethod } from "../types";
 import { Considerations, PopulationTab, SourceTab } from "./considerations";
 import { Findings } from "./findings";
 import { costLine, noteCostLine } from "./report";
 import { TreatmentCheckPanel } from "./treatment-check";
 
+/** The workup methods besides the note-by-note check (which the "Checks with" toggle chooses). */
 const METHODS: { id: WorkupMethod; label: string; help: string }[] = [
   {
     id: "full_notes",
@@ -57,17 +59,15 @@ const METHODS: { id: WorkupMethod; label: string; help: string }[] = [
     label: "Decision model (local, no LLM)",
     help: "A small decision model (LiquidAI d1-2B, not the match model) runs in this app and answers yes/no questions about every item over excerpts of the notes: was it done, was it only ordered or planned, and which words document it. Applicability comes from the patient summary. No patient text leaves the app. Its probabilities are zero-shot and uncalibrated.",
   },
-  {
-    id: "note_llm",
-    label: "Note by note: LLM",
-    help: "Asks the LLM about each workup item in each note on its own (a long note in parts): one request per item per note to the guideline concordance connection, so the cost grows with notes × items. Each answer gives an explanation and done yes/no; code counts the notes that say done. Every note goes to that connection.",
-  },
-  {
-    id: "note_decision_model",
-    label: "Note by note: decision model (local, no LLM)",
-    help: "A small decision model runs in this app and reads each note on its own, giving every item's probability that the note documents it as done; the result is the highest probability over the notes, with their distribution. It is MatchEval with an adapter trained on an LLM's note-level answers (synthetic notes); its cutoff is not calibrated on real records. No patient text leaves the app.",
-  },
 ];
+
+/** The note-by-note check with each engine of the "Checks with" toggle. */
+const NOTE_HELP: Record<NoteMethod, string> = {
+  note_decision_model:
+    "Note by note with MatchEval + adapter (local, no LLM): MatchEval runs in this app and reads each note on its own, giving every item's probability that the note documents it as done; the result is the highest probability over the notes, with their distribution. Its adapter was trained on an LLM's note-level answers (synthetic notes); its cutoff is not calibrated on real records. No patient text leaves the app.",
+  note_llm:
+    "Note by note with the LLM: asks about each workup item in each note on its own (a long note in parts), one request per item per note to the guideline concordance connection, so the cost grows with notes × items. Each answer gives an explanation and done yes/no; code counts the notes that say done. Every note goes to that connection.",
+};
 
 /** One ranked guideline space: its rank and scores, and its workup, treatment, population and source. */
 export function SpaceCard({ space, index }: { space: GuidelineSpace; index: number }) {
@@ -198,35 +198,31 @@ function WorkupReviewPanel({ index, space }: { index: number; space: GuidelineSp
   const meta = useQuery(metaOptions()).data;
   const offered = meta?.workup_decision_model !== false;
   const noteOffered = meta?.workup_note_decision_model !== false;
-  const methods = METHODS.filter(
-    (m) =>
-      (offered || m.id !== "decision_model") && (noteOffered || m.id !== "note_decision_model"),
-  );
+  const methods = METHODS.filter((m) => offered || m.id !== "decision_model");
   useEffect(() => {
-    if (
-      (!offered && s.workupMethod === "decision_model") ||
-      (!noteOffered && s.workupMethod === "note_decision_model")
-    ) {
-      setPatient({ workupMethod: "full_notes" });
-    }
-  }, [offered, noteOffered, s.workupMethod]);
-  const extraction = usesExtraction(s.workupMethod);
+    if (!offered && s.workupMethod === "decision_model") setPatient({ workupMethod: "full_notes" });
+  }, [offered, s.workupMethod]);
+  // The note-by-note check follows the session's "Checks with" choice (the LLM where MatchEval is turned off).
+  const choice = useCheckEngine();
+  const method = followEngine(s.workupMethod, choice, noteOffered);
+  const noteMethod = isNoteMethod(method) ? method : null;
+  const extraction = usesExtraction(method);
   const hasNotes = !!s.notesText.trim();
   const tooLong = s.notesText.length > MAX_NOTE_CHARACTERS;
   const review = s.reviews[index];
   const action =
-    s.workupMethod === "extraction_sql"
+    method === "extraction_sql"
       ? "Check workup with the SQL agent"
-      : s.workupMethod === "extractions"
+      : method === "extractions"
         ? "Check workup with extraction queries"
-        : s.workupMethod === "decision_model"
+        : method === "decision_model"
           ? "Check workup with the decision model"
-          : s.workupMethod === "note_llm"
+          : method === "note_llm"
             ? "Ask the LLM about each note"
-            : s.workupMethod === "note_decision_model"
-              ? "Read each note with the decision model"
+            : method === "note_decision_model"
+              ? "Read each note with MatchEval + adapter"
               : "Review workup in the notes";
-  const local = s.workupMethod === "decision_model" || s.workupMethod === "note_decision_model";
+  const local = method === "decision_model" || method === "note_decision_model";
   return (
     <section className="flex flex-col gap-3 rounded-md border border-gray-200 bg-slate-50 p-3">
       <div>
@@ -240,11 +236,28 @@ function WorkupReviewPanel({ index, space }: { index: number; space: GuidelineSp
       </div>
       <fieldset className="flex flex-col gap-2" disabled={busy}>
         <legend className="mb-1 text-xs font-medium text-gray-600">Review method</legend>
-        <RadioGroup
-          value={s.workupMethod}
+        <div className="flex flex-col gap-1">
+          <GuidelineCheckToggle
+            check="workup"
+            active={noteMethod ? engineFor(choice, noteOffered) : null}
+            disabled={busy}
+            onChoose={(engine) => {
+              setPatient({ workupMethod: NOTE_METHODS[engine] });
+            }}
+          />
+          <small className="text-xs leading-snug text-gray-600">
+            {noteMethod
+              ? NOTE_HELP[noteMethod]
+              : "Note by note: each note is asked about each item, by MatchEval with its guideline adapter in this app or by the LLM. Choose one, or another method below."}
+          </small>
+        </div>
+        <p className="mt-1 text-xs font-medium text-gray-600">Other methods</p>
+        <RadioGroup<WorkupMethod | null>
+          // Null (none of these chosen) while the toggle's note-by-note check is.
+          value={noteMethod ? null : method}
           disabled={busy}
-          onValueChange={(value: WorkupMethod) => {
-            setPatient({ workupMethod: value });
+          onValueChange={(value) => {
+            if (value) setPatient({ workupMethod: value });
           }}
         >
           {methods.map((m) => (
@@ -272,13 +285,15 @@ function WorkupReviewPanel({ index, space }: { index: number; space: GuidelineSp
           </Label>
           <CostEstimate index={index} />
         </div>
-      ) : s.workupMethod === "note_llm" ? (
+      ) : method === "note_llm" ? (
         <NoteCostEstimate index={index} />
       ) : null}
       <div className="flex flex-wrap items-end gap-2">
         <Button
           disabled={busy || !hasNotes || tooLong || !s.retrievalJobId}
           onClick={() => {
+            // The note-by-note check runs on the engine the toggle shows.
+            if (method !== s.workupMethod) setPatient({ workupMethod: method });
             reviewWorkup(index);
           }}
         >
@@ -290,16 +305,14 @@ function WorkupReviewPanel({ index, space }: { index: number; space: GuidelineSp
           ? "Conditional items may not apply. Missing documentation does not mean “not done.”"
           : "Add notes under Patient → Clinical notes, or choose a patient with notes, to review the workup."}
         {extraction ? " Structured extraction quotes the original notes." : ""}
-        {s.workupMethod === "decision_model"
+        {method === "decision_model"
           ? " The decision model cites passages of the original notes; check each one in its note."
           : ""}
-        {isNoteMethod(s.workupMethod)
-          ? " Note-by-note results cite whole notes; read each cited note."
-          : ""}
+        {noteMethod ? " Note-by-note results cite whole notes; read each cited note." : ""}
       </p>
       {local ? null : (
         <EndpointNotice
-          tasks={s.workupMethod === "extraction_sql" ? ["workup", "workup_sql"] : ["workup"]}
+          tasks={method === "extraction_sql" ? ["workup", "workup_sql"] : ["workup"]}
         />
       )}
       {review ? <Findings review={review} space={space} /> : null}

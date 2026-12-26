@@ -3,8 +3,10 @@ import { Link } from "@tanstack/react-router";
 import { ArrowUpRightIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
+import { GuidelineCheckToggle } from "@/components/guideline-check-toggle";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { engineFor, followEngine, NOTE_METHODS, useCheckEngine } from "@/lib/guideline-checks";
 import { connectionLabel, modelsOptions } from "@/lib/models";
 import { metaOptions } from "@/lib/queries";
 
@@ -31,25 +33,22 @@ export function ReviewPanel({ pop }: { pop: PopulationController }) {
   const workup = active?.space?.diagnostic_workup?.length ?? 0;
   const models = useQuery(modelsOptions()).data;
 
-  const [method, setMethod] = useRemembered<ReviewMethod>("population.method", "full_notes");
+  const [chosen, setMethod] = useRemembered<ReviewMethod>("population.method", "full_notes");
   // The decision models only where the site offers them (site config workup_decision_model.enabled,
   // workup_note_decision_model.enabled).
   const meta = useQuery(metaOptions()).data;
   const offered = meta?.workup_decision_model !== false;
   const noteOffered = meta?.workup_note_decision_model !== false;
+  // The note-by-note methods are the "Checks with" toggle's; the list offers the others.
   const options = METHOD_OPTIONS.filter(
-    (o) =>
-      (offered || o.value !== "decision_model") &&
-      (noteOffered || o.value !== "note_decision_model"),
+    (o) => !isNoteMethod(o.value) && (offered || o.value !== "decision_model"),
   );
   useEffect(() => {
-    if (
-      (!offered && method === "decision_model") ||
-      (!noteOffered && method === "note_decision_model")
-    ) {
-      setMethod("full_notes");
-    }
-  }, [offered, noteOffered, method, setMethod]);
+    if (!offered && chosen === "decision_model") setMethod("full_notes");
+  }, [offered, chosen, setMethod]);
+  // The note-by-note check follows the session's "Checks with" choice (the LLM where MatchEval is turned off).
+  const choice = useCheckEngine();
+  const method = followEngine(chosen, choice, noteOffered);
   const [concurrency, setConcurrency] = useRemembered("population.concurrency", "4");
   const [records, setRecords] = useRemembered<string | null>("population.extractions", null);
   const recordsValue = records ?? pop.defaults?.extraction_records ?? "";
@@ -108,15 +107,34 @@ export function ReviewPanel({ pop }: { pop: PopulationController }) {
           );
         }}
       >
-        <LabeledField label="Review method" htmlFor="pop-method">
+        <div className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-gray-700">Review method</span>
+          <GuidelineCheckToggle
+            check="workup"
+            active={noteByNote ? engineFor(choice, noteOffered) : null}
+            onChoose={(engine) => {
+              setMethod(NOTE_METHODS[engine]);
+            }}
+          />
+          <Helper>
+            Note by note: each note is asked about each workup item, by MatchEval with its guideline
+            adapter in this app or by the LLM. Choose one, or another method below.
+          </Helper>
+        </div>
+        <LabeledField label="Other methods" htmlFor="pop-method">
           <select
             id="pop-method"
             className={SELECT}
-            value={method}
+            value={noteByNote ? "" : method}
             onChange={(e) => {
               setMethod(e.target.value as ReviewMethod);
             }}
           >
+            {noteByNote ? (
+              <option value="" disabled>
+                None: note by note, as chosen above
+              </option>
+            ) : null}
             {options.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
@@ -191,11 +209,11 @@ export function ReviewPanel({ pop }: { pop: PopulationController }) {
           </Helper>
         ) : method === "note_decision_model" ? (
           <Helper>
-            A small decision model runs in this app on its GPU, with no LLM: it reads each note on
-            its own and gives every workup item's probability that the note documents it as done.
-            Each result is the highest probability over the patient's notes, with their
-            distribution. It is the base d1-2B, zero-shot and uncalibrated, unless the site
-            configures a trained adapter. No patient text leaves the app.
+            MatchEval runs in this app on its GPU, with no LLM: it reads each note on its own and
+            gives every workup item's probability that the note documents it as done. Each result is
+            the highest probability over the patient's notes, with their distribution. Its adapter
+            was trained on an LLM's note-level answers (synthetic notes); its cutoff is not
+            calibrated on real records. No patient text leaves the app.
           </Helper>
         ) : local ? (
           <Helper>

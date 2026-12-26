@@ -294,6 +294,10 @@ class Settings:
     # workup_note_decision_model section (device, adapter, cutoffs, ...; default device: the decision model's) and
     # ``enabled``. From the site config's dashboard.<mode>.workup_note_decision_model.
     workup_note_decision_model: dict = field(default_factory=dict)
+    # The same for the guideline treatment check's decision model (the Treatment tab's "MatchEval + adapter"):
+    # overrides of the preset's treatment_check_decision_model section (device, adapter, cutoffs, ...; default device:
+    # the decision model's) and ``enabled``. From the site config's dashboard.<mode>.treatment_check_decision_model.
+    treatment_check_decision_model: dict = field(default_factory=dict)
     # None: NO_PHI_CACHE or, in real mode, PHI_CACHE.
     cache: Path | None = None
     # Synthetic mode's population: summaries and notes, sampled from one split (site config
@@ -476,6 +480,11 @@ class Settings:
         """Whether the workup method "note_decision_model" is offered (site config ``enabled``, default true)."""
         return bool(self.workup_note_decision_model.get("enabled", True))
 
+    @property
+    def treatment_check_decision_enabled(self) -> bool:
+        """Whether the treatment check's decision model is offered (site config ``enabled``, default true)."""
+        return bool(self.treatment_check_decision_model.get("enabled", True))
+
     def inference_config(self):
         from matchminer_ai import load_default_preset
 
@@ -495,6 +504,10 @@ class Settings:
         notes = c.raw.setdefault("workup_note_decision_model", {})
         notes["device"] = c.raw["decision_model"]["device"]
         notes.update({k: v for k, v in self.workup_note_decision_model.items() if k != "enabled"})
+        # The treatment check's decision model (MatchEval with its treatment-check adapter) likewise.
+        check = c.raw.setdefault("treatment_check_decision_model", {})
+        check["device"] = c.raw["decision_model"]["device"]
+        check.update({k: v for k, v in self.treatment_check_decision_model.items() if k != "enabled"})
         c.remote.update(max_concurrent_requests=1, request_timeout=7200)
         connections.connect_patient_section(c, self.llm_connection)
         c.patient["prompt_build_workers"] = 1

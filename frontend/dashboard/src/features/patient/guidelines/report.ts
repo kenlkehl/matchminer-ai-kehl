@@ -155,7 +155,7 @@ export function reviewMethodLabel(review: WorkupReview): string {
   if (isDecisionReview(review)) return "Decision model (local, no LLM)";
   if (review.metadata.method === "note_llm") return "Note by note: LLM";
   if (review.metadata.method === "note_decision_model") {
-    return "Note by note: decision model (local, no LLM)";
+    return "Note by note: MatchEval + adapter (local, no LLM)";
   }
   if (isExtractionReview(review)) {
     return review.metadata.method === "extraction_sql"

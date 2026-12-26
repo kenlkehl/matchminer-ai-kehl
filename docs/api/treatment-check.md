@@ -57,7 +57,8 @@ The verdict comes from the matches, in code:
 
 Section `guideline_treatment_check`: `structured_outputs`, `max_attempts`, the sampling profile, the reasoning effort
 and the model (`local`, `remote`), like the other LLM checks. The dashboard sends it to the browser session's
-**Guideline treatment checks** connection.
+**Guideline treatment checks** connection when the session's **Checks with** toggle is on LLM
+(`POST /api/guidelines/treatment-check` with `method: "llm"`, the default when omitted).
 
 ## With the decision model
 

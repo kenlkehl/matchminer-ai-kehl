@@ -7,7 +7,9 @@
   request estimates that make no model calls; a source without recommended workup, such as DFCI Pathways, has none
   to review).
 - ``/api/guidelines/treatment-check``: is a proposed treatment one of a retrieved space's treatment options
-  (``apps.dashboard.treatment_check``; a job of the session's LLM jobs, on the ``treatment_check`` connection).
+  (``apps.dashboard.treatment_check``): ``method`` ``llm`` (the default) is a job of the session's LLM jobs on the
+  ``treatment_check`` connection; ``decision_model`` is MatchEval with its treatment-check adapter, a job of the
+  guideline checks on the app's decision-model device (no LLM).
 - ``/api/models*``: the session's connection per LLM task (``guidelines.settings.LLM_TASKS``) and connection
   checks. Vertex, Claude and OpenRouter destinations are built on the server, never from browser input; Claude
   through the Databricks gateway serves every task (since 2026-11-21). With ``--local-server-only`` both refuse
@@ -160,6 +162,9 @@ class TreatmentCheckRequest(BaseModel):
     retrieval_job_id: str = Field(min_length=1, max_length=100)
     space_index: int = Field(ge=0, le=19)
     proposal: str = Field(min_length=1, max_length=2000)
+    # llm: the session's treatment_check connection; decision_model: MatchEval with its treatment-check adapter on the
+    # app's decision-model device (no LLM). The dashboard always sends the session's choice.
+    method: Literal["llm", "decision_model"] = "llm"
 
 
 def router(g: GuidelineState) -> APIRouter:
@@ -451,10 +456,13 @@ def router(g: GuidelineState) -> APIRouter:
 
     @api.post("/api/guidelines/treatment-check", status_code=202)
     def treatment_check(body: TreatmentCheckRequest, request: Request):
-        """Is ``proposal`` one of the retrieved space's treatment options (an LLM job of the session)?"""
+        """Is ``proposal`` one of the retrieved space's treatment options (a job of the session: the LLM, or the
+        decision model in this app)?"""
         from .. import treatment_check as check
         from ..llm import Connection
 
+        if body.method == "decision_model" and not settings.treatment_check_decision_enabled:
+            raise InputError(check.DECISION_OFF)
         owner = session_owner(request)
         retrieval = finished(owner, body.retrieval_job_id, "retrieve")
         if retrieval is None:
@@ -465,6 +473,20 @@ def router(g: GuidelineState) -> APIRouter:
         space = spaces[body.space_index]
         if not space.get("treatment_options"):
             raise InputError("This guideline space lists no treatment options.")
+        summary = retrieval.result.get("summary")
+        result_of = {"space_index": body.space_index, "retrieval_job_id": body.retrieval_job_id}
+        if body.method == "decision_model":
+            # MatchEval with its treatment-check adapter on the app's decision-model device: no model connection, and
+            # nothing leaves the app.
+            config = settings.inference_config()
+
+            def run_local(progress):
+                progress(f"Reading the check with {check.DECISION_LABEL}")
+                return {"check": check.run_decision_check(config, space, body.proposal, summary), **result_of}
+
+            job = g.checks.submit("treatment_check", "guideline treatment check", run_local, owner=owner,
+                                  device=check.decision_device(config))
+            return {"job": job.describe(with_result=False)}
         if g.llm_decisions is None:
             raise InputError("LLM checks are unavailable in this app.")
         task = g.task_settings(owner, check.TASK)
@@ -473,13 +495,11 @@ def router(g: GuidelineState) -> APIRouter:
         reason = check.unavailable(connection)
         if reason:
             raise InputError(reason)
-        summary = retrieval.result.get("summary")
         metadata = g.llm_decisions.metadata_dir  # the package's model metadata, never patient text
 
         def run(progress):
             progress(f"Asking {connection.label}")
-            return {"check": check.run_check(connection, space, body.proposal, summary, metadata),
-                    "space_index": body.space_index, "retrieval_job_id": body.retrieval_job_id}
+            return {"check": check.run_check(connection, space, body.proposal, summary, metadata), **result_of}
 
         job = g.llm_decisions.jobs.submit("treatment_check", "guideline treatment check", run, owner=owner,
                                           device="endpoint")
