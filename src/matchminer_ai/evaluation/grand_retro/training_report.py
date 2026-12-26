@@ -140,20 +140,21 @@ def methods(ctx) -> list[str]:
             "whether the part documents it as done: 474,168 answers for 2,998 training patients, the rest for 200 "
             "validation and 200 test patients. LoRA rank 16 (alpha 32, dropout 0.05) on the model's projection "
             "layers (7.0 million trainable parameters), one epoch, learning rate 1e-4, 32 states per step. On the "
-            "200 test patients it agreed with the teacher on 96.7% of the answers (AUROC 0.995; MatchEval without "
-            "the adapter 0.900).")
+            "200 test patients (32,277 answers in 2,774 note parts) it agreed with the teacher on 96.7% of the "
+            "answers (AUROC 0.995; MatchEval without the adapter 0.900).")
     if TREATMENT_ADAPTER in used:
         step = 12 if GUIDELINE_ADAPTER in used else 11
         lines.append(
             f"{step}. **Treatment adapter ({_adapter_title(TREATMENT_ADAPTER, used[TREATMENT_ADAPTER])}).** A second "
-            "adapter, with the same settings, for the treatment check. Data: 3,500 synthetic patients, each with "
-            "their nearest PDQ space that lists treatment options (505 spaces), and six proposed treatments per "
-            "patient: one of the space's options, an altered version of one, an option of a sibling space, an option "
+            "adapter, with the same settings, for the treatment check. Data: 3,500 synthetic patients (3,000 "
+            "training, 200 validation and 300 test), each with their nearest PDQ space that lists treatment options "
+            "(505 spaces), and up to six proposed treatments per patient (20,656 proposals): one of the space's options, an altered version of one, an option of a sibling space, an option "
             "for another cancer, the patient's own treatment from the summary, and a vague phrase. The "
             "language-model check of section 4.5 (the teacher's FP8 build, with an NVFP4 server added during "
-            "labeling; reasoning effort high) judged each proposal: 218,790 answers. On the 300 test patients the "
-            "adapter's verdict agreed with the check's for 85.5% of proposals (MatchEval without the adapter "
-            "23.7%), and on a separate synthetic set of 500 patients with NCCN spaces for 72.4%.")
+            "labeling; reasoning effort high) judged each proposal: 218,790 answers. On the 300 test patients "
+            "(1,774 proposals) the adapter's verdict agreed with the check's for 85.5% of the proposals (MatchEval "
+            "without the adapter 23.7%), and on a separate synthetic set of 500 patients with NCCN spaces (2,950 "
+            "proposals, labeled the same way) for 72.4%.")
     lines += ["", "The cutoffs (0.5) were not tuned on this study's patients, and the composite score's weights are "
               "those of the teacher's 0-6 score (step 8). The trained models are published on Hugging Face "
               "(ksg-dfci); TrialSpace and MatchEval at the revisions of section 4.3.", ""]

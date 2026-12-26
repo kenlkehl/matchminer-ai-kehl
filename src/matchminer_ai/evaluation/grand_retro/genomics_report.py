@@ -133,7 +133,11 @@ def results(ctx) -> list[str]:
     judges = _judges(ds)
     lines = ["### 8.12 Companion study: MatchMiner-AI and MatchMiner-Genomics", "",
              f"The {s.get('patients', '-')} patients with an NGS profile (section 4.8). Suggestions are patient-trial "
-             "pairs; each is scored on its best cohort.", "",
+             "pairs; each is scored on its best cohort. (A) is out of all "
+             f"{s.get('patients', '-')} patients. (B), the score distribution and the component shares are out of the "
+             "suggestions the judge scored (*Scored*): a suggestion none of whose cohorts the judge could answer is "
+             "left out of that judge's and the both-judges rows, so *Scored* can be smaller than the list's "
+             "*Suggestions*.", "",
              "**Patients and suggestions scored above 0** (the June comparison's metrics), by list and judge:", ""]
     rows = []
     for key, label in lists.items():
@@ -141,10 +145,12 @@ def results(ctx) -> list[str]:
         for jk, jn in judges:
             j = entry["judges"][jk]
             dist = j.get("best_score_distribution") or {}
-            rows.append((label, f"{entry['suggestions']:,}", jn, _rate(j["A_patients_with_positive_trial"]),
+            unjudged = j.get("suggestions_unjudged")
+            scored = "-" if unjudged is None else f"{entry['suggestions'] - unjudged:,}"
+            rows.append((label, f"{entry['suggestions']:,}", jn, scored, _rate(j["A_patients_with_positive_trial"]),
                          _rate(j["B_suggestions_positive"]),
                          " / ".join(f"{int(dist.get(str(k), dist.get(k, 0))):,}" for k in range(6))))
-    lines += _table(["List", "Suggestions", "Judge", "(A) Patients with a suggestion scored > 0",
+    lines += _table(["List", "Suggestions", "Judge", "Scored", "(A) Patients with a suggestion scored > 0",
                      "(B) Suggestions scored > 0", "Best score 0 / 1 / 2 / 3 / 4 / 5"], rows)
     june = s.get("june") or {}
     if june:
@@ -152,8 +158,9 @@ def results(ctx) -> list[str]:
         lines += [f"June 2026 ({jd.get('judge', '-')}, {jd.get('pipeline', '-')}): "
                   + "; ".join(f"{LISTS.get(k, k)} (A) {v.get('patients', '-')}, (B) {v.get('suggestions', '-')}"
                               for k, v in june.items()) + ".", ""]
-    lines += ["**Each rubric component** (share of suggestions with the component yes; MatchEval's answer is "
-              "P(yes) >= 0.5 on the suggestion's best cohort by the composite score). MatchEval's reasonable share "
+    lines += ["**Each rubric component** (share of the suggestions each judge scored with the component yes; "
+              "MatchEval's answer, over every suggestion of the list, is P(yes) >= 0.5 on the suggestion's best "
+              "cohort by the composite score). MatchEval's reasonable share "
               "for the MatchMiner-AI lists is 100% by construction, since those lists keep only the cohorts it calls "
               "reasonable:", ""]
     rows = []
@@ -173,11 +180,14 @@ def results(ctx) -> list[str]:
             rows.append((label, _rate(both["endpoints_yes"].get("reasonableness")),
                          *[_rate(among.get(e)) for e in list(ENDPOINTS)[1:]]))
     if rows:
-        lines += ["**Components among the suggestions both judges call a reasonable consideration:**", ""]
+        lines += ["**Components among the suggestions both judges call a reasonable consideration** (the "
+                  "*Reasonable* column's count is each other column's denominator):", ""]
         lines += _table(["List", "Reasonable", *list(ENDPOINTS.values())[1:]], rows)
     agreement = s.get("agreement") or {}
     if agreement:
-        lines += ["**Judge agreement** (every judged patient-cohort pair both judges answered):", ""]
+        total = ds.get("judged_pairs")
+        lines += ["**Judge agreement** (every judged patient-cohort pair both judges answered"
+                  + (f", of the {total:,} judged" if isinstance(total, int) else "") + "):", ""]
         lines += _table(["Component", "Pairs", "Agreement", "Kappa"],
                         [(ENDPOINTS.get(e, e), f"{a['pairs']:,}", f"{a['percent_agree']:.1f}%",
                           "-" if a.get("kappa") is None else f"{a['kappa']:.2f}") for e, a in agreement.items()])
@@ -200,7 +210,8 @@ def key_results(ctx) -> list[str]:
     a, g = ai["judges"]["both"], mg["judges"]["both"]
     bio = "biomarker_specificity"
     return [f"- **MatchMiner-AI vs MatchMiner-Genomics** (companion study, {s.get('patients', '-')} patients with an "
-            "NGS profile, both judges, section 8.12): patients with at least one suggestion scored above 0, "
+            "NGS profile, both judges, section 8.12; suggestions are patient-trial pairs, out of those both judges "
+            "scored): patients with at least one suggestion scored above 0, "
             f"{_rate(a['A_patients_with_positive_trial'])} vs {_rate(g['A_patients_with_positive_trial'])}; "
             f"suggestions scored above 0, {_rate(a['B_suggestions_positive'])} vs "
             f"{_rate(g['B_suggestions_positive'])}; "

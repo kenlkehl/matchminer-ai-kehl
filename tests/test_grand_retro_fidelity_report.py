@@ -61,7 +61,7 @@ def test_fidelity_sections_render_without_gaps():
     ctx = _ctx()
     text = "\n".join(fr.methods(ctx) + fr.results(ctx) + fr.key_results(ctx) + fr.caveats(ctx))
     for marker in ("### 4.7", "### 8.11", "Precision at 20 (95% CI)", "Precision at 1 (95% CI)",
-                   "Criteria lines: all (of MatchEval-reasonable pairs)", "*AUROC by workflow:*",
+                   "Criteria lines: all (of MatchEval-reasonable pairs)", "*AUROC by workflow* (each workflow",
                    "MatchEval-x, no adapter", "MatchEval-x + adapter_z", "org/teacher", "0.500 to 0.650"):
         assert marker in text, marker
     assert not re.search(r"\bnan\b|\bNone\b", text)
