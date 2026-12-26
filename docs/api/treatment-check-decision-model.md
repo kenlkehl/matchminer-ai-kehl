@@ -8,9 +8,7 @@ option's own conditions hold for the patient? The answers are probabilities read
 from matchminer_ai import load_default_preset
 from matchminer_ai.matching.treatment_check_decision import check_proposed_treatments_with_decision_model
 
-config = load_default_preset()
-config.raw["treatment_check_decision_model"].update(adapter="<the treatment-check adapter>",
-                                                    adapter_revision="<commit>")
+config = load_default_preset()  # MatchEval-1226 with the published treatment-check adapter, both pinned
 results, metadata = check_proposed_treatments_with_decision_model(
     [{"space": space, "proposal": "FOLFOX + bev", "patient_summary": summary}], config=config)
 # results[0]: verdict, headline, proposal_too_vague, p_too_vague, matches (index, option, fit, conditions and the
@@ -39,8 +37,8 @@ results record it with the model, the adapter and the cutoffs.
 ## Settings
 
 The `treatment_check_decision_model` preset section: `model_name`/`revision` (MatchEval-1226, pinned), `adapter`/
-`adapter_revision` (`null` until the adapter is published; a local adapter directory, or a Hub repository pinned to a
-commit; the adapter is merged into a private copy of the model, so match scoring is unchanged), `device`, `dtype`,
+`adapter_revision` (the published [ksg-dfci/MatchEval-TreatmentCheck-LoRA-1226](https://huggingface.co/ksg-dfci/MatchEval-TreatmentCheck-LoRA-1226), pinned; `null` asks the questions
+zero-shot; a local adapter directory, or a Hub repository pinned to a commit; the adapter is merged into a private copy of the model, so match scoring is unchanged), `device`, `dtype`,
 `token_budget`, `batch_size` and the `cutoffs` (`vague`, `same`, `partial`, `met`, `not_met`; P(yes) at or above each
 reads as yes). Without an adapter the questions are asked zero-shot, which MatchEval was not trained for.
 
@@ -64,6 +62,11 @@ reads as yes). Without an adapter the questions are asked zero-shot, which Match
 - **Training and evaluation:** the shared LoRA training (`training.decision_lora`); evaluation reports each question
   family's AUROC, average precision and agreement, and the verdict's agreement with the teacher's, overall and per
   proposal kind.
+
+**Published adapter** ([card](https://huggingface.co/ksg-dfci/MatchEval-TreatmentCheck-LoRA-1226)): trained on
+PDQ, evaluated on NCCN spaces (agreement with the teacher, cutoffs 0.5): verdict agreement 0.72 with synthetic
+patients and 0.75 with real patients, against 0.37 and 0.33 for base d1-2B zero-shot; which option a proposal is
+reads well (AUROC 0.99), its conditions less so (`not_met` recall about 0.47).
 
 Research use only: the verdict compares a proposal with the listed options only. It does not judge whether a
 treatment is good care, and it is a screening signal for review.

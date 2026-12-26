@@ -641,12 +641,13 @@ trial_tags_decision_model:
     boilerplate: 0.5
 # The guideline treatment check with the decision model (matching.treatment_check_decision; no LLM): is a proposed
 # treatment one of a guideline space's options? MatchEval-1226 with the treatment-check LoRA adapter
-# (training.treatment_check), merged into a private copy so match scoring is unchanged; null until it is published.
+# (training.treatment_check, published as ksg-dfci/MatchEval-TreatmentCheck-LoRA-1226), merged into a private copy so match scoring is
+# unchanged; adapter: null asks the questions zero-shot.
 treatment_check_decision_model:
   model_name: "ksg-dfci/MatchEval-1226"
   revision: "6de6f5ece6c2ef387f1076a80066d23335fd46f0"
-  adapter: null
-  adapter_revision: null
+  adapter: "ksg-dfci/MatchEval-TreatmentCheck-LoRA-1226"
+  adapter_revision: "ec86d0f623a7d7abad569634ec0d069d631bdb52"
   backend: transformers
   device: auto
   dtype: auto

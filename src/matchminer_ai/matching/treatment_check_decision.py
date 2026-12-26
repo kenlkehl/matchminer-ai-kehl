@@ -42,7 +42,8 @@ PROMPTS = {
 FAMILIES = ("vague", "same", "partial", "met", "not_met")
 CUTOFFS = {family: 0.5 for family in FAMILIES}
 DEFAULTS = {"model_name": "ksg-dfci/MatchEval-1226", "revision": "6de6f5ece6c2ef387f1076a80066d23335fd46f0",
-            "adapter": None, "adapter_revision": None, "backend": "transformers", "device": "auto", "dtype": "auto",
+            "adapter": "ksg-dfci/MatchEval-TreatmentCheck-LoRA-1226",
+            "adapter_revision": "ec86d0f623a7d7abad569634ec0d069d631bdb52", "backend": "transformers", "device": "auto", "dtype": "auto",
             "token_budget": 65536, "batch_size": 16, "set_size": None, "compile": False, "self_check": "error",
             "cutoffs": CUTOFFS}
 _LOCK = threading.Lock()  # one batch on the decision model at a time (jobs run in threads)

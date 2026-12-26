@@ -583,7 +583,7 @@ Read from `config.raw["treatment_check_decision_model"]`.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `model_name`, `revision` | `ksg-dfci/MatchEval-1226`, its pinned commit | The checkpoint; a Hub model's revision is required because its code runs |
-| `adapter`, `adapter_revision` | `null` (the questions zero-shot) | The treatment-check LoRA adapter (`training.treatment_check train`) merged into a private copy of the checkpoint: a local directory, or a Hub repository pinned by `adapter_revision` |
+| `adapter`, `adapter_revision` | `ksg-dfci/MatchEval-TreatmentCheck-LoRA-1226`, its pinned commit (`null` asks the questions zero-shot) | The treatment-check LoRA adapter (`training.treatment_check train`) merged into a private copy of the checkpoint: a local directory, or a Hub repository pinned by `adapter_revision` |
 | `backend`, `device`, `dtype`, `token_budget`, `batch_size`, `set_size`, `compile`, `self_check` | as for `workup_decision_model` (`batch_size` 16) | The same meanings; with an adapter, the base checkpoint is self-checked before the adapter is merged |
 | `cutoffs.vague`, `same`, `partial`, `met`, `not_met` | `0.5` each | P(yes) at or above the cutoff reads as yes: too vague; the same as option n; with none the same, a partial match of option n; a matched option's conditions shown to hold (or none stated); shown not to hold (else unclear) |
 
