@@ -14,7 +14,8 @@ answer), ``agree`` (the decision fields equal the teacher's: screen yes/no; merg
 match answers, all five and the 0-6 score; boilerplate excluded; per-criterion yes/no; workup done; the treatment
 options matched; each intervention's disposition and role; a summary's new treatment call), ``agree_count`` (cohorts,
 extracted items), ``token_f1`` (bag-of-words F1 with the teacher's answer, for tasks whose answer is text), and
-lengths. Synthetic protocols, patients and notes are open-ended writing: only whether they finish is scored.
+lengths. ``looped`` (it repeats itself, ``loops.py``) and ``ran_long`` (it reached the length limit with new text).
+Synthetic protocols, patients and notes are open-ended writing: only whether they finish is scored.
 
     python -m matchminer_ai.training.oncoreasoning.evaluate generate --eval-data EVAL --model MODEL --output OUT
     python -m matchminer_ai.training.oncoreasoning.evaluate score --eval-data EVAL --output OUT
@@ -26,7 +27,7 @@ import os
 from pathlib import Path
 import re
 
-from matchminer_ai.training.oncoreasoning import chat_formats
+from matchminer_ai.training.oncoreasoning import chat_formats, loops
 
 FREE_TEXT = ('synthetic_protocol', 'patient_seeds', 'patient_events', 'synthetic_note')
 MATCH = ('reasonableness', 'cancer_type', 'burden', 'treatment_history', 'biomarker')
@@ -51,7 +52,7 @@ def generate_vllm(rows, args):
     done = finished_ids(path)
     rows = [r for r in rows if (r['task'], r['id']) not in done]
     llm = LLM(args.model, revision=args.revision, max_model_len=args.context, seed=args.seed,
-              gpu_memory_utilization=args.gpu_memory_utilization)
+              gpu_memory_utilization=args.gpu_memory_utilization, dtype='bfloat16')  # checkpoints are stored in fp32
     tok = llm.get_tokenizer()
     end = chat_formats.end_token(chat_formats.name(tok))
     with path.open('a') as out:
@@ -60,11 +61,14 @@ def generate_vllm(rows, args):
             params = [SamplingParams(temperature=args.temperature, top_p=args.top_p, top_k=args.top_k or -1,
                                      repetition_penalty=args.repetition_penalty, skip_special_tokens=False,
                                      stop_token_ids=[tok.convert_tokens_to_ids(end)],
-                                     max_tokens=min(args.max_new_tokens, args.context - len(ids) - 1)) for _, ids in batch]
+                                     max_tokens=min(args.max_new_tokens, args.context - len(ids) - 1,
+                                                    r.get('max_new_tokens') or int(args.length_factor * r['completion_tokens']) + 4096))
+                      for r, ids in batch]
             for (r, _), result in zip(batch, llm.generate([dict(prompt_token_ids=ids) for _, ids in batch], params)):
                 o = result.outputs[0]
                 out.write(json.dumps(dict(id=r['id'], task=r['task'], completion=o.text.removesuffix(end),
-                                          ended=o.finish_reason == 'stop', new_tokens=len(o.token_ids))) + '\n')
+                                          ended=o.finish_reason == 'stop', new_tokens=len(o.token_ids),
+                                          **loops.describe(o.token_ids, o.finish_reason == 'stop'))) + '\n')
             out.flush()
 
 
@@ -232,10 +236,13 @@ def score(args):
     tasks = collections.defaultdict(lambda: collections.defaultdict(list))
     for o in outputs:
         ref = references[o['task'], o['id']]
-        m = tasks[o['task']]
+        m = tasks[o['task'] + (f"/{ref['source']}" if args.by_source else '')]
         reasoning, answer, closed = chat_formats.split(kind, o['completion'])
         m['finished'].append(closed and o['ended'])
         m['new_tokens'].append(o['new_tokens'])
+        if 'loop' in o:
+            m['looped'].append(o['loop'] is not None)
+            m['ran_long'].append(not o['ended'] and o['loop'] is None)
         m['teacher_tokens'].append(ref['completion_tokens'])
         teacher = decision(o['task'], ref['answer'])
         try:
@@ -280,6 +287,8 @@ def main():
     g.add_argument('--per-task', type=int, help='At most N examples per task')
     g.add_argument('--attention', default='sdpa')
     g.add_argument('--max-new-tokens', type=int, default=32768)
+    g.add_argument('--length-factor', type=float, default=4.0, help="vLLM: stop at this many times the teacher's length "
+                   '(plus 4,096 tokens), so a loop does not run to --max-new-tokens')
     g.add_argument('--batch-tokens', type=int, default=1_500_000, help='Prompt + new tokens per batch')
     g.add_argument('--max-batch', type=int, default=64)
     g.add_argument('--engine', choices=['vllm', 'transformers'], default='vllm')
@@ -294,6 +303,7 @@ def main():
     s = sub.add_parser('score')
     s.add_argument('--eval-data', type=Path, nargs='+', required=True)
     s.add_argument('--output', type=Path, required=True)
+    s.add_argument('--by-source', action='store_true', help="Report each task's sources separately")
     args = p.parse_args()
     (generate if args.command == 'generate' else score)(args)
 

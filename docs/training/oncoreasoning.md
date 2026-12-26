@@ -134,6 +134,20 @@ python -m matchminer_ai.training.oncoreasoning.evaluate generate --eval-data EVA
 python -m matchminer_ai.training.oncoreasoning.evaluate score --eval-data EVAL --output OUT
 ```
 
+Each vLLM output is also checked for repetition (`loops.py`): `looped` counts outputs that repeat themselves, exactly
+or with small changes, and `ran_long` those that reached the length limit with new text. The outputs file records
+where each loop starts.
+
+**`real_data`** builds the same kind of evaluation set from a grand retro run's teacher answers on real patients:
+matching, per-criterion checks, note-by-note workup, treatment checks and serial summaries. The files hold patient
+text, so `--output-dir` must be inside a `phi` folder; write the outputs there too. They are for evaluation only, never
+training. `score --by-source` reports trials and guidelines, or yes and no answers, separately.
+
+```bash
+python -m matchminer_ai.training.oncoreasoning.real_data --run RUN --teacher-tokenizer TOK \
+    --output-dir PHI_DIR/eval_set --base-model MODEL
+```
+
 Generation uses vLLM at the teacher's sampling settings (temperature 1, top-p 0.95), or `--engine transformers` for
 LFM3. Per task it reports `finished` (the completion closed its reasoning and ended), `valid` (the answer parses as that
 task's answer), `agree` (the decision fields equal the teacher's), `agree_count` (cohorts or extracted items),
