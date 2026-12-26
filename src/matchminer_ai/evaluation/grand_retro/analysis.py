@@ -53,7 +53,13 @@ from .common import (
     write_json,
     write_parquet,
 )
-from .report import fidelity_receipts, rerank_receipt, run_notes, write_report
+from .report import (
+    fidelity_receipts,
+    rerank_receipt,
+    run_figures,
+    run_notes,
+    write_report,
+)
 
 FACTORS = ["age_group", "sex", "race", "ethnicity", "language", "marital", "payer", "distance", "portal"]
 DENOMINATORS = {"all": None, "treatment_reasonable": "ntr", "new_treatment_started": "new_tx_30d"}
@@ -469,7 +475,8 @@ def build_analysis(root) -> dict:
                 "treatment_categories": {k: list(v) for k, v in ga.CATEGORY_VERDICTS.items()},
                 "guideline_pooling": [ga.MIN_GUIDELINE_TIMEPOINTS, ga.MIN_GUIDELINE_DECISIONS],
                 "labelers": list(ga.LABELERS), "run_notes": run_notes(root),
-                "companions": {genomics_report.KEY: genomics_report.fingerprint(root)}, "analysis": "v12"}
+                "companions": {genomics_report.KEY: genomics_report.fingerprint(root)},
+                "figures": {k: f["sha256"] for k, f in run_figures(root).items()}, "analysis": "v13"}
     out = stage_dir(root, ANALYSIS)
 
     def work():

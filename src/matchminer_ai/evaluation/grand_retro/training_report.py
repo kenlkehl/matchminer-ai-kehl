@@ -3,7 +3,8 @@
 The text describes the 1226 release (TrialSpace-1226, MatchEval-1226 and MatchEval's Guideline and TreatmentCheck
 LoRA adapters), from the training runs' receipts (``docs/training``). Every count below is of synthetic or public
 data. A run whose matching receipt names other models gets a pointer to ``docs/training`` instead, and an adapter's
-step appears only when this run used that adapter.
+step appears only when this run used that adapter. Step 2 links to the training trials' flow diagram when
+the run notes name it (``report.run_figures``).
 """
 
 from __future__ import annotations
@@ -47,7 +48,7 @@ def _adapter_title(name, revision) -> str:
 
 
 def methods(ctx) -> list[str]:
-    from .report import _identity
+    from .report import _identity, figure_links
 
     mi = _identity(ctx, MATCHING)
     if not mi:
@@ -60,6 +61,8 @@ def methods(ctx) -> list[str]:
     used = adapters_used(ctx)
     models = "TrialSpace, MatchEval and MatchEval's adapters (section 8.10)" if used else "TrialSpace and MatchEval"
     same = ", the model of section 4.1" if (_identity(ctx, SUMMARIES).get("llm") or {}).get("model") == TEACHER else ""
+    figure = figure_links(ctx, "trial_selection")
+    diagram = f" Flow diagram of steps 1-2, with every exclusion's count: {figure}." if figure else ""
     lines = head + [
         f"{models} were trained on synthetic data only: no record of any real patient, from this cancer center or "
         f"elsewhere, was used. A language model, the *teacher* ({TEACHER}{same}; some requests were served by its "
@@ -73,8 +76,9 @@ def methods(ctx) -> list[str]:
         "trial set of section 4.2 also leaves out any trial used in training).",
         "2. **Screen and sample.** The teacher read each remaining listing and kept 21,789 cancer treatment trials "
         "(an intervention meant to kill, reduce or control an established cancer; not trials of diagnosis, "
-        "screening, supportive care or prevention). 5,000 were sampled at random. They were split 80/10/10 into "
-        "training, validation and test trials for pilot fits; the released models were trained on all 5,000.",
+        "screening, supportive care or prevention). 5,000 were sampled at random. They were split about 80/10/10 "
+        "(4,033, 493 and 474 trials) into training, validation and test trials for pilot fits; the released models "
+        f"were trained on all 5,000.{diagram}",
         "3. **Synthetic protocols.** For each sampled trial the teacher wrote a full sponsor-style protocol, using "
         "the listing as a seed rather than a specification, so that a protocol differs from its listing in wording, "
         "layout and detail. The layout of the eligibility section was one of four, drawn with weights from a survey "

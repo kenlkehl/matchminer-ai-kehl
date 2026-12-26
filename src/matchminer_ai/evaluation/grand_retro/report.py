@@ -4,7 +4,8 @@ orders from the ``enrolled_rerank`` stage when it is complete and built on this 
 were trained (4.6, ``training_report``), the distillation-fidelity evaluations (4.7 and 8.11, ``fidelity_report``),
 the guideline checks by MatchEval and its adapters (8.10, ``guideline_report``) and the run folder's
 ``run_notes.json`` among the points to keep in mind; v11: the companion MatchMiner-Genomics comparison (4.8, 8.12,
-``genomics_report``) named in the run notes; v12: section 8.10 names the adapter of each check throughout).
+``genomics_report``) named in the run notes; v12: section 8.10 names the adapter of each check throughout;
+v13: links to the figures the run notes name, the training trials' CONSORT-style diagram in 4.6 and section 10).
 
 User, 2026-12-25: "rewrite and regenerate report so it is more self-contained for a naive reader--including data
 sources, denominators, explanations of model inputs and outputs. think like a document i can refer to in isolation
@@ -22,8 +23,11 @@ Aggregate counts only, NOT small-cell suppressed: counts of 1-10 must be suppres
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import os
+import re
 from datetime import date
 from pathlib import Path
 
@@ -60,6 +64,8 @@ RECEIPTS = (COHORT, SUMMARIES, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, GUIDEL
 #: Run-specific notes (a JSON object with a "notes" list of sentences) in the run folder, printed among the points to
 #: keep in mind: facts about this run that its receipts do not record (such as which model builds served it).
 RUN_NOTES = "run_notes.json"
+#: The figures the run notes may name under "figures" (key -> a PDF's path), each linked where its description says.
+FIGURES = {"trial_selection": "Selection of the training trials (CONSORT-style flow diagram; section 4.6, steps 1-2)"}
 #: The stages enrolled_rerank is built on: its summary is used only when they are this run's current receipts.
 RERANK_UPSTREAM = (MATCHING, OUTCOMES, SUMMARIES)
 
@@ -207,6 +213,47 @@ def run_notes(root) -> list[str]:
     return [str(n) for n in notes if str(n).strip()]
 
 
+def run_figures(root, out=None) -> dict[str, dict]:
+    """The figures the run notes name (``"figures": {key: a PDF's path}``, keys of ``FIGURES``): key -> {"pdf",
+    "pages" (its PNG pages, ``<stem>_page<N>.png`` in page order, else ``<stem>.png``), "sha256" (the PDF's)}, plus,
+    given the report's folder ``out``, "links" (the same paths relative to it, for the report's links). A figure
+    named but missing, or an unknown key, is an error rather than a silently missing link."""
+    path = Path(root) / RUN_NOTES
+    named = (json.loads(path.read_text()).get("figures") or {}) if path.exists() else {}
+    found = {}
+    for key, value in named.items():
+        pdf = Path(value)
+        if key not in FIGURES:
+            raise ValueError(f"{RUN_NOTES}: unknown figure {key!r} (known: {', '.join(FIGURES)})")
+        if not pdf.is_file() or pdf.suffix != ".pdf":
+            raise ValueError(f"{RUN_NOTES}: figure {key!r} is not an existing PDF")
+        numbered = {}
+        for png in pdf.parent.glob(f"{pdf.stem}_page*.png"):
+            m = re.fullmatch(rf"{re.escape(pdf.stem)}_page(\d+)\.png", png.name)
+            if m:
+                numbered[int(m.group(1))] = png
+        pages = [numbered[k] for k in sorted(numbered)] or [p for p in [pdf.with_suffix(".png")] if p.is_file()]
+        fig = {"pdf": str(pdf), "pages": [str(p) for p in pages],
+               "sha256": hashlib.sha256(pdf.read_bytes()).hexdigest()}
+        if out is not None:
+            def rel(p):
+                return os.path.relpath(p, out).replace(" ", "%20")
+            fig["links"] = {"pdf": rel(pdf), "pages": [rel(p) for p in pages]}
+        found[key] = fig
+    return found
+
+
+def figure_links(ctx, key) -> str:
+    """Markdown links to a run-notes figure (its PDF, then its PNG pages), or "" without it."""
+    links = ((ctx.get("figures") or {}).get(key) or {}).get("links")
+    if not links:
+        return ""
+    pages = links["pages"]
+    png = (f"; PNG {', '.join(f'[page {i}]({p})' for i, p in enumerate(pages, 1))}" if len(pages) > 1
+           else f"; [PNG]({pages[0]})" if pages else "")
+    return f"[PDF]({links['pdf']}){png}"
+
+
 def gather(root, out) -> dict:
     """Everything ``render`` reads, from the analysis folder ``out`` and the run's receipts."""
     import statsmodels
@@ -231,7 +278,8 @@ def gather(root, out) -> dict:
         rerank = json.loads((stage_dir(root, ENROLLED_RERANK) / "summary.json").read_text())
     return {"run": Path(root).name, "generated": date.today().isoformat(),
             "receipts": receipts, "rerank": rerank, "fidelity": fidelity_report.load(root),
-            "run_notes": run_notes(root), "genomics": genomics_report.load(root),
+            "run_notes": run_notes(root), "figures": run_figures(root, out),
+            "genomics": genomics_report.load(root),
             "summary": json.loads((out / "summary.json").read_text()),
             "treatment_models": table("treatment_models.parquet"),
             "enrollment_models": table("enrollment_models.parquet"),
@@ -1024,6 +1072,12 @@ def _provenance(ctx) -> list[str]:
     if rows:
         lines += ["Upstream stages (receipt identifiers name their exact settings and inputs):", ""]
         lines += _table(["Stage", "Receipt", "Finished", "Package version"], rows)
+    figures = ctx.get("figures") or {}
+    if figures:
+        lines += ["Figures linked from this report (named in the run folder's `run_notes.json`):", ""]
+        lines += _table(["Figure", "Files", "SHA-256 of the PDF"],
+                        [(FIGURES[k], f"`{Path(f['pdf']).name}`: {figure_links(ctx, k)}", f"`{f['sha256'][:16]}`")
+                         for k, f in figures.items()])
     sw = ctx.get("software") or {}
     lines += [f"Statistics: statsmodels {sw.get('statsmodels', '-')}, pandas {sw.get('pandas', '-')}.", ""]
     from . import genomics_report
