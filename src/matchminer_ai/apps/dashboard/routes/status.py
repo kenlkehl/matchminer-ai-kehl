@@ -34,6 +34,8 @@ def router(state: DashState) -> APIRouter:
                 "workup_decision_model": state.guidelines.settings.workup_decision_enabled,
                 # Whether the workup method "note_decision_model" is offered (workup_note_decision_model.enabled).
                 "workup_note_decision_model": state.guidelines.settings.workup_note_decision_enabled,
+                # Whether the treatment check's "MatchEval + adapter" is offered (treatment_check_decision_model.enabled).
+                "treatment_check_decision_model": state.guidelines.settings.treatment_check_decision_enabled,
                 # The trial management file's revision: a page refetches its center when another user changes it.
                 "management_revision": state.management.revision,
                 # The GoodOption catalog's state (None: a store built before the drugs), so a page can say why a

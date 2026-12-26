@@ -66,6 +66,10 @@ dashboard:
     # well (2026-12-23).
     workup_note_decision_model:
       enabled: false
+    # So is the treatment check's "MatchEval + adapter" (a third copy of MatchEval, merged with the treatment-check
+    # adapter); the Treatment tab uses the LLM (2026-12-26).
+    treatment_check_decision_model:
+      enabled: false
     # No hosted OpenRouter connection (user, 2026-12-10): OpenRouter is offered only with each visitor's own API key.
     # Every LLM task uses the app's own model server on the Space's GPU, started once the decision model has loaded;
     # the only other model connection accepted is OpenRouter with a visitor's own API key (allow_openrouter: while

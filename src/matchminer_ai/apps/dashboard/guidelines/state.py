@@ -8,7 +8,8 @@
   sent back to the browser (``config_view`` shows only that a key is set and its last four characters), and it is
   forgotten when the session expires or the user removes it.
 - **The patient workspace:** a session's guideline jobs (summaries, guideline searches, workup reviews) and its
-  extraction records.
+  extraction records. Treatment checks run apart from them (the decision model's in ``checks``, the LLM's in the LLM
+  jobs), so they never become the workspace's job.
 - **Populations:** a session's population and its guideline-space cohort (``population.PopulationSessions``).
 
 Everything is in memory and expires ``settings.ttl`` seconds after its last use.
@@ -50,6 +51,9 @@ class GuidelineState:
         self.catalogs = self.corpora.default
         # Guideline inference: one job at a time, one active job per session.
         self.jobs = JobManager(ttl=settings.ttl, exclusive=True, name="mmai-guidelines")
+        # Local guideline checks beside the workspace (the Treatment tab's decision-model checks): one at a time, and
+        # never the session's workspace job, which ``jobs.latest`` restores.
+        self.checks = JobManager(ttl=settings.ttl, name="mmai-guideline-checks")
         self.session_extractions = SessionExtractions(settings.ttl)
         from .records import StoreHandle
 
@@ -80,6 +84,7 @@ class GuidelineState:
                           if time.monotonic() - e["updated"] > self.settings.ttl]:
                 openrouter.forget_key(self.openrouter_keys.pop(owner)["ref"])
         self.jobs.clean()
+        self.checks.clean()
         self.session_extractions.clean()
         self.population_sessions.clean(active_owners if active_owners is not None else self.jobs.active_owners())
 

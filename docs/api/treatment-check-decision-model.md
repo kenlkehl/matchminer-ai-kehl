@@ -42,6 +42,15 @@ zero-shot; a local adapter directory, or a Hub repository pinned to a commit; th
 `token_budget`, `batch_size` and the `cutoffs` (`vague`, `same`, `partial`, `met`, `not_met`; P(yes) at or above each
 reads as yes). Without an adapter the questions are asked zero-shot, which MatchEval was not trained for.
 
+## In the dashboard
+
+The Treatment tab of Patient-centric Guidelines runs it when the session's **Checks with** toggle is on
+**MatchEval + adapter** (the default; `POST /api/guidelines/treatment-check` with `method: "decision_model"`), as a
+job on the app's decision-model device, with the preset section plus the site config's
+`dashboard.<mode>.treatment_check_decision_model` (`enabled: false` turns it off). The result is the one above with
+`engine: "decision_model"` and `model` (model, revision, adapter, adapter fingerprint, cutoffs); see the
+[dashboard](../apps/dashboard.md#guideline-checks-matcheval-or-llm).
+
 ## Training
 
 `python -m matchminer_ai.training.treatment_check pairs|proposals|label|prepare|train|evaluate` trains the adapter:

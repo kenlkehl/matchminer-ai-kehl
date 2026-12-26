@@ -4,6 +4,7 @@
  */
 import type { NoteByNote } from "@/components/note-by-note";
 import type { Job, NewTreatment } from "@/lib/api";
+import type { CheckEngine } from "@/lib/guideline-checks";
 import type { LLMMatchAnswer, Scorer } from "@/lib/llm-decisions";
 
 // ---------------------------------------------------------------- notes
@@ -114,7 +115,7 @@ export interface GuidelineSpace {
   workup_available?: boolean;
 }
 
-/** The guideline treatment check's verdict (matching/treatment_check.py), derived from the LLM's matches. */
+/** The guideline treatment check's verdict (matching/treatment_check.py), derived in code from the matches. */
 export type TreatmentVerdict =
   | "listed"
   | "listed_conditions_unclear"
@@ -129,19 +130,30 @@ export interface TreatmentMatch {
   index: number;
   option: { name: string; category: string; conditions: string };
   fit: "same" | "partial";
-  differences: string;
   conditions: "met" | "not_met" | "unclear" | "none";
-  conditions_note: string;
+  /** The LLM's: what differs (a partial match) and a note on the conditions. */
+  differences?: string;
+  conditions_note?: string;
+  /** MatchEval's P(yes) behind the match. */
+  p_same?: number;
+  p_partial?: number;
+  p_conditions_met?: number;
+  p_conditions_not_met?: number;
 }
 
-/** Is a proposed treatment one of a space's treatment options (POST /api/guidelines/treatment-check)? */
-export interface TreatmentCheck {
+interface TreatmentCheckBase {
   verdict: TreatmentVerdict | null;
   headline: string;
   proposal: string;
-  proposal_components: string[];
   proposal_too_vague: boolean | null;
   matches: TreatmentMatch[];
+  summary_used: boolean;
+}
+
+/** The LLM's check (absent `engine`: an older server's). */
+export interface LLMTreatmentCheck extends TreatmentCheckBase {
+  engine?: "llm";
+  proposal_components: string[];
   reason: string;
   finish_reason: string;
   attempts: number;
@@ -151,14 +163,32 @@ export interface TreatmentCheck {
   connection: { label: string; backend: string };
   notice: string;
   reasoning_note: string;
-  summary_used: boolean;
 }
+
+/** MatchEval's check with its treatment-check adapter, in the app (matching/treatment_check_decision.py). */
+export interface DecisionTreatmentCheck extends TreatmentCheckBase {
+  engine: "decision_model";
+  label: string;
+  p_too_vague: number;
+  model: {
+    model_name: string;
+    revision: string | null;
+    adapter: string | null;
+    adapter_fingerprint: string | null;
+    cutoffs: Record<string, number>;
+  };
+}
+
+/** Is a proposed treatment one of a space's treatment options (POST /api/guidelines/treatment-check)? */
+export type TreatmentCheck = LLMTreatmentCheck | DecisionTreatmentCheck;
 
 /** A check of this browser tab: running, done or failed. */
 export interface TreatmentCheckEntry {
   id: string;
   proposal: string;
   status: "running" | "done" | "error";
+  /** The engine asked (absent: an entry made before the toggle). */
+  engine?: CheckEngine;
   result?: TreatmentCheck;
   error?: string;
 }

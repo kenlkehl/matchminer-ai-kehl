@@ -224,10 +224,6 @@ export function foldPatientInput(): void {
 export const usesExtraction = (method: WorkupMethod) =>
   method === "extractions" || method === "extraction_sql";
 
-/** The note-by-note methods: each note asked about each item, by the LLM or the decision model. */
-export const isNoteMethod = (method: WorkupMethod) =>
-  method === "note_llm" || method === "note_decision_model";
-
 /**
  * Which structured records the Patient tab means: a corpus patient's stored records while its own notes
  * are loaded, else the session's extraction of the workspace notes.

@@ -20,6 +20,7 @@ def test_automatic_device_reaches_both_local_models(monkeypatch, available, expe
     assert resolved.raw["decision_model"]["device"] == expected
     assert resolved.raw["workup_decision_model"]["device"] == expected
     assert resolved.raw["workup_note_decision_model"]["device"] == expected
+    assert resolved.raw["treatment_check_decision_model"]["device"] == expected
 
 
 def test_site_config_moves_or_turns_off_the_workup_decision_model(monkeypatch):
@@ -61,6 +62,25 @@ def test_site_config_turns_off_or_adapts_the_note_by_note_decision_model(tmp_pat
                                             "true\n", 1))
     with pytest.raises(SystemExit, match="must be a mapping"):
         parse_settings(base)
+
+
+def test_site_config_turns_off_or_adapts_the_treatment_check_decision_model(tmp_path, site_config):
+    """dashboard.<mode>.treatment_check_decision_model: carried to the guideline settings like the workup decision
+    models' keys (on the decision model's device unless named; ``enabled: false`` turns it off alone)."""
+    from matchminer_ai.apps.dashboard.settings import guideline_settings, parse_settings
+
+    base = ["--mode", "synthetic", "--store-dir", str(tmp_path / "store"), "--device", "cpu"]
+    assert guideline_settings(parse_settings(base)).treatment_check_decision_enabled  # on without the key
+    site_config.write_text(site_config.read_text().replace(
+        "dashboard:\n", "dashboard:\n  synthetic:\n    treatment_check_decision_model:\n      enabled: false\n"
+        "      cutoffs: {same: 0.6}\n", 1))
+    settings = guideline_settings(parse_settings(base))
+    assert not settings.treatment_check_decision_enabled and settings.workup_note_decision_enabled
+    section = settings.inference_config().raw["treatment_check_decision_model"]
+    assert section["device"] == "cpu" and section["cutoffs"] == {"same": 0.6} and "enabled" not in section
+    assert section["adapter"] == "ksg-dfci/MatchEval-TreatmentCheck-LoRA-1226"  # the preset's, kept
+    moved = Settings(llm_backend="local", device="cpu", treatment_check_decision_model={"device": "cuda:3"})
+    assert moved.inference_config().raw["treatment_check_decision_model"]["device"] == "cuda:3"
 
 
 def test_note_llm_config_uses_the_concordance_connection_with_more_requests_in_flight():

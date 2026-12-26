@@ -282,6 +282,9 @@ export interface Meta {
   workup_decision_model?: boolean;
   /** Whether the workup method "note_decision_model" is offered (site config workup_note_decision_model.enabled). */
   workup_note_decision_model?: boolean;
+  /** Whether the treatment check's "MatchEval + adapter" is offered (site config
+   * treatment_check_decision_model.enabled). */
+  treatment_check_decision_model?: boolean;
   /** When the server built its trial store (a restart rebuilds it), not how current the trial data are. */
   built_at: number;
   /** The trial data's own dates; absent from an older server. */
@@ -463,6 +466,12 @@ export interface LLMStatus {
   good_option: Availability;
   /** The LLM decision checks (the LLM alternative to the decision model). */
   decisions: LLMDecisionsStatus;
+  /** The LLM side of "Checks with: MatchEval + adapter | LLM": the session's connections for the note-by-note
+   * workup check (the guideline concordance checks) and the treatment check. Absent from an older server. */
+  guideline_checks?: Record<
+    "workup" | "treatment_check",
+    Availability & { connection: LLMConnection }
+  >;
   package: { version: string | null; path: string };
   rubric: { intro: string; criteria: RubricCriterion[]; score_meaning: string };
 }

@@ -40,7 +40,7 @@ export const METHOD_OPTIONS: { value: ReviewMethod; label: string }[] = [
   },
   {
     value: "note_decision_model",
-    label: "Note by note: decision model · a small local model reads each note (no LLM)",
+    label: "Note by note: MatchEval + adapter · MatchEval reads each note in this app (no LLM)",
   },
 ];
 
@@ -50,7 +50,7 @@ export const METHOD_NAMES: Record<ReviewMethod, string> = {
   extraction_sql: "SQL agent over extraction records",
   decision_model: "Decision model (local, no LLM)",
   note_llm: "Note by note: LLM",
-  note_decision_model: "Note by note: decision model (local, no LLM)",
+  note_decision_model: "Note by note: MatchEval + adapter (local, no LLM)",
 };
 
 /** Full-note review statuses, in the report's order. */
