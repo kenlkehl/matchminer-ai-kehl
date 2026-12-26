@@ -113,7 +113,7 @@ def test_names_no_disease():
     assert not er.names_no_disease("Metastatic castration resistant prostate cancer")
 
 
-def test_report_renders_a_self_contained_account():
+def _report_summary():
     rng = np.random.default_rng(0)
     rows = []
     for t in range(40):
@@ -145,6 +145,11 @@ def test_report_renders_a_self_contained_account():
                "parity": {"pairs": 64, "match_quality_score": {"max_abs_diff": 0.01, "mean_abs_diff": 0.001},
                           "reasonable_agreement": 1.0},
                **er.summarize(enrolled, cand, dens)}
+    return summary
+
+
+def test_report_renders_a_self_contained_account():
+    summary = _report_summary()
     receipts = {"matching": {"receipt_id": "abc123", "identity": {"models": {
         "trialspace": ["ts", "0123456789"], "matcheval": ["me", "abcdef0123"]}},
         "provenance": {"finished_at": "2026-12-25T08:43:00", "package_version": "0.4.0"}}}
@@ -159,3 +164,30 @@ def test_report_renders_a_self_contained_account():
     assert "P(reasonable) x (1 + P(cancer type)" in text
     assert "Phase 1 or 1/2" in text and "Every cohort names no disease" in text
     assert not re.search(r"\bnan\b|\bNone\b", text)
+
+
+def test_analysis_report_section_8_5_gives_the_reranked_orders():
+    from matchminer_ai.evaluation.grand_retro import report
+
+    summary = _report_summary()
+    assert report._rerank_section({}) == [] and report._rerank_key_result({"rerank": None}) == []
+    text = "\n".join(report._rerank_section({"rerank": summary}) + report._rerank_key_result({"rerank": summary}))
+    assert "**Re-ranked by MatchEval.**" in text and "- **Re-ranked by MatchEval** (section 8.5" in text
+    for label, what in er.order_text(8, 30).values():
+        assert f"| {label} | {what} |" in text
+    assert "P(reasonable) x (1 + P(cancer type)" in text and "nearly automatic" in text
+    assert not re.search(r"\bnan\b|\bNone\b", text)
+
+
+def test_rerank_receipt_is_used_only_when_built_on_the_current_receipts(monkeypatch):
+    from matchminer_ai.evaluation.grand_retro import report
+
+    current = {"matching": {"receipt_id": "m1"}, "outcomes": {"receipt_id": "o1"}, "summaries": {"receipt_id": "s1"}}
+    rerank = {"receipt_id": "r1", "identity": {"upstream": {"matching": "m1", "outcomes": "o1", "summaries": "s1"}}}
+    receipts = {**current, "enrolled_rerank": rerank}
+    monkeypatch.setattr(report, "_receipt", lambda root, name: receipts.get(name))
+    assert report.rerank_receipt("root") is rerank
+    receipts["matching"] = {"receipt_id": "m2"}                       # matching re-ran after the re-rank: stale
+    assert report.rerank_receipt("root") is None
+    receipts["matching"], receipts["enrolled_rerank"] = current["matching"], None   # absent or incomplete
+    assert report.rerank_receipt("root") is None

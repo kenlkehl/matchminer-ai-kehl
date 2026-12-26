@@ -1,5 +1,6 @@
 """The analysis stage's ``report.md``: the run's methods and results in one self-contained document (v8: with the
-guideline sections of ``guideline_report`` when the guideline stages are complete).
+guideline sections of ``guideline_report`` when the guideline stages are complete; v9: section 8.5's re-ranked
+orders from the ``enrolled_rerank`` stage when it is complete and built on this run's matching).
 
 User, 2026-12-25: "rewrite and regenerate report so it is more self-contained for a naive reader--including data
 sources, denominators, explanations of model inputs and outputs. think like a document i can refer to in isolation
@@ -27,6 +28,7 @@ import pandas as pd
 from . import definitions as d
 from .common import (
     COHORT,
+    ENROLLED_RERANK,
     GUIDELINES,
     KIND,
     MATCHING,
@@ -41,9 +43,11 @@ from .common import (
 )
 from .matching import QUESTION_CUTOFF
 
-#: The upstream stages whose receipts (settings and counts) the report reads; trial_cohorts and the guideline stages
-#: (guidelines, workup, treatment) are optional.
-RECEIPTS = (COHORT, SUMMARIES, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, GUIDELINES, WORKUP, TREATMENT)
+#: The upstream stages whose receipts (settings and counts) the report reads; trial_cohorts, the guideline stages
+#: (guidelines, workup, treatment) and enrolled_rerank are optional.
+RECEIPTS = (COHORT, SUMMARIES, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, GUIDELINES, WORKUP, TREATMENT, ENROLLED_RERANK)
+#: The stages enrolled_rerank is built on: its summary is used only when they are this run's current receipts.
+RERANK_UPSTREAM = (MATCHING, OUTCOMES, SUMMARIES)
 
 FACTOR_TEXT = {
     "age_group": ("Age group", "Age on the timepoint's date: <50, 50 to <65, 65 to <75, 75 or older (Unknown when "
@@ -151,6 +155,20 @@ def _receipt(root, name):
         return None
 
 
+def rerank_receipt(root):
+    """The enrolled_rerank stage's receipt when it is complete and built on this run's current matching, outcomes and
+    summaries receipts; else None (absent, incomplete or stale)."""
+    r = _receipt(root, ENROLLED_RERANK)
+    if not r:
+        return None
+    built_on = (r.get("identity") or {}).get("upstream") or {}
+    for name in RERANK_UPSTREAM:
+        current = _receipt(root, name)
+        if not current or built_on.get(name) != current.get("receipt_id"):
+            return None
+    return r
+
+
 def gather(root, out) -> dict:
     """Everything ``render`` reads, from the analysis folder ``out`` and the run's receipts."""
     import statsmodels
@@ -161,8 +179,13 @@ def gather(root, out) -> dict:
         path = out / name
         return pd.read_parquet(path) if path.exists() else pd.DataFrame()
 
+    receipts = {name: _receipt(root, name) for name in RECEIPTS}
+    receipts[ENROLLED_RERANK] = rerank_receipt(root)
+    rerank = None
+    if receipts[ENROLLED_RERANK]:
+        rerank = json.loads((stage_dir(root, ENROLLED_RERANK) / "summary.json").read_text())
     return {"run": Path(root).name, "generated": date.today().isoformat(),
-            "receipts": {name: _receipt(root, name) for name in RECEIPTS},
+            "receipts": receipts, "rerank": rerank,
             "summary": json.loads((out / "summary.json").read_text()),
             "treatment_models": table("treatment_models.parquet"),
             "enrollment_models": table("enrollment_models.parquet"),
@@ -343,6 +366,7 @@ def _key_results(ctx) -> list[str]:
         lines.append(f"- **Where the enrolled trial ranked:** for {_of(ranks[f'top_{d.TOP_K}'], ranks['ranked'])} "
                      f"timepoint-trial pairs ranked, the trial the patient enrolled on within {d.ENROLLMENT_DAYS} days "
                      f"was among the top {d.TOP_K} open cohorts that day.")
+        lines += _rerank_key_result(ctx)
     tt = ctx["trial_table"]
     if len(tt):
         flagged = int(tt.enrolled_and_flagged.sum())
@@ -600,7 +624,7 @@ def _covariates(ctx) -> list[str]:
     return lines
 
 
-def _methods() -> list[str]:
+def _methods(ctx=None) -> list[str]:
     from .analysis import MIN_EVENTS_PER_PARAMETER
 
     lines = ["## 7. Statistical analysis", "",
@@ -625,7 +649,10 @@ def _methods() -> list[str]:
               "- **Enrolled trials' ranks (8.5):** for each timepoint followed by an enrollment on a known trial, the "
               "rank, among all cohorts open that day, of the enrolled trial's best-ranked cohort by TrialSpace "
               f"similarity (the patient-centric lists use the top {d.TOP_K}). This shows how much the \"enrolled on a "
-              "listed trial\" outcomes depend on the retrieval cutoff.",
+              "listed trial\" outcomes depend on the retrieval cutoff." + (
+                  " The section also gives the rank when TrialSpace's candidates (and, in one order, every open "
+                  "disease-agnostic cohort) are re-ranked by MatchEval's composite match score (stage "
+                  "`enrolled_rerank`)." if (ctx or {}).get("rerank") else ""),
               "- **Fit stability:** a model's inference is reported as unstable, and should not be interpreted, when "
               f"it has fewer than {MIN_EVENTS_PER_PARAMETER} of the rarer outcome per parameter, no more patients "
               "than parameters, a singular covariance matrix, or (quasi-)separation (a fitted probability below 1e-6 "
@@ -776,6 +803,78 @@ def _ranks(ctx, names) -> list[str]:
     lines += _table(["Denominator", "Window", "Pairs (patients, trials)", "Not in pool", "Not open", "Ranked",
                      *[f"Top {t}" for t in RANK_THRESHOLDS], "Median (IQR) cohort rank", "Median trial rank",
                      "Open cohorts (trials)"], rows)
+    return lines + _rerank_section(ctx)
+
+
+def _rerank_main(ctx):
+    """The re-rank summary and its every-pair stats (all timepoints, primary window), or None."""
+    s = ctx.get("rerank")
+    try:
+        main = s["denominators"]["all"][f"{d.ENROLLMENT_DAYS}d"]["pairs"]
+    except (TypeError, KeyError):
+        return None
+    return (s, main) if main.get("ranked") else None
+
+
+def _rerank_key_result(ctx) -> list[str]:
+    got = _rerank_main(ctx)
+    if not got:
+        return []
+    s, main = got
+    n, k, ranked = s["top_n"], s["top_k"], main["ranked"]
+    return [f"- **Re-ranked by MatchEval** (section 8.5; {_n(ranked)} ranked pairs): TrialSpace's top {n} ordered by "
+            f"MatchEval's composite match score puts the enrolled trial in the top {k} for "
+            f"{_of(main['composite'][f'top_{k}'], ranked)} and in the top 10 for "
+            f"{_of(main['composite']['top_10'], ranked)} (TrialSpace alone: "
+            f"{_of(main['trialspace']['top_10'], ranked)} in the top 10)."]
+
+
+def _rerank_section(ctx) -> list[str]:
+    """Section 8.5's re-ranked orders, from the enrolled_rerank stage's summary."""
+    from .enrolled_rerank import AGNOSTIC_GROUPS, ORDERS, RANK_CUTS, order_text
+
+    got = _rerank_main(ctx)
+    if not got:
+        return []
+    s, main = got
+    n, k, ranked = s["top_n"], s["top_k"], main["ranked"]
+    text = order_text(n, k)
+    lines = ["**Re-ranked by MatchEval.** The ranks above order every open cohort by TrialSpace similarity alone. A "
+             "separate evaluation (stage `enrolled_rerank`, with its own report in its folder) took each timepoint "
+             "followed by an enrollment on a known trial and used MatchEval to score TrialSpace's top "
+             f"{n} open cohorts, every open disease-agnostic cohort ({_n(s['agnostic_cohorts'])} of the pool's "
+             f"{_n(s['cohorts'])} cohorts: key criteria open to any solid tumor, histology or malignancy that name no "
+             "specific cancer, by a text heuristic) and every open cohort of the enrolled trial. It put them in "
+             "order of MatchEval's composite match score, P(reasonable) x (1 + P(cancer type) + P(burden) + "
+             "P(treatment history) + 2 P(biomarker)) / 6 from the five questions of section 4.3, with ties broken by "
+             "similarity. A trial sits at its best cohort in each order; shares are of the ranked pairs, and a trial "
+             f"missing from an order's list is a miss. All timepoints, {d.ENROLLMENT_DAYS}-day window, "
+             f"{_n(ranked)} ranked pairs. The TrialSpace row's top {k} is the table above's; its median, like every "
+             "order's, is over the pairs whose trial is in that order's list.", ""]
+    rows = [(text[o][0], text[o][1], _of(main[o]["found"], ranked),
+             *[_rate(main[o][f"top_{c}"], ranked) for c in RANK_CUTS], _num(main[o]["median_rank"])) for o in ORDERS]
+    lines += _table(["Order", "List and ranking", "Enrolled trial in the list", *[f"Top {c}" for c in RANK_CUTS],
+                     "Median cohort rank (in the list)"], rows)
+    lines.append(f"- *Top {k} re-ranked* holds the same {k} cohorts as TrialSpace's top {k}, so its top {k} cannot "
+                 "differ; it moves trials within them (top 10: "
+                 f"{_n(main['trialspace']['top_10'])} by TrialSpace, {_n(main['composite_k']['top_10'])} re-ranked).")
+    groups = s.get("by_agnostic_biomarker") or {}
+    g1, g2 = groups.get(AGNOSTIC_GROUPS[0]), groups.get(AGNOSTIC_GROUPS[1])
+    if g1 and g2:
+        lines.append(
+            "- A cohort open to any solid tumor requires no cancer type, so it cannot gain from that question: its "
+            "composite is at most 5/6 when MatchEval credits a biomarker it requires and 1/2 otherwise. Closest "
+            f"timepoint before each enrollment, {d.ENROLLMENT_SENSITIVITY_DAYS}-day window: of "
+            f"{_n(g1['ranked'])} enrollments on trials whose cohorts all name no disease and whose biomarker "
+            f"MatchEval credited, {_n(g1['trialspace_top_k'])} were in TrialSpace's top {k} and "
+            f"{_n(g1['agnostic_k_top_k'])} in the top {k} with the disease-agnostic cohorts added; of "
+            f"{_n(g2['ranked'])} such enrollments without biomarker credit, {_n(g2['trialspace_top_k'])} and "
+            f"{_n(g2['agnostic_k_top_k'])}.")
+    lines += [f"- The two bounds add only the enrolled trial to TrialSpace's list, so they are optimistic. Added to "
+              f"TrialSpace's top {k}, the enrolled trial competes with only {k} cohorts, so its top-{k} share is nearly "
+              "automatic; its top 10 and top 1 are the informative counts.",
+              "- The enrolled trial is the one the patient and clinician chose among several reasonable options; a "
+              "trial ranked above it is not necessarily a worse match.", ""]
     return lines
 
 
@@ -889,7 +988,7 @@ def render(ctx) -> str:
     from . import guideline_report as g
 
     for part in (_key_results, lambda c: _design(), _sources, _cohort, _pipeline, g.pipeline, _outcomes, g.outcomes,
-                 _covariates, lambda c: _methods(), g.methods, _treatment_results, _enrollment_results,
+                 _covariates, _methods, g.methods, _treatment_results, _enrollment_results,
                  _trial_centric_results, g.results, _interpretation, _provenance):
         lines += part(ctx)
     return "\n".join(lines).rstrip() + "\n"

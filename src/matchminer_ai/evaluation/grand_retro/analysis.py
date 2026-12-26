@@ -24,9 +24,11 @@ after each timepoint against the matched NCCN space (concordant, partly concorda
 and the workup documented before each treatment decision, overall, by guideline and by covariate, with
 patient-clustered models (multinomial for the treatment category, logistic for workup items).
 
-**Report.** ``report.md`` (``report.py``, v8): a self-contained account of the run's data sources, cohort,
+**Report.** ``report.md`` (``report.py``, v9): a self-contained account of the run's data sources, cohort,
 pipeline, outcomes, denominators, covariates, statistical methods and results, from the outputs above and
-the upstream stages' receipts.
+the upstream stages' receipts. Since v9 (user, 2026-12-25: "add the re-rank summary to 8.5") section 8.5 also gives
+the enrolled trial's rank in the ``enrolled_rerank`` stage's orders when that stage is complete and built on this
+run's matching, outcomes and summaries; its receipt is then part of this stage's identity.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ import pandas as pd
 from . import definitions as d
 from .common import (
     ANALYSIS,
+    ENROLLED_RERANK,
     MATCHING,
     OUTCOMES,
     SUMMARIES,
@@ -49,7 +52,7 @@ from .common import (
     write_json,
     write_parquet,
 )
-from .report import write_report
+from .report import rerank_receipt, write_report
 
 FACTORS = ["age_group", "sex", "race", "ethnicity", "language", "marital", "payer", "distance", "portal"]
 DENOMINATORS = {"all": None, "treatment_reasonable": "ntr", "new_treatment_started": "new_tx_30d"}
@@ -453,9 +456,13 @@ def build_analysis(root) -> dict:
     # when they are complete, and the identity records which were.
     guideline = {name: r["receipt_id"] for name, r in ga.guideline_receipts(root).items()}
     upstream.update(guideline)
+    # enrolled_rerank (also after this stage) feeds section 8.5 when it is complete and built on this run's matching.
+    rerank = rerank_receipt(root)
+    if rerank:
+        upstream[ENROLLED_RERANK] = rerank["receipt_id"]
     identity = {"definitions": d.as_identity(), "factors": FACTORS, "reference": REFERENCE, "upstream": upstream,
                 "treatment_categories": {k: list(v) for k, v in ga.CATEGORY_VERDICTS.items()},
-                "guideline_pooling": [ga.MIN_GUIDELINE_TIMEPOINTS, ga.MIN_GUIDELINE_DECISIONS], "analysis": "v8"}
+                "guideline_pooling": [ga.MIN_GUIDELINE_TIMEPOINTS, ga.MIN_GUIDELINE_DECISIONS], "analysis": "v9"}
     out = stage_dir(root, ANALYSIS)
 
     def work():
