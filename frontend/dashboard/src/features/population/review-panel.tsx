@@ -33,7 +33,10 @@ export function ReviewPanel({ pop }: { pop: PopulationController }) {
   const workup = active?.space?.diagnostic_workup?.length ?? 0;
   const models = useQuery(modelsOptions()).data;
 
-  const [chosen, setMethod] = useRemembered<ReviewMethod>("population.method", "full_notes");
+  const [chosen, setMethod] = useRemembered<ReviewMethod>(
+    "population.method",
+    "note_decision_model",
+  );
   // The decision models only where the site offers them (site config workup_decision_model.enabled,
   // workup_note_decision_model.enabled).
   const meta = useQuery(metaOptions()).data;

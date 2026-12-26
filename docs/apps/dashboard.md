@@ -616,7 +616,8 @@ workup, MatchEval-TreatmentCheck-LoRA-1226 for treatments), so no patient text l
 session's connection for the task (Guideline concordance checks, Guideline treatment checks), shown beside the
 toggle. A side the site turns off (`enabled: false` above), or an LLM connection that cannot send (`/api/llm`'s
 `guideline_checks`), is disabled with the reason; where MatchEval is off, the check uses the LLM. Real and synthetic
-mode both offer it; the Hugging Face Space turns both MatchEval sides off.
+mode both offer it; the Hugging Face Space turns both MatchEval sides off. The workup review's default method is
+the note-by-note check on the toggle's engine (user, 2026-12-26); the other methods are under **Other methods**.
 
 ## Decision model or LLM
 

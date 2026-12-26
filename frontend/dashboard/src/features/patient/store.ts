@@ -174,7 +174,8 @@ export function initialPatientState(): PatientState {
     retrievalJobId: null,
     reviews: {},
     treatmentChecks: {},
-    workupMethod: "full_notes",
+    // The note-by-note check on the session's "Checks with" engine (followEngine): MatchEval + adapter or the LLM.
+    workupMethod: "note_decision_model",
     extractionLevels: "document",
     openSpaces: [],
     job: null,
