@@ -316,6 +316,46 @@ export interface TreatmentStage {
 }
 
 /** A grand retrospective run's guideline stages as aggregates (apps/dashboard/concordance.py). */
+/** The model and adapter a decision-model stage used (names and revisions). */
+export interface DecisionModelEngine {
+  model: string | null;
+  revision: string | null;
+  adapter: string | null;
+  adapter_revision: string | null;
+  cutoffs: Record<string, number> | null;
+}
+
+/** Item states of the decision model against the LLM's (items both settled). */
+export interface WorkupAgreement {
+  items_compared: Cell | null;
+  items_unsettled: Cell | null;
+  cells: Partial<Record<"both_done" | "llm_done_only" | "dm_done_only" | "neither_done", Cell>>;
+  agreement: number | null;
+}
+
+/** Verdicts of the decision model against the LLM's (checks where both gave one). */
+export interface TreatmentAgreement {
+  checks_compared: Cell | null;
+  verdicts: { verdict: string; label: string }[];
+  /** Rows: the LLM's verdict; cells: the decision model's, in `verdicts` order. */
+  confusion: { verdict: string; label: string; total: Cell | null; cells: Cell[] }[];
+  verdict_agreement: number | null;
+  listed_agreement: number | null;
+  concordant_agreement: number | null;
+}
+
+export type WorkupView = Omit<WorkupStage, "lora">;
+
+export type WorkupDecisionModelStage = WorkupView & {
+  engine: DecisionModelEngine | null;
+  agreement: WorkupAgreement | null;
+};
+
+export type TreatmentDecisionModelStage = TreatmentStage & {
+  engine: DecisionModelEngine | null;
+  agreement: TreatmentAgreement | null;
+};
+
 export interface ConcordanceRun {
   id: string;
   name: string;
@@ -324,9 +364,14 @@ export interface ConcordanceRun {
   rule: string;
   small: number;
   concordant_verdicts: string[];
+  /** The LLM each LLM stage asked. */
+  llm_models?: { workup: string | null; treatment: string | null };
   guidelines: GuidelinesStage | null;
   workup: WorkupStage | null;
   treatment: TreatmentStage | null;
+  /** The same checks by MatchEval with its LoRA adapters (when those stages have run). */
+  workup_decision_model?: WorkupDecisionModelStage | null;
+  treatment_decision_model?: TreatmentDecisionModelStage | null;
 }
 
 /** An export job's result: the PDF's size, whether it has Table 1, and why not. */

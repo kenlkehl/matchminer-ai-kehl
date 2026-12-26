@@ -30,9 +30,11 @@ from .common import (
     STAGES,
     SUMMARIES,
     TREATMENT,
+    TREATMENT_DM,
     TRIAL_COHORTS,
     TRIALS,
     WORKUP,
+    WORKUP_DM,
     log,
     private,
     run_root,
@@ -80,7 +82,8 @@ def parse_args(argv=None):
     p.add_argument("--reuse-trials-from", help="another run folder whose trials and trial_cohorts stages (which do "
                    "not depend on the patients) to link instead of rebuilding")
     # GPU stages
-    p.add_argument("--device", default="auto", help="torch device for TrialSpace and MatchEval (such as cuda:1)")
+    p.add_argument("--device", default="auto", help="torch device for TrialSpace and MatchEval (such as cuda:1; "
+                   "also the workup_decision_model and treatment_decision_model stages')")
     p.add_argument("--rerank-top", type=int, default=50,
                    help="enrolled_rerank: TrialSpace candidates per timepoint re-ranked by the MatchEval composite")
     p.add_argument("--trial-centric", choices=["cutoff", "exhaustive", "both", "off"], default="cutoff",
@@ -191,6 +194,14 @@ def main(argv=None) -> int:
                 raise SystemExit("--catalogs is needed for guidelines")
             receipt = build_guidelines(root, catalogs=args.catalogs, device=args.device, scope=args.guideline_scope,
                                        fidelity_patients=args.fidelity_patients, fidelity_seed=args.seed)
+        elif name == WORKUP_DM:
+            from .guidelines import build_workup_decision_model
+
+            receipt = build_workup_decision_model(root, device=args.device)
+        elif name == TREATMENT_DM:
+            from .guidelines import build_treatment_decision_model
+
+            receipt = build_treatment_decision_model(root, device=args.device)
         elif name in (WORKUP, TREATMENT, FIDELITY_TRIALS, FIDELITY_GUIDELINES):
             if not args.label_servers:
                 raise SystemExit(f"--label-servers is needed for {name}")

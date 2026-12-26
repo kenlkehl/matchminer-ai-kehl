@@ -133,7 +133,11 @@ TrialSpace model and says so on Data and models if they differ.
     precision and recall), or "not yet evaluated". The tables are read column by column, never the patient,
     timepoint or note IDs, the treatment given, the LLM's reasons or the notes, and the stages' `report.md` files
     are not served. Small cells are suppressed as in Table 1: counts of 1 to 10 show as <11, a larger count hidden
-    alongside them as *, and a row with fewer than 11 decision points shows no metrics.
+    alongside them as *, and a row with fewer than 11 decision points shows no metrics. When the `workup_decision_model`
+    and `treatment_decision_model` stages have run, a toggle ("Workup and treatment checks by: LLM | MatchEval +
+    adapter") shows the same workup and treatment views for MatchEval with its LoRA adapters (the same decision
+    points, note units and treatments), with the model and adapter, and their agreement with the LLM (items both
+    settled; verdicts, listed or not, concordant or not, and the verdict table), suppressed the same way.
 - **How this works:** how the models are trained and fit together at run time, and the structured extraction data
   model (see [How this works](#how-this-works) below).
 - **Data and models** (the last tab): the data sources, the TrialSpace round, the decision model, background jobs and
