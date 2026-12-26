@@ -131,6 +131,23 @@ def _adapter(identity) -> str:
     return f"{name} + {str(adapter).split('/')[-1]}" if adapter else name
 
 
+
+def _dm_label(ctx, stage) -> str:
+    """``MatchEval-1226 + <adapter>`` for a decision-model stage, from its receipt."""
+    from .report import _identity
+
+    return _adapter(_identity(ctx, stage))
+
+
+def _adapters_text(ctx) -> str:
+    parts = []
+    if _has(ctx, "treatment_concordance_dm"):
+        parts.append(f"the treatment check by {_dm_label(ctx, TREATMENT_DM)}")
+    if _has(ctx, "workup_dm"):
+        parts.append(f"the workup check by {_dm_label(ctx, WORKUP_DM)}")
+    return " and ".join(parts)
+
+
 def _dm_pipeline(ctx) -> list[str]:
     from .report import _identity
 
@@ -205,8 +222,9 @@ def methods(ctx) -> list[str]:
                   "covariates, patient-clustered; then adjusted for the matched guideline (guidelines with fewer than "
                   f"{MIN_GUIDELINE_DECISIONS} decision points pooled)."]
     if _has(ctx, "treatment_concordance_dm") or _has(ctx, "workup_dm"):
-        lines += ["- **The checks by MatchEval (8.10):** the analyses of 8.8 and 8.9 repeated on MatchEval's answers "
-                  "(the covariates models shown). Agreement with the language model: the treatment category of each "
+        lines += ["- **The checks by MatchEval with its trained adapters (8.10):** the analyses of 8.8 and 8.9 "
+                  "repeated on the answers of MatchEval-1226 with the LoRA adapter trained for each check (the "
+                  "covariates models shown). Agreement with the language model: the treatment category of each "
                   "timepoint both could assess (overall, and without a trial start, since a trial start is the "
                   "clinical trial category for both), the verdict of each timepoint both checked, and the state of "
                   "each workup item both settled (done or not done), each as the share agreeing and Cohen's kappa; "
@@ -263,8 +281,8 @@ def _dm_key_results(ctx) -> list[str]:
             parts[-1] += (f" (item agreement {_pct(k['agreement'])}, kappa {_num(k['kappa'], 2)})")
     if not parts:
         return []
-    return ["- **The same checks by MatchEval and its adapters** (no language model, section 8.10): "
-            + "; ".join(parts) + "."]
+    return ["- **The same checks by MatchEval with its trained adapters** (" + _adapters_text(ctx)
+            + "; no language model; section 8.10): " + "; ".join(parts) + "."]
 
 
 # ------------------------------------------------------------------------------------------------- 8.8, 8.9
@@ -445,18 +463,22 @@ def _dm_results(ctx) -> list[str]:
     s_llm, s_dm = ctx["summary"].get("treatment_concordance") or {}, ctx["summary"].get("treatment_concordance_dm")
     w_llm, w_dm = ctx["summary"].get("workup") or {}, ctx["summary"].get("workup_dm")
     a = ctx["summary"].get("labeler_agreement") or {}
-    lines = ["### 8.10 The guideline checks by MatchEval and its adapters", "",
-             "The checks of sections 8.8 and 8.9 answered by MatchEval-1226 with its LoRA adapters instead of the "
-             "language model (section 4.5), on the same timepoints, spaces, treatments, notes and items.", ""]
+    treat, workup = _dm_label(ctx, TREATMENT_DM), _dm_label(ctx, WORKUP_DM)
+    lines = ["### 8.10 The guideline checks by MatchEval with its trained adapters", "",
+             "The checks of sections 8.8 and 8.9 answered without the language model, by MatchEval-1226 with the "
+             "LoRA adapter trained for each check (section 4.6): " + _adapters_text(ctx) + ". Same timepoints, "
+             "spaces, treatments, notes and items as the language model's checks. MatchEval without an adapter was "
+             "not run on these checks here; for the workup check its answers on the same note parts are compared in "
+             "section 8.11.", ""]
     if s_dm:
-        lines += ["**Treatment concordance**, language model vs MatchEval (assessable timepoints and shares; the "
+        lines += [f"**Treatment concordance**, language model vs {treat} (assessable timepoints and shares; the "
                   "clinical trial category comes from trial starts, the same for both):", ""]
         rows = [(CATEGORY_TEXT[c][0], _rate(s_llm.get(c, {}).get("timepoints"), s_llm.get("assessable")),
                  _rate(s_dm[c]["timepoints"], s_dm["assessable"])) for c in TREATMENT_CATEGORIES]
         rows.append(("Assessable", _n(s_llm.get("assessable")), _n(s_dm["assessable"])))
         rows.append(("Not assessable", _n(s_llm["timepoints"] - s_llm["assessable"]) if s_llm else "-",
                      _n(s_dm["timepoints"] - s_dm["assessable"])))
-        lines += _table(["Category", "Language model", "MatchEval + adapter"], rows)
+        lines += _table(["Category", "Language model", treat], rows)
         t = a.get("treatment")
         if t:
             c, ct, v = t["categories"], t["categories_without_trial"], t["verdicts"]
@@ -464,17 +486,17 @@ def _dm_results(ctx) -> list[str]:
                       f"(kappa {_num(c['kappa'], 2)}); of the {_n(ct['n'])} without a trial start, "
                       f"{_pct(ct['agreement'])} (kappa {_num(ct['kappa'], 2)}). The verdict of {_n(v['n'])} timepoints "
                       f"both checked, {_pct(v['agreement'])} (kappa {_num(v['kappa'], 2)}).", "",
-                      "*Categories, language model (rows) by MatchEval (columns):*", ""]
+                      f"*Categories, language model (rows) by {treat} (columns):*", ""]
             labels = [*TREATMENT_CATEGORIES, NOT_ASSESSABLE]
             text = {**{k: CATEGORY_TEXT[k][0] for k in TREATMENT_CATEGORIES}, NOT_ASSESSABLE: "Not assessable"}
             conf = t["category_confusion"]
             lines += _table(["Language model", *[text[k] for k in labels]],
                             [(text[r], *[_n(conf[r][k]) for k in labels]) for r in labels])
         lines += _mn_tables(ctx.get("concordance_dm_models"), {"demographics": MODEL_TEXT["demographics"]},
-                            "MatchEval's categories. ")
+                            f"{treat}, categories. ")
     if w_dm:
-        lines += ["**Workup documented**, language model vs MatchEval (checked decision points):", ""]
-        lines += _table(["", "Language model", "MatchEval + adapter"], [
+        lines += [f"**Workup documented**, language model vs {workup} (checked decision points):", ""]
+        lines += _table(["", "Language model", workup], [
             ("Items settled (done or not done)", _n(w_llm.get("done", 0) + w_llm.get("not_done", 0)),
              _n(w_dm["done"] + w_dm["not_done"])),
             ("Items done", _pct(w_llm.get("fraction_done")), _pct(w_dm["fraction_done"])),
@@ -487,14 +509,14 @@ def _dm_results(ctx) -> list[str]:
             dp = k["decision_points"]
             lines += [f"Agreement on the {_n(k['n'])} items both settled: {_pct(k['agreement'])} (kappa "
                       f"{_num(k['kappa'], 2)}); {_n(k['items_unsettled'])} items unsettled by either.", ""]
-            lines += _table(["Language model", "MatchEval: done", "MatchEval: not done"],
+            lines += _table(["Language model", "Adapter: done", "Adapter: not done"],
                             [("Done", _n(k["both_done"]), _n(k["llm_done_only"])),
                              ("Not done", _n(k["dm_done_only"]), _n(k["neither_done"]))])
             lines += [f"Per decision point ({_n(dp['n'])}): mean completion {_pct(dp['mean_completion_llm'])} by the "
-                      f"language model and {_pct(dp['mean_completion_dm'])} by MatchEval; mean absolute difference "
+                      f"language model and {_pct(dp['mean_completion_dm'])} by {workup}; mean absolute difference "
                       f"{_pct(dp['mean_absolute_difference'])}; correlation {_num(dp['correlation'], 2)}.", ""]
         lines += _logit_tables(ctx.get("workup_dm_models"), {"demographics": WORKUP_MODEL_TEXT["demographics"]},
-                               "MatchEval's item states. ")
+                               f"{workup}, item states. ")
     return lines
 
 
@@ -523,6 +545,7 @@ def caveats(ctx) -> list[str]:
             "medications not administered or recorded at the cancer center are not captured.",
             "- *Partly concordant* joins two verdicts: a regimen that differs from a listed option by an agent, and a "
             "listed option whose conditions the summary shows unmet."] + (
-        ["- MatchEval's checks (section 8.10) were trained to reproduce the language model's; where they disagree, "
+        ["- MatchEval's adapters (section 8.10) were trained to reproduce the language model's checks; where they "
+         "disagree, "
          "neither is a clinician reference, so the disagreement bounds how much the outcome depends on the checker, "
          "not which checker is right."] if _has(ctx, "treatment_concordance_dm") or _has(ctx, "workup_dm") else [])

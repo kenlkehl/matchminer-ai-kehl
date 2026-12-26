@@ -4,7 +4,7 @@ orders from the ``enrolled_rerank`` stage when it is complete and built on this 
 were trained (4.6, ``training_report``), the distillation-fidelity evaluations (4.7 and 8.11, ``fidelity_report``),
 the guideline checks by MatchEval and its adapters (8.10, ``guideline_report``) and the run folder's
 ``run_notes.json`` among the points to keep in mind; v11: the companion MatchMiner-Genomics comparison (4.8, 8.12,
-``genomics_report``) named in the run notes).
+``genomics_report``) named in the run notes; v12: section 8.10 names the adapter of each check throughout).
 
 User, 2026-12-25: "rewrite and regenerate report so it is more self-contained for a naive reader--including data
 sources, denominators, explanations of model inputs and outputs. think like a document i can refer to in isolation
@@ -156,12 +156,13 @@ OUTPUT_FILES = {
     "treatment_concordance_rates.parquet": "treatment-concordance categories by covariate level",
     "workup_models.parquet": "the workup item models: every term with OR, 95% CI, p and the fit's stability",
     "workup_rates.parquet": "workup items done and completion by covariate level",
-    "treatment_concordance_dm_models.parquet": "the treatment-concordance models on MatchEval's verdicts (section "
-                                               "8.10)",
-    "treatment_concordance_dm_rates.parquet": "treatment-concordance categories by covariate level, MatchEval's "
-                                              "verdicts",
-    "workup_dm_models.parquet": "the workup item models on MatchEval's item states",
-    "workup_dm_rates.parquet": "workup items done and completion by covariate level, MatchEval's item states",
+    "treatment_concordance_dm_models.parquet": "the treatment-concordance models on the verdicts of MatchEval + its "
+                                               "TreatmentCheck adapter (section 8.10)",
+    "treatment_concordance_dm_rates.parquet": "treatment-concordance categories by covariate level, verdicts of "
+                                              "MatchEval + its TreatmentCheck adapter",
+    "workup_dm_models.parquet": "the workup item models on the item states of MatchEval + its Guideline adapter",
+    "workup_dm_rates.parquet": "workup items done and completion by covariate level, item states of MatchEval + its "
+                               "Guideline adapter",
 }
 
 
