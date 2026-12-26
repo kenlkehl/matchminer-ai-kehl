@@ -469,7 +469,7 @@ def build_analysis(root) -> dict:
                 "treatment_categories": {k: list(v) for k, v in ga.CATEGORY_VERDICTS.items()},
                 "guideline_pooling": [ga.MIN_GUIDELINE_TIMEPOINTS, ga.MIN_GUIDELINE_DECISIONS],
                 "labelers": list(ga.LABELERS), "run_notes": run_notes(root),
-                "companions": {genomics_report.KEY: genomics_report.fingerprint(root)}, "analysis": "v11"}
+                "companions": {genomics_report.KEY: genomics_report.fingerprint(root)}, "analysis": "v12"}
     out = stage_dir(root, ANALYSIS)
 
     def work():

@@ -186,7 +186,10 @@ def test_decision_model_sections_render_without_gaps():
            "concordance_dm_models": d_models, "workup_models": w_models, "workup_rates": w_rates,
            "workup_dm_models": wd_models}
     text = "\n".join(gr.key_results(ctx) + gr.pipeline(ctx) + gr.methods(ctx) + gr.results(ctx) + gr.caveats(ctx))
-    for marker in ("### 8.10", "MatchEval-x + Adapter-y", "kappa", "MatchEval's categories. Multinomial model",
-                   "MatchEval's item states. Logistic model", "*Categories, language model (rows) by MatchEval"):
+    for marker in ("### 8.10", "MatchEval-x + Adapter-y", "kappa",
+                   "MatchEval-x + Adapter-y, categories. Multinomial model",
+                   "MatchEval-x + Adapter-y, item states. Logistic model",
+                   "*Categories, language model (rows) by MatchEval-x + Adapter-y",
+                   "the treatment check by MatchEval-x + Adapter-y", "MatchEval without an adapter was not run"):
         assert marker in text, marker
     assert not re.search(r"\bnan\b|\bNone\b|C\(", text)
