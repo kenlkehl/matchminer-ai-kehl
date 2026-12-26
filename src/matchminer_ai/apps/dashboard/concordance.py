@@ -13,6 +13,10 @@ its ``counts.json`` (``grand_retro.guidelines``) is a concordance run. Its view 
 - **treatment:** the stage's counts; the verdicts of the timepoints checked and of the decision points among them;
   concordance (a verdict in ``CONCORDANT``, among verdicts other than too vague) overall and by guideline (decision
   points); and the treatment options most often matched per guideline (catalog names).
+- **workup_decision_model** and **treatment_decision_model** (when those stages have run): the same views of the
+  checks answered by MatchEval with its LoRA adapters instead of the LLM (``grand_retro.guidelines``), with the engine
+  (model and adapter, from the stage receipt) and the stage's ``agreement.json`` (agreement with the LLM's answers;
+  the page's toggle shows either engine).
 
 The tables are read column by column, and only the columns these aggregates need: never the patient, timepoint or
 note IDs, the treatment given, the LLM's reasons or any note. The stages' ``report.md`` files are not served (their
@@ -29,6 +33,8 @@ from pathlib import Path
 
 SMALL = 11  # evaluation.demographics.SMALL
 STAGES = ("guidelines", "workup", "treatment")
+#: The same checks by MatchEval + LoRA adapters (grand_retro.guidelines WORKUP_DM, TREATMENT_DM).
+DM_STAGES = ("workup_decision_model", "treatment_decision_model")
 MIN_ITEM_CHECKS = 20
 #: Verdicts counted as concordant (grand_retro.guidelines.CONCORDANT).
 CONCORDANT = ("listed", "listed_conditions_unclear")
@@ -183,10 +189,12 @@ def finished_at(folder: Path) -> str | None:
 
 def stamp(directory: Path) -> tuple:
     """What the view depends on (paths and modification times), to cache it."""
-    paths = [directory / s / n for s in STAGES for n in ("counts.json", "stage_receipt.json")]
-    paths += [directory / "guidelines" / "timepoint_spaces.parquet", directory / "workup" / "decision_points.parquet",
-              directory / "workup" / "workup_items.parquet", directory / "workup" / "label_data" / "pairs.json",
-              directory / "treatment" / "treatment_checks.parquet"]
+    paths = [directory / s / n for s in (*STAGES, *DM_STAGES) for n in ("counts.json", "stage_receipt.json")]
+    paths += [directory / "guidelines" / "timepoint_spaces.parquet", directory / "workup" / "label_data" / "pairs.json"]
+    paths += [directory / s / n for s in ("workup", DM_STAGES[0])
+              for n in ("decision_points.parquet", "workup_items.parquet")]
+    paths += [directory / s / "treatment_checks.parquet" for s in ("treatment", DM_STAGES[1])]
+    paths += [directory / s / "agreement.json" for s in DM_STAGES]
     paths += sorted((directory / "workup" / "label_data").glob("metrics_*.json"))
     return tuple((str(p), p.stat().st_mtime) for p in paths if p.exists())
 
@@ -406,6 +414,58 @@ def treatment_view(folder: Path) -> dict | None:
     return out
 
 
+def engine_view(folder: Path) -> dict | None:
+    """The model and adapter a decision-model stage used (its receipt's identity): names and revisions only."""
+    identity = ((read_json(folder / "stage_receipt.json") or {}).get("identity") or {}).get("decision_model")
+    if not isinstance(identity, dict):
+        return None
+    return {"model": identity.get("model_name"), "revision": identity.get("revision"),
+            "adapter": identity.get("adapter"), "adapter_revision": identity.get("adapter_fingerprint"),
+            "cutoffs": identity.get("cutoffs")}
+
+
+def agreement_view(folder: Path, kind: str) -> dict | None:
+    """A decision-model stage's agreement with the LLM stage (``agreement.json``), suppressed as the page's counts."""
+    a = read_json(folder / "agreement.json")
+    if not isinstance(a, dict):
+        return None
+    if kind == "workup":
+        n = int(a.get("items_compared") or 0)
+        keys = ("both_done", "llm_done_only", "dm_done_only", "neither_done")
+        shown = cells([int(a.get(k) or 0) for k in keys], n) if n else []
+        return {"items_compared": lone(n), "items_unsettled": lone(a.get("items_unsettled")),
+                "cells": dict(zip(keys, shown)),
+                "agreement": a.get("agreement") if n >= SMALL else None}
+    n = int(a.get("checks_compared") or 0)
+    order, headlines = verdict_names()
+    confusion = []
+    for v in order:
+        row = (a.get("confusion") or {}).get(v) or {}
+        counts = [int(row.get(w) or 0) for w in order]
+        confusion.append({"verdict": v, "label": headlines.get(v, v), "total": lone(sum(counts)),
+                          "cells": cells(counts, sum(counts)) if sum(counts) else [lone(0)] * len(order)})
+    shown = n >= SMALL
+    return {"checks_compared": lone(n), "verdicts": [{"verdict": v, "label": headlines.get(v, v)} for v in order],
+            "confusion": confusion,
+            **{k: (a.get(k) if shown else None) for k in ("verdict_agreement", "listed_agreement",
+                                                          "concordant_agreement")}}
+
+
+def llm_model(folder: Path) -> str | None:
+    """The LLM an LLM stage asked (its receipt's identity)."""
+    identity = (read_json(folder / "stage_receipt.json") or {}).get("identity") or {}
+    return identity.get("model") if isinstance(identity.get("model"), str) else None
+
+
+def dm_view(stage_view, folder: Path, kind: str) -> dict | None:
+    """A decision-model stage's view (as the LLM stage's), with its engine and agreement."""
+    if stage_view is None:
+        return None
+    if kind == "workup":
+        stage_view.pop("lora", None)  # the LoRA fidelity block belongs to the LLM labels
+    return {**stage_view, "engine": engine_view(folder), "agreement": agreement_view(folder, kind)}
+
+
 def view(directory: Path) -> dict:
     """A concordance run's aggregates (see the module)."""
     directory = Path(directory)
@@ -413,6 +473,11 @@ def view(directory: Path) -> dict:
 
     return {"name": directory.name, "folder": directory.parent.name, "rule": RULE, "small": SMALL,
             "concordant_verdicts": list(CONCORDANT),
+            "llm_models": {"workup": llm_model(directory / "workup"), "treatment": llm_model(directory / "treatment")},
             "guidelines": guidelines_view(directory / "guidelines"),
             "workup": workup_view(directory / "workup"),
-            "treatment": treatment_view(directory / "treatment")}
+            "treatment": treatment_view(directory / "treatment"),
+            "workup_decision_model": dm_view(workup_view(directory / DM_STAGES[0]), directory / DM_STAGES[0],
+                                             "workup"),
+            "treatment_decision_model": dm_view(treatment_view(directory / DM_STAGES[1]), directory / DM_STAGES[1],
+                                                "treatment")}

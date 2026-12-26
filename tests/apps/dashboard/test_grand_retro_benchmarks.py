@@ -525,3 +525,52 @@ def test_suppression_helpers_follow_table_1():
     assert pair == {"new_tx_timepoints": 35, "new_tx_timepoints_matched": "*"}
     assert c.counts_view("guidelines", {"new_tx_timepoints": 60, "new_tx_timepoints_matched": 29})[
         "new_tx_timepoints_matched"] == 29
+
+
+def test_concordance_decision_model_stages_beside_the_llm(tmp_path):
+    """The workup and treatment checks by MatchEval + adapters: the same views, with the engine and the agreement
+    with the LLM's answers, small cells suppressed and no patient values."""
+    import shutil
+
+    from matchminer_ai.apps.dashboard.benchmarking import Benchmarks
+    from matchminer_ai.evaluation.grand_retro import guidelines as g
+
+    run = tmp_path / "phi" / "grand_retro_y" / "sample_3"
+    decisions, states, _ = make_workup(run / "workup", evaluations=False)
+    frame, _ = make_treatment(run / "treatment")
+    dm_states = states.assign(state=["done" if s == "unknown" else s for s in states.state], max_p_done=0.7)
+    folder = run / "workup_decision_model"
+    folder.mkdir()
+    dm_states.to_parquet(folder / "workup_items.parquet", index=False)
+    shutil.copy(run / "workup" / "decision_points.parquet", folder / "decision_points.parquet")
+    counts = g.workup_counts(decisions, dm_states)
+    _write_json(folder / "counts.json", counts)
+    _write_json(folder / "agreement.json", g.workup_agreement(states, dm_states))
+    identity = {"decision_model": {"model_name": "ksg-dfci/MatchEval-1226", "revision": "6de6f5ec",
+                                   "adapter": "ksg-dfci/MatchEval-Guideline-LoRA-1226",
+                                   "adapter_fingerprint": "9aaf3d72", "cutoffs": {"done": 0.5, "not_done": 0.5}}}
+    _receipt(folder, "grand-retro-workup_decision_model", counts, identity=identity)
+    dm_frame = frame.assign(verdict=["not_listed" if v == "listed_conditions_unclear" else v for v in frame.verdict])
+    folder = run / "treatment_decision_model"
+    folder.mkdir()
+    dm_frame.to_parquet(folder / "treatment_checks.parquet", index=False)
+    _write_json(folder / "counts.json", g.treatment_counts(dm_frame))
+    _write_json(folder / "agreement.json", g.treatment_agreement(frame, dm_frame))
+
+    benchmarks = Benchmarks("real", roots=[tmp_path / "phi"])
+    [row] = benchmarks.runs()
+    view = benchmarks.concordance(row["id"])
+    workup = view["workup_decision_model"]
+    assert workup["engine"]["adapter"] == "ksg-dfci/MatchEval-Guideline-LoRA-1226" and "lora" not in workup
+    assert workup["counts"]["items_unknown"] == 0 and workup["by_item"]
+    agreement = workup["agreement"]
+    assert agreement["items_compared"]["n"] > 0 and agreement["agreement"] == 1.0  # unknowns left out
+    treatment = view["treatment_decision_model"]
+    assert treatment["engine"] is None and treatment["verdicts"]  # no receipt: no engine shown
+    t = treatment["agreement"]
+    assert 0 < t["verdict_agreement"] < 1 and t["listed_agreement"] < 1
+    unclear = next(r for r in t["confusion"] if r["verdict"] == "listed_conditions_unclear")
+    assert unclear["total"]["text"] == "<11"  # 6 checks: a small cell
+    text = json.dumps(view)
+    for secret in SECRETS:
+        assert secret not in text

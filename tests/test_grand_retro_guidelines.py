@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import pandas as pd
+import pytest
 
 from matchminer_ai.evaluation.grand_retro import guidelines as g
 
@@ -169,3 +170,23 @@ def test_status_file(tmp_path):
     status.set("a", "done", 0)
     again = Status(tmp_path, ["a", "b"])
     assert again.jobs["a"]["state"] == "done" and again.jobs["a"]["tries"] == 1 and again.jobs["b"]["state"] == "pending"
+
+
+def test_decision_model_agreement_with_the_llm():
+    llm = pd.DataFrame({"decision_id": ["a", "a", "b", "b"], "item_index": [0, 1, 0, 1],
+                        "state": ["done", "not_done", "unknown", "done"]})
+    dm = pd.DataFrame({"decision_id": ["a", "a", "b", "b"], "item_index": [0, 1, 0, 1],
+                       "state": ["done", "done", "done", "not_done"]})
+    a = g.workup_agreement(llm, dm)  # b/0 is unsettled for the LLM: left out
+    assert (a["items_compared"], a["items_unsettled"], a["both_done"], a["dm_done_only"], a["llm_done_only"]) == \
+        (3, 1, 1, 1, 1) and a["agreement"] == pytest.approx(1 / 3)
+
+    def rows(verdicts):
+        return pd.DataFrame({"timepoint_id": ["t1", "t2", "t3", "t4"], "checked": [True] * 3 + [False],
+                             "verdict": verdicts})
+
+    t = g.treatment_agreement(rows(["listed", "not_listed", "listed_conditions_not_met", "listed"]),
+                              rows(["listed_conditions_unclear", "not_listed", None, None]))
+    assert t["checks_compared"] == 2 and t["verdict_agreement"] == 0.5
+    assert t["listed_agreement"] == 1.0 and t["concordant_agreement"] == 1.0
+    assert t["confusion"]["listed"]["listed_conditions_unclear"] == 1

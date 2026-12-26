@@ -32,6 +32,15 @@ conditions). The treatment started is the antineoplastic agents first given in t
 administration, plus "clinical trial" when a trial registration, trial treatment start or research plan started then.
 The verdicts and the options matched are kept, and decision points are flagged.
 
+**workup_decision_model** and **treatment_decision_model** answer the same checks with MatchEval and its LoRA
+adapters instead of the LLM, for comparison (the dashboard's Benchmarking toggle): the workup stage's note units and
+items scored by the note-by-note decision model (``patients.workup_notes``, preset ``workup_note_decision_model``:
+MatchEval-1226 with the workup LoRA; an item is done when its highest P(done) over the note units reaches the done
+cutoff), and the treatment stage's checks by ``matching.treatment_check_decision`` (preset
+``treatment_check_decision_model``: the treatment-check LoRA). Each writes the LLM stage's own files
+(``decision_points.parquet``, ``workup_items.parquet`` / ``treatment_checks.parquet``, ``counts.json``,
+``report.md``) and ``agreement.json``: aggregate agreement with the LLM stage's answers.
+
 Patient text, notes and the LLM's explanations stay in the run folder (under a PHI root); logs carry counts only.
 """
 
@@ -53,7 +62,9 @@ from .common import (
     OUTCOMES,
     SUMMARIES,
     TREATMENT,
+    TREATMENT_DM,
     WORKUP,
+    WORKUP_DM,
     log,
     receipt_id,
     stage,
@@ -728,3 +739,215 @@ def treatment_report(rows: pd.DataFrame, counts: dict) -> str:
         for name, r in by.sort_values("n", ascending=False).iterrows():
             lines.append(f"| {name} | {int(r.n)} | {_pct(r.c)} |")
     return "\n".join(lines) + "\n"
+
+
+# ------------------------------------------------------------------------------------------------- decision model
+
+DM_CHUNK = 2048  # note units (workup) or checks (treatment) per scored chunk, each saved before the next
+
+
+def _chunk_files(folder: Path) -> list[Path]:
+    return sorted(folder.glob("chunk_*.parquet"))
+
+
+def workup_agreement(llm: pd.DataFrame, dm: pd.DataFrame) -> dict:
+    """Aggregate agreement of the decision model's item states with the LLM's (items both settled: done or not)."""
+    joined = llm[["decision_id", "item_index", "state"]].merge(
+        dm[["decision_id", "item_index", "state"]], on=["decision_id", "item_index"], suffixes=("_llm", "_dm"))
+    settled = joined[joined.state_llm.isin(("done", "not_done")) & joined.state_dm.isin(("done", "not_done"))]
+    both = int(((settled.state_llm == "done") & (settled.state_dm == "done")).sum())
+    llm_only = int(((settled.state_llm == "done") & (settled.state_dm != "done")).sum())
+    dm_only = int(((settled.state_llm != "done") & (settled.state_dm == "done")).sum())
+    neither = len(settled) - both - llm_only - dm_only
+    return {"items_compared": len(settled), "items_unsettled": len(joined) - len(settled),
+            "both_done": both, "llm_done_only": llm_only, "dm_done_only": dm_only, "neither_done": neither,
+            "agreement": (both + neither) / len(settled) if len(settled) else None}
+
+
+def build_workup_decision_model(root, *, device: str = "auto") -> dict:
+    """Stage ``workup_decision_model`` (see the module): the workup stage's checks by the note-by-note decision
+    model, on the same note units and items as the LLM labels."""
+    from matchminer_ai import load_default_preset
+    from matchminer_ai.labeling.files import read_jsonl
+    from matchminer_ai.patients.workup_notes import (
+        answer_note_questions_with_decision_model,
+        decision_identity,
+        workup_note_decision_settings,
+        workup_note_llm_settings,
+    )
+    from matchminer_ai.training import workup_notes as wn
+
+    out = stage_dir(root, WORKUP_DM)
+    upstream = {"workup": receipt_id(root, WORKUP)}
+    config = load_default_preset()
+    config.raw.setdefault("workup_note_decision_model", {})["device"] = device
+    settings = workup_note_decision_settings(config)
+    units_settings = workup_note_llm_settings(config)  # the LLM labels' note units, so both answer the same units
+    identity = {"decision_model": decision_identity(settings), "upstream": upstream,
+                "units": {k: units_settings[k] for k in ("max_note_chars", "note_overlap_chars")},
+                "revision": GUIDELINES_REVISION}
+
+    def work():
+        src = stage_dir(root, WORKUP)
+        data = src / "label_data"
+        rows = list(read_jsonl(data / "pairs.jsonl"))
+        notes = pd.read_parquet(data / "notes.parquet")
+        units = wn._units_by_patient(notes[notes.patient_id.isin({r["patient_id"] for r in rows})], units_settings)
+        requests, keys = [], []
+        for row in rows:
+            for unit in units.get(row["patient_id"], []):
+                requests.append((unit, row["items"]))
+                keys.append((row["patient_id"], wn._unit_key(unit)))
+        scores_dir = out / "scores"
+        scores_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        done_chunks = {int(p.stem.split("_")[1]) for p in _chunk_files(scores_dir)}
+        chunks = range(0, len(requests), DM_CHUNK)
+        log(f"Workup (decision model): {len(rows)} decision points, {len(requests)} note units "
+            f"({len(done_chunks)} of {len(chunks)} chunks scored before)")
+        started = time.time()
+        for n, start in enumerate(chunks):
+            if n in done_chunks:
+                continue
+            part = requests[start:start + DM_CHUNK]
+            scores, _ = answer_note_questions_with_decision_model(part, config=config)
+            frame = pd.DataFrame([dict(decision_id=k[0], unit=k[1], item_index=i, p_done=p)
+                                  for k, ps in zip(keys[start:start + DM_CHUNK], scores) for i, p in enumerate(ps)])
+            write_parquet(frame, scores_dir / f"chunk_{n:05d}.parquet")
+            rate = (start + len(part)) / max(1.0, time.time() - started) * 3600
+            log(f"Workup (decision model): {start + len(part)}/{len(requests)} note units, {rate:,.0f}/hour")
+        scores = pd.concat([pd.read_parquet(f) for f in _chunk_files(scores_dir)], ignore_index=True)
+        cut = settings["cutoffs"]
+        best = scores.groupby(["decision_id", "item_index"]).p_done.agg(["max", "size"])
+        yes = scores.assign(y=scores.p_done >= cut["done"], n=scores.p_done < cut["not_done"]).groupby(
+            ["decision_id", "item_index"])[["y", "n"]].sum()
+        llm_items = pd.read_parquet(src / "workup_items.parquet")
+        states = []
+        for row in rows:
+            for index, item in enumerate(row["items"]):
+                key = (row["patient_id"], index)
+                if key in best.index:
+                    p, n_units = float(best.loc[key, "max"]), int(best.loc[key, "size"])
+                    state = "done" if p >= cut["done"] else "not_done" if p < cut["not_done"] else "unknown"
+                    y, no = int(yes.loc[key, "y"]), int(yes.loc[key, "n"])
+                else:
+                    p, n_units, state, y, no = None, 0, "unknown", 0, 0
+                states.append(dict(decision_id=row["patient_id"], space_trial_id=row["space_trial_id"],
+                                   item_index=index, item=item["name"], note_units=n_units, yes_units=y, no_units=no,
+                                   failed_units=0, state=state, max_p_done=p))
+        states = pd.DataFrame(states)
+        llm_points = pd.read_parquet(src / "decision_points.parquet")
+        states = states.merge(llm_points[["decision_id", "patient_id", "timepoint_id", "disease", "guideline"]],
+                              on="decision_id", how="left")
+        write_parquet(states, out / "workup_items.parquet")
+        per = states.groupby("decision_id").agg(items=("state", "size"),
+                                                done=("state", lambda s: int((s == "done").sum())),
+                                                not_done=("state", lambda s: int((s == "not_done").sum())),
+                                                unknown=("state", lambda s: int((s == "unknown").sum())),
+                                                note_units=("note_units", "max")).reset_index()
+        decisions = llm_points.drop(columns=[c for c in ("items", "done", "not_done", "unknown", "note_units",
+                                                         "completion") if c in llm_points])
+        decisions = decisions.merge(per, on="decision_id", how="left")
+        decisions["completion"] = decisions.done / decisions["items"]
+        write_parquet(decisions, out / "decision_points.parquet")
+        result = workup_counts(decisions, states)
+        write_json(result, out / "counts.json")
+        write_json(workup_agreement(llm_items, states), out / "agreement.json")
+        (out / "report.md").write_text(workup_report(decisions, states, result).replace(
+            "# Workup completion before treatment decisions",
+            "# Workup completion before treatment decisions (decision model)", 1))
+        log(f"Workup (decision model): {result}")
+        return ["decision_points.parquet", "workup_items.parquet", "counts.json", "agreement.json", "report.md"], result
+
+    return stage(root, WORKUP_DM, identity, work, upstream=upstream)
+
+
+def treatment_agreement(llm: pd.DataFrame, dm: pd.DataFrame) -> dict:
+    """Aggregate agreement of the decision model's verdicts with the LLM's (checks where both gave one)."""
+    from matchminer_ai.matching.treatment_check import VERDICTS
+
+    listed = ("listed", "listed_conditions_unclear", "listed_conditions_not_met")
+    joined = llm[llm.checked][["timepoint_id", "verdict"]].merge(dm[dm.checked][["timepoint_id", "verdict"]],
+                                                                on="timepoint_id", suffixes=("_llm", "_dm"))
+    both = joined[joined.verdict_llm.notna() & joined.verdict_dm.notna()]
+    concordant_llm, concordant_dm = both.verdict_llm.isin(CONCORDANT), both.verdict_dm.isin(CONCORDANT)
+    return {"checks_compared": len(both),
+            "verdict_agreement": float((both.verdict_llm == both.verdict_dm).mean()) if len(both) else None,
+            "listed_agreement": float((both.verdict_llm.isin(listed) == both.verdict_dm.isin(listed)).mean())
+            if len(both) else None,
+            "concordant_agreement": float((concordant_llm == concordant_dm).mean()) if len(both) else None,
+            "confusion": {v: {w: int(((both.verdict_llm == v) & (both.verdict_dm == w)).sum()) for w in VERDICTS}
+                          for v in VERDICTS}}
+
+
+def build_treatment_decision_model(root, *, device: str = "auto") -> dict:
+    """Stage ``treatment_decision_model`` (see the module): the treatment stage's checks by MatchEval with the
+    treatment-check LoRA."""
+    from matchminer_ai import load_default_preset
+    from matchminer_ai.matching import treatment_check_decision as tcd
+
+    out = stage_dir(root, TREATMENT_DM)
+    upstream = {"treatment": receipt_id(root, TREATMENT)}
+    config = load_default_preset()
+    config.raw.setdefault(tcd.SECTION, {})["device"] = device
+    settings = tcd.treatment_check_settings(config)
+    identity = {"decision_model": tcd.identity(settings), "upstream": upstream, "revision": GUIDELINES_REVISION}
+
+    def work():
+        from .matching import timepoint_summaries
+
+        llm_rows = pd.read_parquet(stage_dir(root, TREATMENT) / "treatment_checks.parquet")
+        rows = llm_rows.drop(columns=[c for c in ("verdict", "parse_status", "matched_options", "match_fits",
+                                                  "reason") if c in llm_rows])
+        spaces = read_spaces(root)
+        summaries = timepoint_summaries(root).drop_duplicates("summary_key").set_index("summary_key")
+        requests, ids, invalid = [], [], 0
+        for r in rows[rows.checked].itertuples():
+            request = {"space": spaces[r.space_trial_id], "proposal": r.proposal,
+                       "patient_summary": summaries.cancer_history_summary[r.summary_key]}
+            try:
+                tcd.check_state(request["space"], request["proposal"], request["patient_summary"])
+            except ValueError:
+                invalid += 1  # left without a verdict, as in the LLM stage
+                continue
+            requests.append(request)
+            ids.append(r.timepoint_id)
+        checks_dir = out / "checks"
+        checks_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        done_chunks = {int(p.stem.split("_")[1]) for p in _chunk_files(checks_dir)}
+        chunks = range(0, len(requests), DM_CHUNK)
+        log(f"Treatment (decision model): {len(requests)} checks ({invalid} could not be asked; "
+            f"{len(done_chunks)} of {len(chunks)} chunks checked before)")
+        started = time.time()
+        for n, start in enumerate(chunks):
+            if n in done_chunks:
+                continue
+            results, _ = tcd.check_proposed_treatments_with_decision_model(requests[start:start + DM_CHUNK],
+                                                                           config=config)
+            frame = pd.DataFrame([dict(timepoint_id=t, verdict=x["verdict"], p_too_vague=x.get("p_too_vague"),
+                                       matched_options=[m["option"]["name"] for m in x["matches"]],
+                                       match_fits=[m["fit"] for m in x["matches"]],
+                                       match_conditions=[m["conditions"] for m in x["matches"]])
+                                  for t, x in zip(ids[start:start + DM_CHUNK], results)])
+            write_parquet(frame, checks_dir / f"chunk_{n:05d}.parquet")
+            rate = (start + len(results)) / max(1.0, time.time() - started) * 3600
+            log(f"Treatment (decision model): {start + len(results)}/{len(requests)} checked, {rate:,.0f}/hour")
+        results = pd.concat([pd.read_parquet(f) for f in _chunk_files(checks_dir)], ignore_index=True) \
+            if _chunk_files(checks_dir) else pd.DataFrame(columns=["timepoint_id", "verdict", "matched_options",
+                                                                   "match_fits", "match_conditions", "p_too_vague"])
+        by_id = results.set_index("timepoint_id")
+        got = rows.timepoint_id.isin(set(by_id.index)) & rows.checked
+        rows["verdict"] = [by_id.verdict[t] if g else None for t, g in zip(rows.timepoint_id, got)]
+        for column in ("matched_options", "match_fits", "match_conditions"):
+            rows[column] = [list(by_id[column][t]) if g else [] for t, g in zip(rows.timepoint_id, got)]
+        rows["p_too_vague"] = [float(by_id.p_too_vague[t]) if g else None for t, g in zip(rows.timepoint_id, got)]
+        write_parquet(rows, out / "treatment_checks.parquet")
+        result = treatment_counts(rows)
+        write_json(result, out / "counts.json")
+        write_json(treatment_agreement(llm_rows, rows), out / "agreement.json")
+        (out / "report.md").write_text(treatment_report(rows, result).replace(
+            "# Treatment concordance with the matched guideline space",
+            "# Treatment concordance with the matched guideline space (decision model)", 1))
+        log(f"Treatment (decision model): {result}")
+        return ["treatment_checks.parquet", "counts.json", "agreement.json", "report.md"], result
+
+    return stage(root, TREATMENT_DM, identity, work, upstream=upstream)

@@ -23,12 +23,16 @@ import { concordanceOptions } from "./queries";
 import type {
   Cell,
   ConcordanceRun,
+  DecisionModelEngine,
   GuidelinesStage,
   StageCounts,
+  TreatmentAgreement,
   TreatmentStage,
+  WorkupAgreement,
   WorkupItemRow,
   WorkupMetricBlock,
   WorkupStage,
+  WorkupView,
 } from "./types";
 
 const route = getRouteApi("/_app/benchmarking/concordance/$runId");
@@ -110,14 +114,123 @@ export function ConcordanceRunPage() {
   );
 }
 
+type Engine = "llm" | "decision_model";
+
+const ENGINE_LABELS: Record<Engine, string> = {
+  llm: "LLM",
+  decision_model: "MatchEval + adapter",
+};
+
+/** "Checks by: LLM | MatchEval + adapter": which engine's workup and treatment checks the page shows. */
+function EngineToggle({ engine, onChange }: { engine: Engine; onChange: (e: Engine) => void }) {
+  return (
+    <div className="inline-flex flex-wrap items-center gap-2 text-xs">
+      <span className="text-gray-500" id="concordance-engine-label">
+        Workup and treatment checks by
+      </span>
+      <div
+        role="radiogroup"
+        aria-labelledby="concordance-engine-label"
+        className="inline-flex rounded-md border border-gray-300 bg-white p-0.5"
+      >
+        {(["llm", "decision_model"] as const).map((value) => (
+          <button
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={engine === value}
+            className={
+              engine === value
+                ? "rounded bg-brand-blue px-2 py-0.5 font-medium text-white"
+                : "rounded px-2 py-0.5 font-medium text-gray-600 hover:bg-gray-100"
+            }
+            onClick={() => {
+              onChange(value);
+            }}
+          >
+            {ENGINE_LABELS[value]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const shortName = (name: string | null | undefined) => (name ? name.split("/").pop() : null);
+
+function engineText(e: DecisionModelEngine | null | undefined): string | null {
+  if (!e) return null;
+  const model = shortName(e.model) ?? "MatchEval";
+  const adapter = shortName(e.adapter);
+  const revision = e.adapter_revision ? ` @ ${e.adapter_revision.slice(0, 8)}` : "";
+  return adapter ? `${model} + ${adapter}${revision}` : `${model} (no adapter)`;
+}
+
+function EngineLine({ run, engine }: { run: ConcordanceRun; engine: Engine }) {
+  if (engine === "llm") {
+    const model = shortName(run.llm_models?.workup ?? run.llm_models?.treatment);
+    return (
+      <p className="text-xs text-gray-500">
+        The LLM labels{model ? ` (${model})` : ""}: the reference the adapters were compared with.
+      </p>
+    );
+  }
+  const workup = engineText(run.workup_decision_model?.engine);
+  const treatment = engineText(run.treatment_decision_model?.engine);
+  return (
+    <p className="text-xs text-gray-500">
+      MatchEval with its LoRA adapters, no LLM, on the same notes and treatments
+      {workup ? `; workup: ${workup}` : ""}
+      {treatment ? `; treatment: ${treatment}` : ""}. Cutoffs 0.5, not calibrated.
+    </p>
+  );
+}
+
+function NotComputed({ stage }: { stage: string }) {
+  return (
+    <p className="text-sm text-gray-600">
+      MatchEval + adapter results for this stage have not been computed for this run: run the grand
+      retrospective with <code>--stages {stage}</code>.
+    </p>
+  );
+}
+
 function ConcordanceBody({ run }: { run: ConcordanceRun }) {
+  const dmAvailable = Boolean(run.workup_decision_model ?? run.treatment_decision_model);
+  const [engine, setEngine] = useState<Engine>("llm");
+  const dm = engine === "decision_model";
+  const workup: WorkupView | null | undefined = dm ? run.workup_decision_model : run.workup;
+  const treatment = dm ? run.treatment_decision_model : run.treatment;
   return (
     <>
       {run.guidelines ? <GuidelinesSection stage={run.guidelines} /> : null}
-      {run.workup ? <WorkupSection stage={run.workup} /> : null}
-      {run.workup ? <LoraSection stage={run.workup} folder={`${run.folder}/${run.name}`} /> : null}
-      {run.treatment ? (
-        <TreatmentSection stage={run.treatment} concordant={run.concordant_verdicts} />
+      {dmAvailable ? (
+        <div className="flex flex-col gap-1">
+          <EngineToggle engine={engine} onChange={setEngine} />
+          <EngineLine run={run} engine={engine} />
+        </div>
+      ) : null}
+      {workup ? (
+        <WorkupSection
+          stage={workup}
+          engine={engine}
+          agreement={dm ? (run.workup_decision_model?.agreement ?? null) : null}
+        />
+      ) : dm && run.workup ? (
+        <NotComputed stage="workup_decision_model" />
+      ) : null}
+      {run.workup && !dm ? (
+        <LoraSection stage={run.workup} folder={`${run.folder}/${run.name}`} />
+      ) : null}
+      {treatment ? (
+        <TreatmentSection
+          stage={treatment}
+          concordant={run.concordant_verdicts}
+          engine={engine}
+          agreement={dm ? (run.treatment_decision_model?.agreement ?? null) : null}
+        />
+      ) : dm && run.treatment ? (
+        <NotComputed stage="treatment_decision_model" />
       ) : null}
       {!run.guidelines && !run.workup && !run.treatment ? (
         <p className="text-sm text-gray-600">No guideline stage has written its counts yet.</p>
@@ -262,22 +375,40 @@ function GuidelinesSection({ stage }: { stage: GuidelinesStage }) {
 
 type ItemOrder = "checks" | "documented";
 
-function WorkupSection({ stage }: { stage: WorkupStage }) {
+function WorkupSection({
+  stage,
+  engine = "llm",
+  agreement = null,
+}: {
+  stage: WorkupView;
+  engine?: Engine;
+  agreement?: WorkupAgreement | null;
+}) {
   const c: StageCounts = stage.counts ?? {};
   const checked = asNumber(c.decision_points_checked);
   return (
     <Section
-      title="Workup completion before treatment decisions"
+      title={`Workup completion before treatment decisions${engine === "decision_model" ? " (MatchEval + adapter)" : ""}`}
       description={
-        <>
-          For each decision point with a matched space, every recommended workup item (history and
-          physical items left out) is checked note by note: done when any note documents it, not
-          done when every note was answered and none does, unknown when an answer failed and none
-          says done. Completion is a decision point&apos;s share of items done.{" "}
-          <Finished at={stage.finished_at} />
-        </>
+        engine === "decision_model" ? (
+          <>
+            The same decision points, items and note units as the LLM&apos;s check, answered by
+            MatchEval with the workup LoRA: an item is done when its highest probability over the
+            note units reaches the cutoff, else not done. Completion is a decision point&apos;s
+            share of items done. <Finished at={stage.finished_at} />
+          </>
+        ) : (
+          <>
+            For each decision point with a matched space, every recommended workup item (history and
+            physical items left out) is checked note by note by the LLM: done when any note
+            documents it, not done when every note was answered and none does, unknown when an
+            answer failed and none says done. Completion is a decision point&apos;s share of items
+            done. <Finished at={stage.finished_at} />
+          </>
+        )
       }
     >
+      {agreement ? <WorkupAgreementTable agreement={agreement} /> : null}
       <Stats>
         <Stat
           label="Decision points"
@@ -344,6 +475,90 @@ function WorkupSection({ stage }: { stage: WorkupStage }) {
       {stage.by_guideline ? <WorkupByGuideline table={stage.by_guideline} /> : null}
       <WorkupByItem rows={stage.by_item} minimum={stage.min_item_checks} />
     </Section>
+  );
+}
+
+function WorkupAgreementTable({ agreement }: { agreement: WorkupAgreement }) {
+  const rows: { key: keyof WorkupAgreement["cells"]; label: string }[] = [
+    { key: "both_done", label: "Both: done" },
+    { key: "neither_done", label: "Both: not done" },
+    { key: "llm_done_only", label: "LLM done, MatchEval not done" },
+    { key: "dm_done_only", label: "MatchEval done, LLM not done" },
+  ];
+  return (
+    <div className="flex max-w-xl flex-col gap-2">
+      <h3 className="text-base font-semibold">Agreement with the LLM</h3>
+      <Table variant="list">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Item checks</TableHead>
+            <TableHead className="text-right">Items</TableHead>
+            <TableHead className="text-right">Share</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((r) => (
+            <TableRow key={r.key}>
+              <TableCell>{r.label}</TableCell>
+              <TableCell className="text-right tabular-nums">
+                {cellCount(agreement.cells[r.key])}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
+                {cellPct(agreement.cells[r.key])}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <p className="text-xs text-gray-500">
+        Agreement {share(agreement.agreement)} over {cellCount(agreement.items_compared)} items both
+        settled (done or not done); {cellCount(agreement.items_unsettled)} items the LLM left
+        unknown are not compared.
+      </p>
+    </div>
+  );
+}
+
+function TreatmentAgreementTable({ agreement }: { agreement: TreatmentAgreement }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-base font-semibold">Agreement with the LLM</h3>
+      <Stats>
+        <Stat label="Same verdict" value={share(agreement.verdict_agreement)} />
+        <Stat label="Listed or not" value={share(agreement.listed_agreement)} />
+        <Stat label="Concordant or not" value={share(agreement.concordant_agreement)} />
+        <Stat label="Checks compared" value={cellCount(agreement.checks_compared)} />
+      </Stats>
+      <Table variant="list">
+        <TableHeader>
+          <TableRow>
+            <TableHead>LLM verdict \ MatchEval verdict</TableHead>
+            {agreement.verdicts.map((v) => (
+              <TableHead key={v.verdict} className="text-right whitespace-normal">
+                {v.label}
+              </TableHead>
+            ))}
+            <TableHead className="text-right">Total</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {agreement.confusion.map((row) => (
+            <TableRow key={row.verdict}>
+              <TableCell className="min-w-56 whitespace-normal">{row.label}</TableCell>
+              {row.cells.map((cell, i) => (
+                <TableCell
+                  key={agreement.verdicts[i]?.verdict ?? i}
+                  className="text-right tabular-nums"
+                >
+                  {cellCount(cell)}
+                </TableCell>
+              ))}
+              <TableCell className="text-right tabular-nums">{cellCount(row.total)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   );
 }
 
@@ -604,19 +819,32 @@ function LoraSection({ stage, folder }: { stage: WorkupStage; folder: string }) 
 
 // --------------------------------------------------------------------------- treatment stage
 
-function TreatmentSection({ stage, concordant }: { stage: TreatmentStage; concordant: string[] }) {
+function TreatmentSection({
+  stage,
+  concordant,
+  engine = "llm",
+  agreement = null,
+}: {
+  stage: TreatmentStage;
+  concordant: string[];
+  engine?: Engine;
+  agreement?: TreatmentAgreement | null;
+}) {
   const c: StageCounts = stage.counts ?? {};
   const k = stage.concordance;
   const [all, setAll] = useState(false);
   const rows = all ? stage.by_guideline : stage.by_guideline.slice(0, SHOWN_ROWS);
   return (
     <Section
-      title="Treatment concordance with the matched guideline space"
+      title={`Treatment concordance with the matched guideline space${engine === "decision_model" ? " (MatchEval + adapter)" : ""}`}
       description={
         <>
           For each timepoint followed by a new treatment within 30 days whose top space is a match
           and lists treatment options, the treatment started (the agents first given then, and
-          &quot;clinical trial&quot; for a trial start) is compared with the space&apos;s options.
+          &quot;clinical trial&quot; for a trial start) is compared with the space&apos;s options
+          {engine === "decision_model"
+            ? " by MatchEval with the treatment-check LoRA (the same checks the LLM answered; verdicts by the LLM check's rules)."
+            : " by the LLM."}
           Concordant: {concordant.map((v) => v.replace(/_/g, " ")).join(" or ")} (a listed option
           whose conditions hold or are not settled by the summary), among checks with a verdict
           other than too vague. <Finished at={stage.finished_at} />
@@ -652,6 +880,7 @@ function TreatmentSection({ stage, concordant }: { stage: TreatmentStage; concor
           />
         ) : null}
       </Stats>
+      {agreement ? <TreatmentAgreementTable agreement={agreement} /> : null}
       {stage.verdicts.length ? (
         <div className="flex flex-col gap-2">
           <h3 className="text-base font-semibold">Verdicts</h3>
