@@ -6,6 +6,8 @@ the guideline checks by MatchEval and its adapters (8.10, ``guideline_report``) 
 ``run_notes.json`` among the points to keep in mind; v11: the companion MatchMiner-Genomics comparison (4.8, 8.12,
 ``genomics_report``) named in the run notes; v12: section 8.10 names the adapter of each check throughout;
 v13: links to the figures the run notes name, the training trials' CONSORT-style diagram in 4.6 and section 10).
+v14: four rankers (base EmbeddingGemma 2, TrialSpace, and TrialSpace re-ranked by MatchEval's P(reasonable) or composite)
+with P@k and MAP@20 in 4.7 and 8.11 (stage ``fidelity_rankers``); every rate names its numerator and denominator.
 
 User, 2026-12-25: "rewrite and regenerate report so it is more self-contained for a naive reader--including data
 sources, denominators, explanations of model inputs and outputs. think like a document i can refer to in isolation
