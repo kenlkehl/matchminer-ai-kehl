@@ -39,6 +39,7 @@ import numpy as np
 import pandas as pd
 
 from . import definitions as d
+from . import genomics_report
 from .common import (
     ANALYSIS,
     ENROLLED_RERANK,
@@ -467,7 +468,8 @@ def build_analysis(root) -> dict:
     identity = {"definitions": d.as_identity(), "factors": FACTORS, "reference": REFERENCE, "upstream": upstream,
                 "treatment_categories": {k: list(v) for k, v in ga.CATEGORY_VERDICTS.items()},
                 "guideline_pooling": [ga.MIN_GUIDELINE_TIMEPOINTS, ga.MIN_GUIDELINE_DECISIONS],
-                "labelers": list(ga.LABELERS), "run_notes": run_notes(root), "analysis": "v10"}
+                "labelers": list(ga.LABELERS), "run_notes": run_notes(root),
+                "companions": {genomics_report.KEY: genomics_report.fingerprint(root)}, "analysis": "v11"}
     out = stage_dir(root, ANALYSIS)
 
     def work():

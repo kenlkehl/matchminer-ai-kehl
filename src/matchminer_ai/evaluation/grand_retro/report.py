@@ -3,7 +3,8 @@ guideline sections of ``guideline_report`` when the guideline stages are complet
 orders from the ``enrolled_rerank`` stage when it is complete and built on this run's matching; v10: how the models
 were trained (4.6, ``training_report``), the distillation-fidelity evaluations (4.7 and 8.11, ``fidelity_report``),
 the guideline checks by MatchEval and its adapters (8.10, ``guideline_report``) and the run folder's
-``run_notes.json`` among the points to keep in mind).
+``run_notes.json`` among the points to keep in mind; v11: the companion MatchMiner-Genomics comparison (4.8, 8.12,
+``genomics_report``) named in the run notes).
 
 User, 2026-12-25: "rewrite and regenerate report so it is more self-contained for a naive reader--including data
 sources, denominators, explanations of model inputs and outputs. think like a document i can refer to in isolation
@@ -215,7 +216,7 @@ def gather(root, out) -> dict:
         path = out / name
         return pd.read_parquet(path) if path.exists() else pd.DataFrame()
 
-    from . import fidelity_report
+    from . import fidelity_report, genomics_report
     from .guideline_analysis import decision_model_receipts
 
     receipts = {name: _receipt(root, name) for name in RECEIPTS}
@@ -229,7 +230,7 @@ def gather(root, out) -> dict:
         rerank = json.loads((stage_dir(root, ENROLLED_RERANK) / "summary.json").read_text())
     return {"run": Path(root).name, "generated": date.today().isoformat(),
             "receipts": receipts, "rerank": rerank, "fidelity": fidelity_report.load(root),
-            "run_notes": run_notes(root),
+            "run_notes": run_notes(root), "genomics": genomics_report.load(root),
             "summary": json.loads((out / "summary.json").read_text()),
             "treatment_models": table("treatment_models.parquet"),
             "enrollment_models": table("enrollment_models.parquet"),
@@ -420,9 +421,10 @@ def _key_results(ctx) -> list[str]:
         lines.append(f"- **Trial-centric:** of enrollees with a timepoint in the {_lookback(ctx)} days before "
                      f"enrolling, {_of(flagged, qualifying)} had been flagged as a reasonable match for that trial "
                      "before enrolling.")
-    from . import fidelity_report, guideline_report
+    from . import fidelity_report, genomics_report, guideline_report
 
-    return lines + guideline_report.key_results(ctx) + fidelity_report.key_results(ctx) + [""]
+    return (lines + guideline_report.key_results(ctx) + fidelity_report.key_results(ctx)
+            + genomics_report.key_results(ctx) + [""])
 
 
 def _lookback(ctx) -> int:
@@ -982,7 +984,7 @@ def _trial_centric_results(ctx) -> list[str]:
 
 
 def _interpretation(ctx) -> list[str]:
-    from . import fidelity_report, guideline_report, training_report
+    from . import fidelity_report, genomics_report, guideline_report, training_report
 
     return ["## 9. Points to keep in mind", "",
             "- Outcomes come from structured records only. New treatment does not include surgery or radiation, which "
@@ -1000,7 +1002,7 @@ def _interpretation(ctx) -> list[str]:
             "- The covariates other than age and payer are the extract's current values, not values as of the "
             "timepoint.",
             *guideline_report.caveats(ctx),
-            *fidelity_report.caveats(ctx), *training_report.caveats(ctx),
+            *fidelity_report.caveats(ctx), *training_report.caveats(ctx), *genomics_report.caveats(ctx),
             *[f"- {note}" for note in ctx.get("run_notes") or []],
             "- The counts are not small-cell suppressed: suppress counts of 1-10 (and the cells that would reveal "
             "them) before publication.", ""]
@@ -1023,7 +1025,9 @@ def _provenance(ctx) -> list[str]:
         lines += _table(["Stage", "Receipt", "Finished", "Package version"], rows)
     sw = ctx.get("software") or {}
     lines += [f"Statistics: statsmodels {sw.get('statsmodels', '-')}, pandas {sw.get('pandas', '-')}.", ""]
-    return lines
+    from . import genomics_report
+
+    return lines + genomics_report.provenance(ctx)
 
 
 def render(ctx) -> str:
@@ -1034,12 +1038,14 @@ def render(ctx) -> str:
              "Aggregate counts only; research analysis of model outputs, not clinical decisions. Every definition "
              "below is the one the run used.", ""]
     from . import fidelity_report as f
+    from . import genomics_report as gx
     from . import guideline_report as g
     from . import training_report as tr
 
     for part in (_key_results, lambda c: _design(), _sources, _cohort, _pipeline, g.pipeline, tr.methods, f.methods,
+                 gx.methods,
                  _outcomes, g.outcomes, _covariates, _methods, g.methods, _treatment_results, _enrollment_results,
-                 _trial_centric_results, g.results, f.results, _interpretation, _provenance):
+                 _trial_centric_results, g.results, f.results, gx.results, _interpretation, _provenance):
         lines += part(ctx)
     return "\n".join(lines).rstrip() + "\n"
 
