@@ -72,6 +72,9 @@ def load_text_model(path, revision=None, **kwargs):
     if info['missing_keys'] or unexpected:
         raise RuntimeError(f"the language model did not load whole: missing {sorted(info['missing_keys'])[:5]}, "
                            f'unexpected {unexpected[:5]}')
+    # Save under the text model's own names. transformers would otherwise restore the multimodal names, which the
+    # Trainer's resume (a non-strict load_state_dict) skips without an error.
+    model._weight_conversions = []
     return model
 
 

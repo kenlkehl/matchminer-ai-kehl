@@ -197,7 +197,16 @@ def make_trainer_class():
                 if model.training:
                     self._real_tokens = getattr(self, '_real_tokens', 0) + int(real.sum())
                     self._padded_tokens = getattr(self, '_padded_tokens', 0) + int(inputs['input_ids'].numel())
-            return (loss, None) if return_outputs else loss
+            return (loss, {}) if return_outputs else loss  # {}: the evaluation loop reads outputs
+
+        def _issue_warnings_after_load(self, load_result):
+            """A resume must load every weight; the Trainer itself only warns."""
+            tied = {'lm_head.weight'}
+            missing = [k for k in load_result.missing_keys if k not in tied]
+            if missing or load_result.unexpected_keys:
+                raise RuntimeError(f'the checkpoint does not match the model: missing {missing[:5]}, '
+                                   f'unexpected {list(load_result.unexpected_keys)[:5]}')
+            self.model.tie_weights()
 
         def log(self, logs, *args, **kwargs):
             if 'eval_loss' in logs and getattr(self, '_eval_stats', None) is not None:

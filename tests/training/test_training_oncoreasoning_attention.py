@@ -56,3 +56,14 @@ def test_varlen_matches_sdpa():
 def test_a_row_must_start_with_a_document():
     with pytest.raises(ValueError):
         gemma_attention.set_documents(torch.tensor([[3, 4, 0, 1]]))
+
+
+def test_saved_weights_keep_the_text_models_own_names(tmp_path):
+    """The Trainer resumes with a non-strict load_state_dict, so renamed weights would be skipped silently."""
+    from safetensors import safe_open
+    tiny_model().save_pretrained(tmp_path / 'a')
+    model = gemma_attention.load_text_model(tmp_path / 'a')
+    model.save_pretrained(tmp_path / 'b')
+    with safe_open(tmp_path / 'b' / 'model.safetensors', 'pt') as f:
+        saved = set(f.keys())
+    assert set(model.state_dict()) - saved <= {'lm_head.weight'} and saved <= set(model.state_dict())
