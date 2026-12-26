@@ -25,10 +25,13 @@ COHORT, SUMMARIES, EXTRACTION, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, ANALYS
 GUIDELINES, WORKUP, TREATMENT, FIDELITY_TRIALS, FIDELITY_GUIDELINES = (
     "guidelines", "workup", "treatment", "fidelity_trials", "fidelity_guidelines")
 ENROLLED_RERANK = "enrolled_rerank"
+#: Four rankers (base EmbeddingGemma 2, TrialSpace and its two MatchEval re-ranks) on the fidelity sample.
+FIDELITY_RANKERS = "fidelity_rankers"
 #: The workup and treatment stages' checks answered by MatchEval with its LoRA adapters instead of the LLM.
 WORKUP_DM, TREATMENT_DM = "workup_decision_model", "treatment_decision_model"
 STAGES = (COHORT, SUMMARIES, EXTRACTION, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, ANALYSIS, GUIDELINES, WORKUP,
-          TREATMENT, WORKUP_DM, TREATMENT_DM, FIDELITY_TRIALS, FIDELITY_GUIDELINES, ENROLLED_RERANK)
+          TREATMENT, WORKUP_DM, TREATMENT_DM, FIDELITY_TRIALS, FIDELITY_GUIDELINES, ENROLLED_RERANK,
+          FIDELITY_RANKERS)
 LLM_STAGES = (SUMMARIES, EXTRACTION, TRIAL_COHORTS)
 KIND = "grand-retro-{}"
 VERSION = "mmai-grand-retro-v1"

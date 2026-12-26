@@ -22,6 +22,7 @@ from .common import (
     ENROLLED_RERANK,
     EXTRACTION,
     FIDELITY_GUIDELINES,
+    FIDELITY_RANKERS,
     FIDELITY_TRIALS,
     GUIDELINES,
     LLM_STAGES,
@@ -222,6 +223,14 @@ def main(argv=None) -> int:
                                          model=args.label_model, max_in_flight=args.label_max_in_flight,
                                          patients=args.fidelity_patients, seed=args.seed, device=args.device,
                                          training_trials=args.training_trials, catalogs=args.catalogs)
+        elif name == FIDELITY_RANKERS:
+            if not (args.label_servers and args.training_trials):
+                raise SystemExit(f"--label-servers and --training-trials are needed for {name}")
+            from .fidelity_rankers import build_fidelity_rankers
+
+            receipt = build_fidelity_rankers(root, servers=args.label_servers, caps=args.label_caps,
+                                             model=args.label_model, training_trials=args.training_trials,
+                                             device=args.device, seed=args.seed)
         elif name == ENROLLED_RERANK:
             from .enrolled_rerank import build_enrolled_rerank
 
