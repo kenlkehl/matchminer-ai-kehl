@@ -38,6 +38,7 @@ from .common import (
     COHORT,
     ENROLLED_RERANK,
     FIDELITY_GUIDELINES,
+    FIDELITY_RANKERS,
     FIDELITY_TRIALS,
     GUIDELINES,
     KIND,
@@ -60,7 +61,7 @@ from .matching import QUESTION_CUTOFF
 #: (guidelines, workup, treatment and their decision-model versions), the fidelity stages and enrolled_rerank are
 #: optional.
 RECEIPTS = (COHORT, SUMMARIES, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, GUIDELINES, WORKUP, TREATMENT, WORKUP_DM,
-            TREATMENT_DM, FIDELITY_TRIALS, FIDELITY_GUIDELINES, ENROLLED_RERANK)
+            TREATMENT_DM, FIDELITY_TRIALS, FIDELITY_GUIDELINES, FIDELITY_RANKERS, ENROLLED_RERANK)
 #: Run-specific notes (a JSON object with a "notes" list of sentences) in the run folder, printed among the points to
 #: keep in mind: facts about this run that its receipts do not record (such as which model builds served it).
 RUN_NOTES = "run_notes.json"
@@ -272,7 +273,7 @@ def gather(root, out) -> dict:
     dm = decision_model_receipts(root)
     receipts.update({name: dm.get(name) for name in (WORKUP_DM, TREATMENT_DM)})
     current = fidelity_receipts(root)
-    receipts.update({name: current.get(name) for name in (FIDELITY_TRIALS, FIDELITY_GUIDELINES)})
+    receipts.update({name: current.get(name) for name in (FIDELITY_TRIALS, FIDELITY_GUIDELINES, FIDELITY_RANKERS)})
     rerank = None
     if receipts[ENROLLED_RERANK]:
         rerank = json.loads((stage_dir(root, ENROLLED_RERANK) / "summary.json").read_text())

@@ -476,7 +476,7 @@ def build_analysis(root) -> dict:
                 "guideline_pooling": [ga.MIN_GUIDELINE_TIMEPOINTS, ga.MIN_GUIDELINE_DECISIONS],
                 "labelers": list(ga.LABELERS), "run_notes": run_notes(root),
                 "companions": {genomics_report.KEY: genomics_report.fingerprint(root)},
-                "figures": {k: f["sha256"] for k, f in run_figures(root).items()}, "analysis": "v13"}
+                "figures": {k: f["sha256"] for k, f in run_figures(root).items()}, "analysis": "v14"}
     out = stage_dir(root, ANALYSIS)
 
     def work():
