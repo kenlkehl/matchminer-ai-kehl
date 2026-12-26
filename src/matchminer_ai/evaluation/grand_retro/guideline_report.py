@@ -394,6 +394,15 @@ def _treatment_results(ctx) -> list[str]:
     return lines + _mn_tables(ctx.get("concordance_models"), MODEL_TEXT)
 
 
+def _checked_text(s) -> str:
+    """`` (of the N checked)`` from the language model's verdict counts, or nothing."""
+    from .report import _n
+
+    verdicts = (s or {}).get("verdicts") or {}
+    checked = sum(c["no_trial"] + c["trial"] for c in verdicts.values())
+    return f" (of the {_n(checked)} checked)" if checked else ""
+
+
 def _not_assessable_text(na) -> str:
     from .report import _n
 
@@ -537,8 +546,9 @@ def _dm_results(ctx) -> list[str]:
             c, ct, v = t["categories"], t["categories_without_trial"], t["verdicts"]
             lines += [f"Agreement: the category of {_n(c['n'])} timepoints both could assess, {_pct(c['agreement'])} "
                       f"(kappa {_num(c['kappa'], 2)}); of the {_n(ct['n'])} without a trial start, "
-                      f"{_pct(ct['agreement'])} (kappa {_num(ct['kappa'], 2)}). The verdict of {_n(v['n'])} timepoints "
-                      f"both checked, {_pct(v['agreement'])} (kappa {_num(v['kappa'], 2)}).", "",
+                      f"{_pct(ct['agreement'])} (kappa {_num(ct['kappa'], 2)}). The verdict of the {_n(v['n'])} timepoints "
+                      f"both checked with a readable answer{_checked_text(s_llm)}, {_pct(v['agreement'])} (kappa "
+                      f"{_num(v['kappa'], 2)}).", "",
                       f"*Categories, language model (rows) by {treat} (columns):*", ""]
             labels = [*TREATMENT_CATEGORIES, NOT_ASSESSABLE]
             text = {**{k: CATEGORY_TEXT[k][0] for k in TREATMENT_CATEGORIES}, NOT_ASSESSABLE: "Not assessable"}
