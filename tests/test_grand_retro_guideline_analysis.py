@@ -103,3 +103,90 @@ def test_guideline_sections_render_without_gaps():
     assert "model-x" in text and "Sex: Male vs Female" in text
     assert not re.search(r"\bnan\b|\bNone\b|C\(", text)
     assert gr.pipeline({"summary": {}, "receipts": {}}) == [] and gr.results({"summary": {}}) == []
+
+
+def _workup_inputs(rows, seed=1):
+    rng = np.random.default_rng(seed)
+    points = rows[rows.decision_point].assign(decision_id=lambda x: "d" + x.timepoint_id, workup_checked=True)
+    items = []
+    for dp in points.itertuples():
+        for i in range(4):
+            items.append({"decision_id": dp.decision_id, "patient_id": dp.patient_id, "item_index": i,
+                          "state": rng.choice(["done", "not_done", "unknown"], p=[.5, .45, .05])})
+    items = pd.DataFrame(items)
+    done = items.groupby("decision_id").state.agg(
+        lambda s: (s == "done").sum() / max(1, s.isin(["done", "not_done"]).sum()))
+    points = points.assign(completion=points.decision_id.map(done), items=4)
+    return items, points
+
+
+def test_labelers_are_compared_by_category_verdict_and_item():
+    frame, llm = _synthetic()
+    dm = llm.copy()
+    flip = dm.index[(~dm.trial) & dm.verdict.eq("listed")][:20]
+    dm.loc[flip, "verdict"] = "not_listed"                              # 20 concordant -> not concordant
+    a = ga.treatment_agreement(frame, llm, dm, A.FACTORS)
+    conf = a["category_confusion"]
+    assert sum(sum(r.values()) for r in conf.values()) == len(llm)
+    assert conf["concordant"]["non_concordant"] == 20
+    assert conf["clinical_trial"]["clinical_trial"] == int(llm.trial.sum())
+    assert a["categories"]["n"] == len(llm) and a["categories_without_trial"]["n"] == int((~llm.trial).sum())
+    assert abs(a["categories"]["agreement"] - (1 - 20 / len(llm))) < 1e-9 and 0 < a["categories"]["kappa"] < 1
+    assert a["verdicts"]["confusion"]["listed"]["not_listed"] == 20
+    assert ga.kappa(pd.Series(list("aabb")), pd.Series(list("aabb"))) == 1.0
+    assert ga.kappa(pd.Series(list("aabb")), pd.Series(list("abab"))) == 0.0
+
+    items, points = _workup_inputs(llm)
+    dm_items = items.copy()
+    dm_items["state"] = items.state.replace({"unknown": "not_done"})
+    first = dm_items.index[dm_items.state.eq("done")][:10]
+    dm_items.loc[first, "state"] = "not_done"
+    w = ga.workup_agreement(items, dm_items, points, points)
+    settled = int(items.state.isin(["done", "not_done"]).sum())
+    assert w["n"] == settled and w["items_unsettled"] == len(items) - settled
+    assert w["llm_done_only"] == 10 and w["dm_done_only"] == 0
+    assert w["both_done"] + w["llm_done_only"] + w["dm_done_only"] + w["neither_done"] == settled
+    assert w["decision_points"]["n"] == len(points) and w["decision_points"]["mean_absolute_difference"] == 0
+
+
+def test_decision_model_receipts_need_the_current_llm_stage(monkeypatch):
+    llm = {"treatment": {"receipt_id": "t1"}, "workup": {"receipt_id": "w1"}}
+    dm = {"treatment_decision_model": {"receipt_id": "d1", "identity": {"upstream": {"treatment": "t1"}}},
+          "workup_decision_model": {"receipt_id": "d2", "identity": {"upstream": {"workup": "w0"}}}}   # stale
+    monkeypatch.setattr(ga, "guideline_receipts", lambda root: llm)
+    monkeypatch.setattr(ga, "completed_receipt", lambda folder, kind: dm[folder.name])
+    got = ga.decision_model_receipts("/run")
+    assert list(got) == ["treatment_decision_model"]
+
+
+def test_decision_model_sections_render_without_gaps():
+    frame, llm = _synthetic()
+    dm = llm.copy()
+    dm.loc[dm.index[(~dm.trial) & dm.verdict.eq("listed")][:20], "verdict"] = "not_listed"
+    c_models, c_rates, c_llm = ga.treatment_concordance_analysis(frame, llm, A.FACTORS, A.covariate_terms)
+    d_models, _, c_dm = ga.treatment_concordance_analysis(frame, dm, A.FACTORS, A.covariate_terms)
+    items, points = _workup_inputs(llm)
+    w_models, w_rates, w_llm = ga.workup_analysis(frame, items, points, A.FACTORS, A.covariate_terms, A.fit_logit,
+                                                  A._table_rows)
+    dm_items = items.assign(state=items.state.replace({"unknown": "not_done"}))
+    wd_models, _, w_dm = ga.workup_analysis(frame, dm_items, points, A.FACTORS, A.covariate_terms, A.fit_logit,
+                                            A._table_rows)
+    agreement = {"treatment": ga.treatment_agreement(frame, llm, dm, A.FACTORS),
+                 "workup": ga.workup_agreement(items, dm_items, points, points)}
+    dm_identity = {"decision_model": {"model_name": "org/MatchEval-x", "adapter": "org/Adapter-y",
+                                      "cutoffs": {"done": 0.5}}}
+    receipts = {"guidelines": {"identity": {"candidate_k": 20, "min_reasonableness": 0.5}, "content": {}},
+                "workup": {"identity": {"model": "org/model-x"}, "content": {}},
+                "treatment": {"identity": {"model": "org/model-x"}},
+                "workup_decision_model": {"identity": dm_identity},
+                "treatment_decision_model": {"identity": dm_identity}}
+    ctx = {"summary": {"treatment_concordance": c_llm, "treatment_concordance_dm": c_dm, "workup": w_llm,
+                       "workup_dm": w_dm, "labeler_agreement": agreement},
+           "receipts": receipts, "concordance_models": c_models, "concordance_rates": c_rates,
+           "concordance_dm_models": d_models, "workup_models": w_models, "workup_rates": w_rates,
+           "workup_dm_models": wd_models}
+    text = "\n".join(gr.key_results(ctx) + gr.pipeline(ctx) + gr.methods(ctx) + gr.results(ctx) + gr.caveats(ctx))
+    for marker in ("### 8.10", "MatchEval-x + Adapter-y", "kappa", "MatchEval's categories. Multinomial model",
+                   "MatchEval's item states. Logistic model", "*Categories, language model (rows) by MatchEval"):
+        assert marker in text, marker
+    assert not re.search(r"\bnan\b|\bNone\b|C\(", text)

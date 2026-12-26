@@ -1,18 +1,23 @@
 """The analysis report's guideline sections (v8): the guideline space, workup and treatment checks at treatment
 decisions (4.5), the treatment-concordance and workup outcomes (5.3, 5.4), their models (section 7) and results (8.8,
 8.9), from ``guideline_analysis``'s outputs and the guideline stages' receipts. Each function returns no lines when
-the guideline outputs are absent (a run whose guideline stages have not finished)."""
+the guideline outputs are absent (a run whose guideline stages have not finished).
+
+v10: the same checks by MatchEval and its LoRA adapters (the ``workup_decision_model`` and ``treatment_decision_model``
+stages) when they are complete: how they work (4.5), the analyses repeated on their answers and their agreement with
+the language model's (8.10)."""
 
 from __future__ import annotations
 
 import pandas as pd
 
 from . import definitions as d
-from .common import GUIDELINES, TREATMENT, WORKUP
+from .common import GUIDELINES, TREATMENT, TREATMENT_DM, WORKUP, WORKUP_DM
 from .guideline_analysis import (
     CATEGORY_VERDICTS,
     MIN_GUIDELINE_DECISIONS,
     MIN_GUIDELINE_TIMEPOINTS,
+    NOT_ASSESSABLE,
     OTHER_GUIDELINES,
     TREATMENT_CATEGORIES,
 )
@@ -115,8 +120,39 @@ def pipeline(ctx) -> list[str]:
              f"(a trial start with no agent recorded reads \"treatment on a clinical trial\"). The language model "
              f"({_model_name(ti)}) compared it with the matched space's treatment options, given the timepoint's "
              "summary to judge the options' conditions, and returned a verdict and the options it matched "
-             "(section 5.3).", ""]
-    return lines
+             "(section 5.3)."]
+    return lines + _dm_pipeline(ctx) + [""]
+
+
+def _adapter(identity) -> str:
+    dm = identity.get("decision_model") or {}
+    name = str(dm.get("model_name", "MatchEval")).split("/")[-1]
+    adapter = dm.get("adapter")
+    return f"{name} + {str(adapter).split('/')[-1]}" if adapter else name
+
+
+def _dm_pipeline(ctx) -> list[str]:
+    from .report import _identity
+
+    if not (_has(ctx, "treatment_concordance_dm") or _has(ctx, "workup_dm")):
+        return []
+    wi, ti = _identity(ctx, WORKUP_DM), _identity(ctx, TREATMENT_DM)
+    parts = []
+    if _has(ctx, "workup_dm"):
+        cut = ((wi.get("decision_model") or {}).get("cutoffs") or {}).get("done", "-")
+        parts.append(f"for the workup check, {_adapter(wi)} read the same note parts and gave, for each item, P(the "
+                     f"note documents it as done); an item is done when its highest P(done) over the note parts is at "
+                     f"least {cut}, else not done")
+    if _has(ctx, "treatment_concordance_dm"):
+        parts.append(f"for the treatment check, {_adapter(ti)} answered, for each of the space's options, whether the "
+                     "treatment is that option, partly that option, and its conditions met or not met, and whether "
+                     "the treatment is too vague to compare (each a P(yes), cutoff 0.5); the verdict follows from "
+                     "those answers by the language-model check's rules")
+    return ["- **The same checks by MatchEval and its adapters (sensitivity analysis):** MatchEval-1226 with a LoRA "
+            "adapter for each check, trained on the language-model check's answers for synthetic patients and NCI PDQ "
+            "guideline spaces (section 4.6), answered the same checks with no language model: "
+            + "; ".join(parts) + ". The analyses of 8.8 and 8.9 are repeated on these answers in section 8.10, with "
+            "their agreement with the language model's."]
 
 
 # ------------------------------------------------------------------------------------------------- 5.3, 5.4
@@ -168,6 +204,13 @@ def methods(ctx) -> list[str]:
                   "A logistic regression of an item being documented done (items of unknown state left out) on all "
                   "covariates, patient-clustered; then adjusted for the matched guideline (guidelines with fewer than "
                   f"{MIN_GUIDELINE_DECISIONS} decision points pooled)."]
+    if _has(ctx, "treatment_concordance_dm") or _has(ctx, "workup_dm"):
+        lines += ["- **The checks by MatchEval (8.10):** the analyses of 8.8 and 8.9 repeated on MatchEval's answers "
+                  "(the covariates models shown). Agreement with the language model: the treatment category of each "
+                  "timepoint both could assess (overall, and without a trial start, since a trial start is the "
+                  "clinical trial category for both), the verdict of each timepoint both checked, and the state of "
+                  "each workup item both settled (done or not done), each as the share agreeing and Cohen's kappa; "
+                  "and each decision point's completion under both."]
     return lines + ([""] if lines else [])
 
 
@@ -194,7 +237,34 @@ def key_results(ctx) -> list[str]:
                      f"matched space, {_n(w['patients'])} patients): {_pct(w['fraction_done'])} of recommended items "
                      f"documented as done; mean completion {_pct(w['mean_completion'])}; every item done at "
                      f"{_n(w['all_done'])} decision points.")
-    return lines
+    return lines + _dm_key_results(ctx)
+
+
+def _dm_key_results(ctx) -> list[str]:
+    from .report import _num, _pct
+
+    a = ctx["summary"].get("labeler_agreement") or {}
+    parts = []
+    s = ctx["summary"].get("treatment_concordance_dm")
+    if s:
+        parts.append("treatment " + ", ".join(f"{CATEGORY_TEXT[c][0].lower()} {_pct(s[c]['share'])}"
+                                              for c in TREATMENT_CATEGORIES))
+        t = a.get("treatment")
+        if t:
+            parts[-1] += (f" (category agreement with the language model {_pct(t['categories']['agreement'])}, kappa "
+                          f"{_num(t['categories']['kappa'], 2)}; without a trial start "
+                          f"{_pct(t['categories_without_trial']['agreement'])}, kappa "
+                          f"{_num(t['categories_without_trial']['kappa'], 2)})")
+    w = ctx["summary"].get("workup_dm")
+    if w:
+        parts.append(f"workup items done {_pct(w['fraction_done'])}, mean completion {_pct(w['mean_completion'])}")
+        k = a.get("workup")
+        if k:
+            parts[-1] += (f" (item agreement {_pct(k['agreement'])}, kappa {_num(k['kappa'], 2)})")
+    if not parts:
+        return []
+    return ["- **The same checks by MatchEval and its adapters** (no language model, section 8.10): "
+            + "; ".join(parts) + "."]
 
 
 # ------------------------------------------------------------------------------------------------- 8.8, 8.9
@@ -215,14 +285,11 @@ def _covariate_terms(m: pd.DataFrame) -> pd.DataFrame:
 def _treatment_results(ctx) -> list[str]:
     from .report import (
         FACTOR_TEXT,
-        _level_term,
         _n,
-        _num,
         _pct,
         _rate,
         _sorted_levels,
         _table,
-        _term_rank,
     )
 
     s = ctx["summary"]["treatment_concordance"]
@@ -270,45 +337,48 @@ def _treatment_results(ctx) -> list[str]:
                         [(FACTOR_TEXT.get(r.factor, (r.factor,))[0], r.level, _n(r.timepoints), _n(r.patients),
                           *[_rate(getattr(r, c), r.timepoints) for c in TREATMENT_CATEGORIES])
                          for r in _sorted_levels(rates).itertuples()])
-    models = ctx.get("concordance_models")
-    if models is not None and len(models) and "term" in models:
-        others = [c for c in TREATMENT_CATEGORIES if c != "concordant"]
-        for label, title in MODEL_TEXT.items():
-            m = models[models.model.eq(label)]
-            if not len(m):
-                continue
-            if m.term.isna().all():
-                lines += [f"**{title}:** the fit failed ({m.error.iloc[0]}).", ""]
-                continue
-            r0 = m.iloc[0]
-            note = "" if bool(r0.stable) else f" **Unstable fit ({r0.unstable_because}): not interpretable.**"
-            lines += [f"**Multinomial model: {title}.** n = {_n(r0.n)} timepoints, {_n(r0.patients)} patients; "
-                      f"{_num(r0.events_per_parameter)} of the rarest category per parameter. RRR (95% CI) vs "
-                      f"concordant.{note}", ""]
-            terms = _covariate_terms(m)
-            order = sorted(terms.term.unique(), key=_term_rank)
-            rows = []
-            for term in order:
-                cells = []
-                for c in others:
-                    hit = terms[terms.term.eq(term) & terms.category.eq(c)]
-                    cells.append(_rrr(hit.iloc[0]) if len(hit) else "-")
-                rows.append((_level_term(term), *cells))
-            lines += _table(["Term", *[CATEGORY_TEXT[c][0] for c in others]], rows)
+    return lines + _mn_tables(ctx.get("concordance_models"), MODEL_TEXT)
+
+
+def _mn_tables(models, titles, prefix="") -> list[str]:
+    """The multinomial models' RRR tables, one per ``titles`` label present in ``models``."""
+    from .report import _level_term, _n, _num, _table, _term_rank
+
+    lines = []
+    if models is None or not len(models) or "term" not in models:
+        return lines
+    others = [c for c in TREATMENT_CATEGORIES if c != "concordant"]
+    for label, title in titles.items():
+        m = models[models.model.eq(label)]
+        if not len(m):
+            continue
+        if m.term.isna().all():
+            lines += [f"**{prefix}{title}:** the fit failed ({m.error.iloc[0]}).", ""]
+            continue
+        r0 = m.iloc[0]
+        note = "" if bool(r0.stable) else f" **Unstable fit ({r0.unstable_because}): not interpretable.**"
+        lines += [f"**{prefix}Multinomial model: {title}.** n = {_n(r0.n)} timepoints, {_n(r0.patients)} patients; "
+                  f"{_num(r0.events_per_parameter)} of the rarest category per parameter. RRR (95% CI) vs "
+                  f"concordant.{note}", ""]
+        terms = _covariate_terms(m)
+        rows = []
+        for term in sorted(terms.term.unique(), key=_term_rank):
+            cells = []
+            for c in others:
+                hit = terms[terms.term.eq(term) & terms.category.eq(c)]
+                cells.append(_rrr(hit.iloc[0]) if len(hit) else "-")
+            rows.append((_level_term(term), *cells))
+        lines += _table(["Term", *[CATEGORY_TEXT[c][0] for c in others]], rows)
     return lines
 
 
 def _workup_results(ctx) -> list[str]:
     from .report import (
         FACTOR_TEXT,
-        _ci,
-        _level_term,
         _n,
         _num,
-        _p,
         _pct,
         _sorted_levels,
-        _sorted_terms,
         _table,
     )
 
@@ -342,22 +412,89 @@ def _workup_results(ctx) -> list[str]:
                         [(FACTOR_TEXT.get(r.factor, (r.factor,))[0], r.level, _n(r.decision_points), _n(r.patients),
                           _n(r.items), _pct(r.fraction_done),
                           _pct(r.mean_completion)) for r in _sorted_levels(rates).itertuples()])
-    models = ctx.get("workup_models")
-    if models is not None and len(models) and "term" in models:
-        for label, title in WORKUP_MODEL_TEXT.items():
-            m = models[models.model.eq(label)]
-            if not len(m):
-                continue
-            if m.term.isna().all():
-                lines += [f"**{title}:** the fit failed ({m.error.iloc[0]}).", ""]
-                continue
-            r0 = m.iloc[0]
-            note = "" if bool(r0.stable) else f" **Unstable fit ({r0.unstable_because}): not interpretable.**"
-            lines += [f"**Logistic model of an item documented done: {title}.** n = {_n(r0.n)} items, "
-                      f"{_n(r0.patients)} patients.{note}", ""]
-            lines += _table(["Term", "OR (95% CI)", "p"],
-                            [(_level_term(r.term), _ci(r), _p(r.p))
-                             for r in _sorted_terms(_covariate_terms(m)).itertuples()])
+    return lines + _logit_tables(ctx.get("workup_models"), WORKUP_MODEL_TEXT)
+
+
+def _logit_tables(models, titles, prefix="") -> list[str]:
+    """The workup item models' OR tables, one per ``titles`` label present in ``models``."""
+    from .report import _ci, _level_term, _n, _p, _sorted_terms, _table
+
+    lines = []
+    if models is None or not len(models) or "term" not in models:
+        return lines
+    for label, title in titles.items():
+        m = models[models.model.eq(label)]
+        if not len(m):
+            continue
+        if m.term.isna().all():
+            lines += [f"**{prefix}{title}:** the fit failed ({m.error.iloc[0]}).", ""]
+            continue
+        r0 = m.iloc[0]
+        note = "" if bool(r0.stable) else f" **Unstable fit ({r0.unstable_because}): not interpretable.**"
+        lines += [f"**{prefix}Logistic model of an item documented done: {title}.** n = {_n(r0.n)} items, "
+                  f"{_n(r0.patients)} patients.{note}", ""]
+        lines += _table(["Term", "OR (95% CI)", "p"],
+                        [(_level_term(r.term), _ci(r), _p(r.p))
+                         for r in _sorted_terms(_covariate_terms(m)).itertuples()])
+    return lines
+
+
+def _dm_results(ctx) -> list[str]:
+    from .report import _n, _num, _pct, _rate, _table
+
+    s_llm, s_dm = ctx["summary"].get("treatment_concordance") or {}, ctx["summary"].get("treatment_concordance_dm")
+    w_llm, w_dm = ctx["summary"].get("workup") or {}, ctx["summary"].get("workup_dm")
+    a = ctx["summary"].get("labeler_agreement") or {}
+    lines = ["### 8.10 The guideline checks by MatchEval and its adapters", "",
+             "The checks of sections 8.8 and 8.9 answered by MatchEval-1226 with its LoRA adapters instead of the "
+             "language model (section 4.5), on the same timepoints, spaces, treatments, notes and items.", ""]
+    if s_dm:
+        lines += ["**Treatment concordance**, language model vs MatchEval (assessable timepoints and shares; the "
+                  "clinical trial category comes from trial starts, the same for both):", ""]
+        rows = [(CATEGORY_TEXT[c][0], _rate(s_llm.get(c, {}).get("timepoints"), s_llm.get("assessable")),
+                 _rate(s_dm[c]["timepoints"], s_dm["assessable"])) for c in TREATMENT_CATEGORIES]
+        rows.append(("Assessable", _n(s_llm.get("assessable")), _n(s_dm["assessable"])))
+        rows.append(("Not assessable", _n(s_llm["timepoints"] - s_llm["assessable"]) if s_llm else "-",
+                     _n(s_dm["timepoints"] - s_dm["assessable"])))
+        lines += _table(["Category", "Language model", "MatchEval + adapter"], rows)
+        t = a.get("treatment")
+        if t:
+            c, ct, v = t["categories"], t["categories_without_trial"], t["verdicts"]
+            lines += [f"Agreement: the category of {_n(c['n'])} timepoints both could assess, {_pct(c['agreement'])} "
+                      f"(kappa {_num(c['kappa'], 2)}); of the {_n(ct['n'])} without a trial start, "
+                      f"{_pct(ct['agreement'])} (kappa {_num(ct['kappa'], 2)}). The verdict of {_n(v['n'])} timepoints "
+                      f"both checked, {_pct(v['agreement'])} (kappa {_num(v['kappa'], 2)}).", "",
+                      "*Categories, language model (rows) by MatchEval (columns):*", ""]
+            labels = [*TREATMENT_CATEGORIES, NOT_ASSESSABLE]
+            text = {**{k: CATEGORY_TEXT[k][0] for k in TREATMENT_CATEGORIES}, NOT_ASSESSABLE: "Not assessable"}
+            conf = t["category_confusion"]
+            lines += _table(["Language model", *[text[k] for k in labels]],
+                            [(text[r], *[_n(conf[r][k]) for k in labels]) for r in labels])
+        lines += _mn_tables(ctx.get("concordance_dm_models"), {"demographics": MODEL_TEXT["demographics"]},
+                            "MatchEval's categories. ")
+    if w_dm:
+        lines += ["**Workup documented**, language model vs MatchEval (checked decision points):", ""]
+        lines += _table(["", "Language model", "MatchEval + adapter"], [
+            ("Items settled (done or not done)", _n(w_llm.get("done", 0) + w_llm.get("not_done", 0)),
+             _n(w_dm["done"] + w_dm["not_done"])),
+            ("Items done", _pct(w_llm.get("fraction_done")), _pct(w_dm["fraction_done"])),
+            ("Completion per decision point, mean (median)",
+             f"{_pct(w_llm.get('mean_completion'))} ({_pct(w_llm.get('median_completion'))})",
+             f"{_pct(w_dm['mean_completion'])} ({_pct(w_dm['median_completion'])})"),
+            ("Decision points with every item done", _n(w_llm.get("all_done")), _n(w_dm["all_done"]))])
+        k = a.get("workup")
+        if k:
+            dp = k["decision_points"]
+            lines += [f"Agreement on the {_n(k['n'])} items both settled: {_pct(k['agreement'])} (kappa "
+                      f"{_num(k['kappa'], 2)}); {_n(k['items_unsettled'])} items unsettled by either.", ""]
+            lines += _table(["Language model", "MatchEval: done", "MatchEval: not done"],
+                            [("Done", _n(k["both_done"]), _n(k["llm_done_only"])),
+                             ("Not done", _n(k["dm_done_only"]), _n(k["neither_done"]))])
+            lines += [f"Per decision point ({_n(dp['n'])}): mean completion {_pct(dp['mean_completion_llm'])} by the "
+                      f"language model and {_pct(dp['mean_completion_dm'])} by MatchEval; mean absolute difference "
+                      f"{_pct(dp['mean_absolute_difference'])}; correlation {_num(dp['correlation'], 2)}.", ""]
+        lines += _logit_tables(ctx.get("workup_dm_models"), {"demographics": WORKUP_MODEL_TEXT["demographics"]},
+                               "MatchEval's item states. ")
     return lines
 
 
@@ -367,6 +504,8 @@ def results(ctx) -> list[str]:
         lines += _treatment_results(ctx)
     if _has(ctx, "workup"):
         lines += _workup_results(ctx)
+    if _has(ctx, "treatment_concordance_dm") or _has(ctx, "workup_dm"):
+        lines += _dm_results(ctx)
     return lines
 
 
@@ -383,4 +522,7 @@ def caveats(ctx) -> list[str]:
             "administrations) and trial starts; surgery, radiation, agents given before (re-treatment) and "
             "medications not administered or recorded at the cancer center are not captured.",
             "- *Partly concordant* joins two verdicts: a regimen that differs from a listed option by an agent, and a "
-            "listed option whose conditions the summary shows unmet."]
+            "listed option whose conditions the summary shows unmet."] + (
+        ["- MatchEval's checks (section 8.10) were trained to reproduce the language model's; where they disagree, "
+         "neither is a clinician reference, so the disagreement bounds how much the outcome depends on the checker, "
+         "not which checker is right."] if _has(ctx, "treatment_concordance_dm") or _has(ctx, "workup_dm") else [])

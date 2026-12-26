@@ -27,6 +27,13 @@ not done / unknown in the notes before the decision).
 category (relative risk ratios), patient-clustered sandwich standard errors; then adjusted for the guideline too, and
 at decision points only (one row per treatment start). Workup: logistic regression of an item being documented done
 (items with an unknown state left out) on the covariates, patient-clustered; then adjusted for the guideline.
+
+**The same checks by MatchEval** (v10; user, 2026-12-26: "there is also a baseline matcheval guideline concordance
+treatment inference run you can incorporate"). The ``treatment_decision_model`` and ``workup_decision_model`` stages
+answer the LLM stages' checks with MatchEval-1226 and its LoRA adapters. When they are complete and built on this run's
+LLM stages (``decision_model_receipts``), the same analyses run on their answers (``load_guideline_outputs(root,
+"decision_model")``), and ``treatment_agreement`` / ``workup_agreement`` compare the two labelers: the category and
+the verdict per timepoint, the state per workup item and the completion per decision point, with Cohen's kappa.
 """
 
 from __future__ import annotations
@@ -36,7 +43,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from .common import GUIDELINES, KIND, TREATMENT, WORKUP, completed_receipt, stage_dir
+from .common import GUIDELINES, KIND, TREATMENT, TREATMENT_DM, WORKUP, WORKUP_DM, completed_receipt, stage_dir
 
 TREATMENT_CATEGORIES = ("concordant", "partial", "non_concordant", "clinical_trial")
 CATEGORY_VERDICTS = {"concordant": ("listed", "listed_conditions_unclear"),
@@ -49,6 +56,10 @@ MIN_GUIDELINE_DECISIONS = 50
 OTHER_GUIDELINES = "Other guidelines"
 NO_SPACE = "No matched space"
 GUIDELINE_RECEIPTS = (GUIDELINES, WORKUP, TREATMENT)
+#: The decision-model stages and the LLM stage whose checks each answers.
+DECISION_MODEL_OF = {TREATMENT_DM: TREATMENT, WORKUP_DM: WORKUP}
+LABELERS = ("llm", "decision_model")
+NOT_ASSESSABLE = "not_assessable"
 
 
 def guideline_receipts(root) -> dict:
@@ -62,15 +73,35 @@ def guideline_receipts(root) -> dict:
     return out
 
 
-def load_guideline_outputs(root) -> dict:
-    """``treatment`` (treatment_checks), ``items`` and ``points`` (workup) for the stages that are complete."""
-    receipts = guideline_receipts(root)
+def decision_model_receipts(root) -> dict:
+    """The receipts of the decision-model stages that are complete and built on this run's current LLM stage (a stage
+    whose LLM stage has re-run since is left out, as are absent or incomplete ones)."""
+    llm = guideline_receipts(root)
     out = {}
-    if TREATMENT in receipts:
-        out["treatment"] = pd.read_parquet(stage_dir(root, TREATMENT) / "treatment_checks.parquet")
-    if WORKUP in receipts:
-        out["items"] = pd.read_parquet(stage_dir(root, WORKUP) / "workup_items.parquet")
-        out["points"] = pd.read_parquet(stage_dir(root, WORKUP) / "decision_points.parquet")
+    for name, base in DECISION_MODEL_OF.items():
+        try:
+            r = completed_receipt(stage_dir(root, name), KIND.format(name))
+        except (ValueError, OSError):
+            continue
+        built_on = ((r.get("identity") or {}).get("upstream") or {}).get(base)
+        if base in llm and built_on == llm[base].get("receipt_id"):
+            out[name] = r
+    return out
+
+
+def load_guideline_outputs(root, labeler: str = "llm") -> dict:
+    """``treatment`` (treatment_checks), ``items`` and ``points`` (workup) for the stages that are complete: the LLM
+    stages' (``labeler="llm"``) or the decision-model stages' (``"decision_model"``), which write the same files."""
+    if labeler == "llm":
+        receipts, treatment, workup = guideline_receipts(root), TREATMENT, WORKUP
+    else:
+        receipts, treatment, workup = decision_model_receipts(root), TREATMENT_DM, WORKUP_DM
+    out = {}
+    if treatment in receipts:
+        out["treatment"] = pd.read_parquet(stage_dir(root, treatment) / "treatment_checks.parquet")
+    if workup in receipts:
+        out["items"] = pd.read_parquet(stage_dir(root, workup) / "workup_items.parquet")
+        out["points"] = pd.read_parquet(stage_dir(root, workup) / "decision_points.parquet")
     return out
 
 
@@ -312,3 +343,78 @@ def workup_analysis(frame: pd.DataFrame, items: pd.DataFrame, points: pd.DataFra
               table_rows(fit_logit(it, f"done ~ {rhs} + {guideline_term(it.guideline_group)}"),
                          "demographics_guideline")]
     return pd.concat(tables, ignore_index=True), rates, summary
+
+
+# ------------------------------------------------------------------------------------------------- labelers compared
+
+
+def kappa(a: pd.Series, b: pd.Series):
+    """Cohen's kappa of two labelings of the same rows (None without rows or when chance agreement is 1)."""
+    a, b = pd.Series(a).reset_index(drop=True), pd.Series(b).reset_index(drop=True)
+    if not len(a):
+        return None
+    observed = float((a == b).mean())
+    chance = sum(float((a == c).mean()) * float((b == c).mean()) for c in set(a) | set(b))
+    return (observed - chance) / (1 - chance) if chance < 1 else None
+
+
+def _agreement(a: pd.Series, b: pd.Series) -> dict:
+    return {"n": len(a), "agreement": float((a.to_numpy() == b.to_numpy()).mean()) if len(a) else None,
+            "kappa": kappa(a, b)}
+
+
+def _confusion(a: pd.Series, b: pd.Series, labels) -> dict:
+    return {x: {y: int(((a == x) & (b == y)).sum()) for y in labels} for x in labels}
+
+
+def treatment_agreement(frame: pd.DataFrame, llm_rows: pd.DataFrame, dm_rows: pd.DataFrame, factors) -> dict:
+    """The LLM's and the decision model's treatment checks of the same timepoints: the category (not assessable a
+    category of its own in the cross-table), agreement and kappa among timepoints both could assess and among those
+    of them without a trial start (a trial start is the clinical trial category for both), and the verdict where both
+    checked."""
+    from matchminer_ai.matching.treatment_check import VERDICTS
+
+    keep = ["timepoint_id", "category", "verdict", "checked"]
+    a = treatment_table(frame, llm_rows, factors)[keep]
+    b = treatment_table(frame, dm_rows, factors)[keep]
+    j = a.merge(b, on="timepoint_id", suffixes=("_llm", "_dm"))
+    cat_llm, cat_dm = j.category_llm.fillna(NOT_ASSESSABLE), j.category_dm.fillna(NOT_ASSESSABLE)
+    both = j.category_llm.notna() & j.category_dm.notna()
+    no_trial = both & j.category_llm.ne("clinical_trial")
+    checked = (j.checked_llm.fillna(False).astype(bool) & j.checked_dm.fillna(False).astype(bool)
+               & j.verdict_llm.notna() & j.verdict_dm.notna())
+    verdicts = [v for v in VERDICTS if v != "off_pathway_only"]
+    return {"timepoints": len(j),
+            "category_confusion": _confusion(cat_llm, cat_dm, [*TREATMENT_CATEGORIES, NOT_ASSESSABLE]),
+            "categories": _agreement(j.category_llm[both], j.category_dm[both]),
+            "categories_without_trial": _agreement(j.category_llm[no_trial], j.category_dm[no_trial]),
+            "verdicts": {**_agreement(j.verdict_llm[checked], j.verdict_dm[checked]),
+                         "confusion": _confusion(j.verdict_llm[checked], j.verdict_dm[checked], verdicts)}}
+
+
+def workup_agreement(llm_items: pd.DataFrame, dm_items: pd.DataFrame, llm_points: pd.DataFrame,
+                     dm_points: pd.DataFrame) -> dict:
+    """The LLM's and the decision model's workup checks of the same items: the 2x2 of items both settled (done or not
+    done), agreement and kappa, and each checked decision point's completion under both."""
+    j = llm_items[["decision_id", "item_index", "state"]].merge(
+        dm_items[["decision_id", "item_index", "state"]], on=["decision_id", "item_index"], suffixes=("_llm", "_dm"))
+    settled = j[j.state_llm.isin(("done", "not_done")) & j.state_dm.isin(("done", "not_done"))]
+    done_llm, done_dm = settled.state_llm.eq("done"), settled.state_dm.eq("done")
+    cols = ["decision_id", "completion"]
+    pts = llm_points[llm_points.workup_checked.fillna(False).astype(bool)][cols].merge(
+        dm_points[dm_points.workup_checked.fillna(False).astype(bool)][cols], on="decision_id",
+        suffixes=("_llm", "_dm")).dropna()
+    diff = pts.completion_dm - pts.completion_llm
+    return {"items": len(j), "items_unsettled": len(j) - len(settled),
+            "both_done": int((done_llm & done_dm).sum()), "llm_done_only": int((done_llm & ~done_dm).sum()),
+            "dm_done_only": int((~done_llm & done_dm).sum()), "neither_done": int((~done_llm & ~done_dm).sum()),
+            "fraction_done_llm": float(done_llm.mean()) if len(settled) else None,
+            "fraction_done_dm": float(done_dm.mean()) if len(settled) else None,
+            **_agreement(settled.state_llm, settled.state_dm),
+            "decision_points": {"n": len(pts),
+                                "mean_completion_llm": float(pts.completion_llm.mean()) if len(pts) else None,
+                                "mean_completion_dm": float(pts.completion_dm.mean()) if len(pts) else None,
+                                "mean_difference": float(diff.mean()) if len(pts) else None,
+                                "mean_absolute_difference": float(diff.abs().mean()) if len(pts) else None,
+                                "correlation": float(pts.completion_llm.corr(pts.completion_dm))
+                                if len(pts) > 2 else None}}

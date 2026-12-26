@@ -1,0 +1,125 @@
+"""The analysis report's distillation-fidelity sections and run notes (synthetic metrics)."""
+
+import json
+import re
+
+from matchminer_ai.evaluation.grand_retro import fidelity_report as fr
+from matchminer_ai.evaluation.grand_retro import report
+
+
+def _cell(v):
+    return {"value": v, "low": v - 0.01, "high": v + 0.01}
+
+
+def _question(n=100, prev=0.4, auroc=0.95):
+    return {"n": n, "prevalence_yes": prev, "auroc": _cell(auroc), "auprc_yes": _cell(0.9), "auprc_no": _cell(0.8),
+            "brier": _cell(0.05), "ece": _cell(0.01)}
+
+
+def _retrieval(top, workflows):
+    table, paired = {}, {}
+    for w in workflows:
+        for r, p in (("trialspace_round2", 0.5), ("trialspace_round2_composite", 0.65)):
+            table[f"{w}/{r}"] = {"queries": 20, "precision_at_top": {"mean": p, "low": p - .02, "high": p + .02},
+                                 "mean_score": {"mean": 1 + p, "low": p + .9, "high": p + 1.1}}
+        paired[f"{w}/precision/trialspace_round2_composite-minus-trialspace_round2"] = {"mean": .15, "low": .1,
+                                                                                         "high": .2}
+    return {"top": top, "table": table, "paired_differences": paired}
+
+
+def _ctx():
+    questions = {k: _question() for k in ("reasonableness", "cancer_type", "burden", "treatment_history",
+                                          "biomarker", "criterion (all lines)",
+                                          "criterion (all lines) - MatchEval-reasonable pairs")}
+    trials = {"metrics": {"retrieval": _retrieval(20, ("patient_centric", "trial_centric")),
+                          "decision": {"pooled": questions, "patient_centric": questions,
+                                       "trial_centric": questions}},
+              "identity": {"patients": 50, "seed": 23, "teacher": "org/teacher", "candidates": 30,
+                           "trial_queries": 10},
+              "content": {"patient_centric_queries": 50, "trial_centric_queries": 10, "labeled_pairs": 1800,
+                          "criteria_lines_scored": 400, "criteria_lines_of_reasonable_pairs": 200,
+                          "cohort_years_available": 40}}
+    spaces = {"metrics": {"retrieval_top1": _retrieval(1, ("patient_centric",)),
+                          "retrieval": _retrieval(5, ("patient_centric",)),
+                          "decision": {"pooled": {k: questions[k] for k in list(questions)[:5]}}},
+              "identity": {"patients": 50, "seed": 23, "teacher": "org/teacher", "candidates": 20},
+              "content": {"timepoints": 50, "labeled_pairs": 1000, "spaces": 80, "top_space_teacher_reasonable": 45,
+                          "top_space_labeled": 50}}
+    level = {"n": 1000, "positives": 200, "auroc": .9, "average_precision": .7, "agreement": .85, "precision": .7,
+             "recall": .6}
+    workup = {"evaluations": [{"model": "org/MatchEval-x", "adapter": None, "cutoff": .5, "states": 300,
+                               "per_question": level, "per_patient_item": level},
+                              {"model": "org/MatchEval-x", "adapter": "/some/folder/adapter_z", "cutoff": .5,
+                               "states": 300, "per_question": {**level, "auroc": .97},
+                               "per_patient_item": level, "model_metadata": {"adapter_fingerprint": "f"}}],
+              "labels": {"model": "org/teacher", "reasoning_effort": "high"}}
+    return {"fidelity": {"fidelity_trials": trials, "fidelity_guidelines": spaces, "workup_adapter": workup},
+            "summary": {}}
+
+
+def test_fidelity_sections_render_without_gaps():
+    ctx = _ctx()
+    text = "\n".join(fr.methods(ctx) + fr.results(ctx) + fr.key_results(ctx) + fr.caveats(ctx))
+    for marker in ("### 4.7", "### 8.11", "Precision at 20 (95% CI)", "Precision at 1 (95% CI)",
+                   "Criteria lines: all (of MatchEval-reasonable pairs)", "*AUROC by workflow:*",
+                   "MatchEval-x, no adapter", "MatchEval-x + adapter_z", "org/teacher", "0.500 to 0.650"):
+        assert marker in text, marker
+    assert not re.search(r"\bnan\b|\bNone\b", text)
+    assert fr.methods({"summary": {}}) == [] and fr.results({}) == [] and fr.key_results({}) == []
+
+
+def test_published_adapter_names_replace_folder_names(monkeypatch):
+    monkeypatch.setitem(fr.PUBLISHED_ADAPTERS, "f", "org/Published-Adapter")
+    m = _ctx()["fidelity"]["workup_adapter"]["evaluations"][1]
+    assert fr._adapter_name(m) == "MatchEval-x + Published-Adapter"
+
+
+def test_run_notes_are_read_from_the_run_folder(tmp_path):
+    assert report.run_notes(tmp_path) == []
+    (tmp_path / "run_notes.json").write_text(json.dumps({"notes": ["Served by build B.", " "]}))
+    assert report.run_notes(tmp_path) == ["Served by build B."]
+
+
+def _training_ctx(trialspace="ksg-dfci/TrialSpace-1226", adapters=True):
+    from matchminer_ai.evaluation.grand_retro import training_report as tr
+    from matchminer_ai.evaluation.grand_retro.common import MATCHING, SUMMARIES, TREATMENT_DM, WORKUP_DM
+
+    receipts = {MATCHING: {"identity": {"models": {"trialspace": [trialspace, "a" * 40],
+                                                   "matcheval": [tr.MATCHEVAL, "b" * 40]}}},
+                SUMMARIES: {"identity": {"llm": {"model": tr.TEACHER}}}}
+    if adapters:
+        receipts[WORKUP_DM] = {"identity": {"decision_model": {"adapter": tr.GUIDELINE_ADAPTER,
+                                                               "adapter_fingerprint": "c" * 40}}}
+        receipts[TREATMENT_DM] = {"identity": {"decision_model": {"adapter": tr.TREATMENT_ADAPTER,
+                                                                  "adapter_fingerprint": "d" * 40}}}
+    return {"receipts": receipts}
+
+
+def test_training_section_covers_the_release_and_the_adapters_used():
+    from matchminer_ai.evaluation.grand_retro import training_report as tr
+
+    text = "\n".join(tr.methods(_training_ctx()))
+    assert text.startswith("### 4.6 How the models were trained")
+    for step in ("1. **Trial pull.**", "9. **TrialSpace.**", "10. **MatchEval.**", "11. **Workup adapter",
+                 "12. **Treatment adapter"):
+        assert step in text
+    assert "the model of section 4.1" in text and "revision cccccccc" in text
+    assert not re.search(r"\b(nan|None)\b", text)
+
+    bare = "\n".join(tr.methods(_training_ctx(adapters=False)))
+    assert "Workup adapter" not in bare and "Treatment adapter" not in bare and "(below)" not in bare
+
+
+def test_training_section_points_elsewhere_for_other_models():
+    from matchminer_ai.evaluation.grand_retro import training_report as tr
+
+    lines = tr.methods(_training_ctx(trialspace="org/OtherSpace"))
+    assert "docs/training" in "\n".join(lines) and not any(line.startswith("1. ") for line in lines)
+    assert tr.methods({"receipts": {}}) == []
+
+
+def test_training_caveat_only_when_adapters_were_used():
+    from matchminer_ai.evaluation.grand_retro import training_report as tr
+
+    assert "PDQ" in tr.caveats(_training_ctx())[0]
+    assert tr.caveats(_training_ctx(adapters=False)) == []
