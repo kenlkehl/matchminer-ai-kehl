@@ -1308,6 +1308,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#guideline-checks-matcheval-or-llm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Guideline checks: MatchEval or LLM
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#decision-model-or-llm" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1692,6 +1703,8 @@
   
     
     
+      
+        
       
         
       
@@ -2321,6 +2334,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../api/treatment-check-decision-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guideline Treatment Check with the Decision Model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../api/good-options/" class="md-nav__link">
         
   
@@ -2555,6 +2596,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#guideline-checks-matcheval-or-llm" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Guideline checks: MatchEval or LLM
+      
+    </span>
+  </a>
   
 </li>
       
@@ -2805,7 +2857,11 @@ TrialSpace model and says so on Data and models if they differ.</p>
     precision and recall), or "not yet evaluated". The tables are read column by column, never the patient,
     timepoint or note IDs, the treatment given, the LLM's reasons or the notes, and the stages' <code>report.md</code> files
     are not served. Small cells are suppressed as in Table 1: counts of 1 to 10 show as &lt;11, a larger count hidden
-    alongside them as *, and a row with fewer than 11 decision points shows no metrics.</li>
+    alongside them as *, and a row with fewer than 11 decision points shows no metrics. When the <code>workup_decision_model</code>
+    and <code>treatment_decision_model</code> stages have run, a toggle ("Workup and treatment checks by: LLM | MatchEval +
+    adapter") shows the same workup and treatment views for MatchEval with its LoRA adapters (the same decision
+    points, note units and treatments), with the model and adapter, and their agreement with the LLM (items both
+    settled; verdicts, listed or not, concordant or not, and the verdict table), suppressed the same way.</li>
 <li><strong>How this works:</strong> how the models are trained and fit together at run time, and the structured extraction data
   model (see <a href="#how-this-works">How this works</a> below).</li>
 <li><strong>Data and models</strong> (the last tab): the data sources, the TrialSpace round, the decision model, background jobs and
@@ -2856,23 +2912,35 @@ Synthetic mode refuses a source under a <code>phi</code> folder.</p>
   workup, in place of the workup review. Guideline concordance reporting reviews workup, so it offers only sources
   and catalogs with it (and the tab shows only when one exists).</li>
 <li><strong>Is a proposed treatment one of the options?</strong> A retrieved space's Treatment tab (any source, DFCI Pathways
-  included) has a box for a proposed treatment. <strong>Check treatment</strong> asks the session's <strong>Guideline treatment checks</strong>
-  connection (Claude Haiku 5.5 through the gateway by default) which of the space's options the proposal is, or
-  partly is, and whether those options' own conditions hold for the patient, from the search's summary
-  (<a href="../../api/treatment-check/">Guideline Treatment Check</a>). The result names the matched options with their
-  categories, what differs and which conditions are unmet or unsettled. A proposal listed only among DFCI Pathways'
-  regimens chosen off pathway is reported as not a pathway regimen. The model's answer and reasoning open below it.
-  Checks are background jobs of the session (<code>POST /api/guidelines/treatment-check</code> with <code>retrieval_job_id</code>,
-  <code>space_index</code> and <code>proposal</code>); they are kept in the browser tab, newest first, and are not part of the saved
-  workspace. The space, the summary and the proposal go to that connection.</li>
-<li><strong>Assistant and MCP:</strong> the Assistant searches the default source. The MCP server's <code>guideline_spaces</code> takes an
-  optional <code>corpus</code>, one of <code>overview</code>'s <code>guideline_sources</code>.</li>
-<li><strong>API:</strong> <code>GET /api/guidelines/catalogs?corpus=&lt;id&gt;</code> returns that source's catalogs (<code>catalogs</code>, <code>spaces</code>, <code>corpus</code>)
+  included) has a box for a proposed treatment. <strong>Check treatment</strong> finds which of the space's options the proposal
+  is, or partly is, and whether those options' own conditions hold for the patient, from the search's summary, with
+  the session's <a href="#guideline-checks-matcheval-or-llm"><strong>Checks with</strong></a> engine:</li>
+<li><strong>MatchEval + adapter</strong> (the default): MatchEval-1226 with the treatment-check adapter
+    MatchEval-TreatmentCheck-LoRA-1226, in the app on the decision model's device
+    (<a href="../../api/treatment-check-decision-model/">decision-model version</a>). Each matched option shows the
+    probabilities behind it (same or partly, conditions hold, a condition does not hold); P(too vague), the cutoffs
+    and the model and adapter open below. Nothing leaves the app. The cutoffs (0.5) are not calibrated.</li>
+<li><strong>LLM</strong>: the session's <strong>Guideline treatment checks</strong> connection (Claude Haiku 5.5 through the gateway by
+    default; <a href="../../api/treatment-check/">Guideline Treatment Check</a>). The result adds what differs and notes on the
+    conditions; the model's answer and reasoning open below it. The space, the summary and the proposal go to that
+    connection.</li>
+</ul>
+<p>The verdict comes from the same rules either way, and each result names the engine that produced it. A proposal
+  listed only among DFCI Pathways' regimens chosen off pathway is reported as not a pathway regimen. Checks are
+  background jobs of the session (<code>POST /api/guidelines/treatment-check</code> with <code>retrieval_job_id</code>, <code>space_index</code>,
+  <code>proposal</code> and <code>method</code>: <code>decision_model</code> or <code>llm</code>, the default when omitted); they are kept in the browser tab,
+  newest first, and are not part of the saved workspace. The site config's
+  <code>dashboard.&lt;mode&gt;.treatment_check_decision_model</code> overrides the preset's
+  <a href="../../reference/configuration/#treatment_check_decision_model"><code>treatment_check_decision_model</code></a> section (such
+  as <code>device</code>, <code>adapter</code> with <code>adapter_revision</code>, or <code>cutoffs</code>), and <code>enabled: false</code> leaves the LLM as the only
+  engine (<code>/api/meta</code>'s <code>treatment_check_decision_model</code>; the route refuses <code>decision_model</code>).
+- <strong>Assistant and MCP:</strong> the Assistant searches the default source. The MCP server's <code>guideline_spaces</code> takes an
+  optional <code>corpus</code>, one of <code>overview</code>'s <code>guideline_sources</code>.
+- <strong>API:</strong> <code>GET /api/guidelines/catalogs?corpus=&lt;id&gt;</code> returns that source's catalogs (<code>catalogs</code>, <code>spaces</code>, <code>corpus</code>)
   and every source (<code>corpora</code>: <code>id</code>, <code>label</code>, <code>workup</code>, <code>catalogs</code>, <code>spaces</code>); <code>workup=true</code> lists only sources and
   catalogs with workup, defaulting to the first such source. <code>POST /api/guidelines/retrieve</code> takes <code>corpus</code> (default:
   the first) with <code>catalogs</code>, that source's catalog ids (empty: all of them); catalog ids differ across sources. The
-  frontend names a source only to a server that lists them.</li>
-</ul>
+  frontend names a source only to a server that lists them.</p>
 <h2 id="trial-management">Trial management<a class="headerlink" href="#trial-management" title="Permanent link">&para;</a></h2>
 <p><strong>Trial management</strong> (Clinical trial management) tracks enrollment slots and the criteria the center actually enrolls
 by. Its button opens a sidebar to the right of the center's groups (resizable; the browser remembers whether it is
@@ -3335,14 +3403,16 @@ Patient text and cohort criteria go to the selected endpoints, so use only endpo
 <p>Two more workup methods, in both the Patient-centric Guidelines sub-tab and Guideline concordance reporting, ask
 about each workup item in each note on its own (a note longer than the section's <code>max_note_chars</code> in overlapping
 parts) and combine the patient-level answer in code (<a href="../../api/workup-note-by-note/">Note-by-note workup checks</a>).
-Applicability is not assessed: every item is taken to apply.</p>
+Applicability is not assessed: every item is taken to apply. Both views choose between them with the session's
+<a href="#guideline-checks-matcheval-or-llm"><strong>Checks with</strong></a> toggle, above the other methods (<strong>Other methods</strong>); with another
+method chosen, neither side of the toggle is.</p>
 <ul>
 <li><strong>Note by note: LLM</strong> (<code>note_llm</code>): one request per workup item per note to the guideline concordance connection
   (the full-note review's, without its backup), 16 in flight; the cost grows with notes × items, and the
   Guidelines sub-tab counts the requests before it runs (<code>POST /api/guidelines/workup/note-cost</code>, no model call).
   Each answer is an explanation and done yes/no. Findings show "Done in k of n notes (p%)", the notes that say yes
   (number, date, type) with their explanations, and how many notes could not be read.</li>
-<li><strong>Note by note: decision model (local, no LLM)</strong> (<code>note_decision_model</code>): a decision model in the app reads each
+<li><strong>Note by note: MatchEval + adapter (local, no LLM)</strong> (<code>note_decision_model</code>): a decision model in the app reads each
   note as one state with a yes/no question per item; the result is the highest P(done) over the notes against the
   section's cutoffs. Findings show that note, how many notes are at or above the cutoff, the mean, median and 90th
   percentile, a 10-bin histogram and, in the Guidelines sub-tab, each note's P(done) (population reports keep the
@@ -3350,10 +3420,22 @@ Applicability is not assessed: every item is taken to apply.</p>
   text leaves the app. The site config's <code>dashboard.&lt;mode&gt;.workup_note_decision_model</code> sets it per mode as
   <code>workup_decision_model</code> does for the other check: any key of the preset's
   <a href="../../reference/configuration/#workup_note_llm-and-workup_note_decision_model"><code>workup_note_decision_model</code></a> section (such as
-  <code>device</code>, <code>adapter</code> with <code>adapter_revision</code>, or <code>cutoffs</code>), and <code>enabled: false</code>, which hides the method in both
-  views (<code>/api/meta</code>'s <code>workup_note_decision_model</code>; the routes refuse it). Without the key it is offered, on the
-  decision model's device.</li>
+  <code>device</code>, <code>adapter</code> with <code>adapter_revision</code>, or <code>cutoffs</code>), and <code>enabled: false</code>, which disables the toggle's
+  MatchEval side in both views, so the note-by-note check uses the LLM (<code>/api/meta</code>'s <code>workup_note_decision_model</code>;
+  the routes refuse the method). Without the key it is offered, on the decision model's device.</li>
 </ul>
+<h2 id="guideline-checks-matcheval-or-llm">Guideline checks: MatchEval or LLM<a class="headerlink" href="#guideline-checks-matcheval-or-llm" title="Permanent link">&para;</a></h2>
+<p>A <strong>Checks with: MatchEval + adapter | LLM</strong> toggle chooses the engine of the guideline checks that have both: the
+note-by-note workup check (Patient-centric Guidelines and Guideline concordance reporting) and the Treatment tab's
+treatment check. Like <strong>Scores from</strong>, it is one choice per browser session: the same toggle appears in each of
+those views, changing it in one changes it in all, and it lasts until the browser tab closes. The default is
+<strong>MatchEval + adapter</strong>: MatchEval-1226 in the app with the check's own adapter (MatchEval-Guideline-LoRA-1226 for
+workup, MatchEval-TreatmentCheck-LoRA-1226 for treatments), so no patient text leaves the app. <strong>LLM</strong> uses the
+session's connection for the task (Guideline concordance checks, Guideline treatment checks), shown beside the
+toggle. A side the site turns off (<code>enabled: false</code> above), or an LLM connection that cannot send (<code>/api/llm</code>'s
+<code>guideline_checks</code>), is disabled with the reason; where MatchEval is off, the check uses the LLM. Real and synthetic
+mode both offer it; the Hugging Face Space turns both MatchEval sides off. The workup review's default method is
+the note-by-note check on the toggle's engine (user, 2026-12-26); the other methods are under <strong>Other methods</strong>.</p>
 <h2 id="decision-model-or-llm">Decision model or LLM<a class="headerlink" href="#decision-model-or-llm" title="Permanent link">&para;</a></h2>
 <p>Wherever the dashboard scores a patient-cohort pair, a <strong>Scores from: Decision model | LLM</strong> toggle chooses who
 answers. The choice belongs to the browser session: the same toggle appears in every such view, changing it in one

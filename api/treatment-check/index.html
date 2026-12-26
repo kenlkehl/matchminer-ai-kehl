@@ -14,7 +14,7 @@
         <link rel="prev" href="../criteria-check/">
       
       
-        <link rel="next" href="../good-options/">
+        <link rel="next" href="../treatment-check-decision-model/">
       
       
         
@@ -1502,6 +1502,8 @@
       
         
       
+        
+      
     
     
     
@@ -2151,6 +2153,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#with-the-decision-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        With the decision model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#evaluation" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2176,6 +2189,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../treatment-check-decision-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guideline Treatment Check with the Decision Model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2332,6 +2373,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#with-the-decision-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        With the decision model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#evaluation" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2450,7 +2502,10 @@ validation error, up to <code>max_attempts</code>.</p>
 <h2 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">&para;</a></h2>
 <p>Section <code>guideline_treatment_check</code>: <code>structured_outputs</code>, <code>max_attempts</code>, the sampling profile, the reasoning effort
 and the model (<code>local</code>, <code>remote</code>), like the other LLM checks. The dashboard sends it to the browser session's
-<strong>Guideline treatment checks</strong> connection.</p>
+<strong>Guideline treatment checks</strong> connection when the session's <strong>Checks with</strong> toggle is on LLM
+(<code>POST /api/guidelines/treatment-check</code> with <code>method: "llm"</code>, the default when omitted).</p>
+<h2 id="with-the-decision-model">With the decision model<a class="headerlink" href="#with-the-decision-model" title="Permanent link">&para;</a></h2>
+<p><a href="../treatment-check-decision-model/">The decision-model check</a> asks the same questions of the decision model (MatchEval-1226 with a treatment-check LoRA adapter trained on this check's answers), per option, and derives the verdict by the same rules, with no LLM.</p>
 <h2 id="evaluation">Evaluation<a class="headerlink" href="#evaluation" title="Permanent link">&para;</a></h2>
 <p>The prompt was developed on a pilot of real NCCN, PDQ and DFCI Pathways spaces with fabricated summaries and
 proposals, chosen to probe regimen acronyms, brand names, class and umbrella options, added or missing drugs, dose
@@ -2607,12 +2662,7 @@ closest first), <code>reason</code>, <code>finish_reason</code>, <code>attempts<
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/matching/treatment_check.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">226</span>
-<span class="normal">227</span>
-<span class="normal">228</span>
-<span class="normal">229</span>
-<span class="normal">230</span>
-<span class="normal">231</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">231</span>
 <span class="normal">232</span>
 <span class="normal">233</span>
 <span class="normal">234</span>
@@ -2674,7 +2724,12 @@ closest first), <code>reason</code>, <code>finish_reason</code>, <code>attempts<
 <span class="normal">290</span>
 <span class="normal">291</span>
 <span class="normal">292</span>
-<span class="normal">293</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">check_proposed_treatment_with_llm</span><span class="p">(</span>
+<span class="normal">293</span>
+<span class="normal">294</span>
+<span class="normal">295</span>
+<span class="normal">296</span>
+<span class="normal">297</span>
+<span class="normal">298</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">check_proposed_treatment_with_llm</span><span class="p">(</span>
     <span class="n">space</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
     <span class="n">proposal</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>

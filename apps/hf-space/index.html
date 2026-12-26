@@ -1659,6 +1659,8 @@
       
         
       
+        
+      
     
     
     
@@ -2243,6 +2245,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../api/treatment-check-decision-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guideline Treatment Check with the Decision Model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../api/good-options/" class="md-nav__link">
         
   
@@ -2614,6 +2644,9 @@ folder the revision does not have reads as a missing path, so that feature is un
 <li><code>dashboard.synthetic.workup_note_decision_model</code>: <code>enabled: false</code>, so the note-by-note decision-model workup check
   (<a href="../../api/workup-note-by-note/">note by note</a>) is not offered either. The note-by-note LLM check is, on the
   Space's own model server or a visitor's OpenRouter key like the other LLM methods.</li>
+<li><code>dashboard.synthetic.treatment_check_decision_model</code>: <code>enabled: false</code>, so the Treatment tab's
+  <a href="../../api/treatment-check-decision-model/">decision-model check</a> (a further merged copy of MatchEval) is not offered;
+  the <strong>Checks with</strong> toggle's MatchEval side is disabled there and both checks use the LLM.</li>
 </ul>
 <p>Clinical trial management's file (<code>no_phi/dashboard_trial_management/</code> under the data root) starts empty and is shared
 by everyone using the Space.</p>

@@ -1604,6 +1604,8 @@
       
         
       
+        
+      
     
     
     
@@ -2188,6 +2190,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../api/treatment-check-decision-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guideline Treatment Check with the Decision Model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../api/good-options/" class="md-nav__link">
         
   
@@ -2467,6 +2497,12 @@ python<span class="w"> </span>-m<span class="w"> </span>matchminer_ai.evaluation
 </tr>
 </tbody>
 </table>
+<p><strong>Guideline checks by MatchEval.</strong> The <code>workup_decision_model</code> and <code>treatment_decision_model</code> stages answer the
+<code>workup</code> and <code>treatment</code> stages' checks with MatchEval-1226 and its LoRA adapters instead of the LLM, on the same note
+units, items and treatments (presets <code>workup_note_decision_model</code> and <code>treatment_check_decision_model</code>; GPU, no LLM;
+<code>--device</code>). An item is done when its highest P(done) over the note units reaches the done cutoff; verdicts follow the
+LLM check's rules. Each writes the LLM stage's files plus <code>agreement.json</code> (aggregate agreement with the LLM's
+answers), and the dashboard's Benchmarking page has a toggle between the two.</p>
 <h2 id="table-1">Table 1<a class="headerlink" href="#table-1" title="Permanent link">&para;</a></h2>
 <p><code>python -m matchminer_ai.evaluation.grand_retro.table1 --root &lt;run folder&gt;</code> builds the run's Table 1 from the
 structured data once its outcomes stage is complete. It writes to <code>&lt;run&gt;/table1/</code>, or to <code>--out</code>, which must be
