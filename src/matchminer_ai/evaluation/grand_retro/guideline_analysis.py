@@ -263,7 +263,7 @@ def treatment_concordance_analysis(frame: pd.DataFrame, rows: pd.DataFrame, fact
                "trial_only": int((data.trial.astype(bool) & data.agents.map(len).eq(0)).sum()),
                "matched": int(data["match"].fillna(False).astype(bool).sum()),
                **_counts(data), "not_assessable": not_assessable(data), "verdicts": verdicts,
-               "decision_points": {"total": len(dp), **_counts(dp)},
+               "decision_points": {"total": len(dp), **_counts(dp), "not_assessable": not_assessable(dp)},
                "by_guideline": by_guideline(data), "by_year": {str(int(y)): _counts(g) for y, g in data.groupby("year")}}
     rates = category_rates(data, factors)
     tables = []

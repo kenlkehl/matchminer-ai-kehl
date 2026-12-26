@@ -1122,8 +1122,9 @@ def _interpretation(ctx) -> list[str]:
             "the summary's call counts; trial enrollment relies on registrations and research plans, and an "
             "enrollment on a masked protocol without a matching research plan has no known trial.",
             "- The unit changes between analyses, and each table names its own. Sections 8.1-8.6 count timepoints "
-            "(8.5 counts timepoint-trial pairs); 8.7 counts patient-trial pairs per year; 8.8-8.10 count decision "
-            "points and guideline items; 8.11 counts queries and patient-cohort pairs; 8.12 counts patients and "
+            "(8.5 counts timepoint-trial pairs); 8.7 counts patient-trial pairs per year; 8.8 counts timepoints "
+            "followed by a new treatment start (and, in one column and one model, decision points); 8.9 counts "
+            "decision points and their workup items; 8.10 repeats both; 8.11 counts queries and patient-cohort pairs; 8.12 counts patients and "
             "trial suggestions. Patients with many notes contribute many timepoints; the timepoint models account "
             "for this in their standard errors (clustering by patient), not in their weights.",
             "- Every enrollment is also a new treatment start (section 5.2), so in the \"new treatment started within "
