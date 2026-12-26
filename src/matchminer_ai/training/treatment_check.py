@@ -62,6 +62,9 @@ PROPOSAL_SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': 
                    'properties': {'proposal': {'type': 'string'}}}
 
 
+SET_SIZE = 16  # MatchEval's questions per sequence (d1_set_size), for token counts
+
+
 def _family(name: str) -> str:
     return name.rsplit('_', 1)[0] if name != 'vague' else 'vague'
 
@@ -391,12 +394,14 @@ def prepare(args):
             continue
         space = row['space']
         answers = tc.answer_labels(x, len(space['treatment_options']))
-        questions = tc.check_questions(space)
+        # Every question, as the check asks them; the loss only on those the answer settles. Questions answered
+        # together see each other, so asking only the settled ones would give the answer away (partial questions
+        # only when no option is the same, conditions only for the matched options).
         examples.append(dict(patient_id=pid, kind=kind, split=row['split'], catalog=space['catalog'],
                              space_trial_id=space['space_trial_id'], options=space['treatment_options'],
                              proposal=x['proposal'], verdict=x['verdict'],
                              state=tc.check_state(space, x['proposal'], row['patient_summary']),
-                             questions={k: questions[k] for k in answers}, answers=answers))
+                             questions=tc.check_questions(space), answers=answers))
     tokenizer = AutoTokenizer.from_pretrained(args.base_model, revision=args.base_revision)
 
     def lengths(texts):
@@ -411,7 +416,7 @@ def prepare(args):
         if n + max(q) > args.max_length - 64:
             dropped[e['split']] += 1
             continue
-        e['tokens'] = n + sum(q)
+        e['tokens'] = n * -(-len(q) // SET_SIZE) + sum(q)  # the state repeats in each set of questions
         for name, value in e['answers'].items():
             answers_n[f"{e['split']}:{_family(name)}:{value}"] += 1
         kept.append(e)

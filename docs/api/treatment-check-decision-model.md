@@ -57,9 +57,10 @@ reads as yes). Without an adapter the questions are asked zero-shot, which Match
   rewrites the options as an oncologist might type them (`treatment_check.proposal_rewrite.txt`) and reads the
   summary's treatment (`treatment_check.proposal_from_summary.txt`).
 - **Labels:** the package's own LLM check of every proposal (`check_proposed_treatments_with_llm`).
-- **Examples:** each labeled proposal's state with the questions its answer settles (`answer_labels`): `vague` and
-  `same_<n>` always; `partial_<n>` only when no option is the same (the LLM reports partial matches only then);
-  `met_<n>` and `not_met_<n>` only for matched options.
+- **Examples:** each labeled proposal's state with every question, as the check asks them, and the loss on the ones
+  its answer settles (`answer_labels`): `vague` and `same_<n>` always; `partial_<n>` only when no option is the same
+  (the LLM reports partial matches only then); `met_<n>` and `not_met_<n>` only for matched options. Questions
+  answered together see each other, so asking only the settled ones would give the answer away.
 - **Training and evaluation:** the shared LoRA training (`training.decision_lora`); evaluation reports each question
   family's AUROC, average precision and agreement, and the verdict's agreement with the teacher's, overall and per
   proposal kind.

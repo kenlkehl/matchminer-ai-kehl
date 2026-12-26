@@ -93,3 +93,36 @@ def test_check_with_the_decision_model(monkeypatch):
     assert results[0]["matches"][0]["p_same"] == pytest.approx(0.9)
     assert results[1]["verdict"] == "not_listed" and results[1]["matches"] == []
     assert metadata["requests"] == 2 and metadata["prompts_sha256"] == tc.prompts_digest()
+
+
+def test_lora_collator_asks_every_question_with_loss_on_labeled_ones():
+    """Training asks the check's whole question set (which questions are asked must not hint at the answer) and
+    scores only the questions the teacher's answer settles; a sequence with none of them is left out."""
+    import json
+
+    from matchminer_ai.training.decision_lora import Collator
+
+    class Packer:
+        class tokenizer:
+            pad_token_id = 0
+
+        def __init__(self, set_size):
+            self.set_size = set_size
+
+        def _sequences(self, items, set_size):
+            _, qs, _ = items[0]
+            return [(None, first, [1] * 3 + [2] * len(qs[first:first + set_size]), None, None,
+                     [[3 + k] for k in range(len(qs[first:first + set_size]))], None)
+                    for first in range(0, len(qs), set_size)]
+
+    class Prompt:
+        readout_ids = staticmethod(lambda tokenizer, noul: ([1], [2]))
+        Noul = staticmethod(lambda text: text)
+        as_question = staticmethod(lambda q: q)
+
+    example = dict(state="s", questions={n: n for n in "abcd"}, answers={"a": "yes", "b": "no"})
+    row = dict(example=json.dumps(example), epoch=0, index=0)
+    batch = Collator(Packer(4), Prompt(), max_length=100, seed=0)([row])
+    assert batch["input_ids"].shape == (1, 7) and sorted(batch["targets"].tolist()) == [0, 1]  # all four asked
+    batch = Collator(Packer(1), Prompt(), max_length=100, seed=0)([row])
+    assert batch["input_ids"].shape[0] == 2 and len(batch["targets"]) == 2  # c and d alone: no loss, not packed

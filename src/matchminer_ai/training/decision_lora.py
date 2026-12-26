@@ -2,7 +2,9 @@
 ``training.trial_tags``).
 
 An adapter trains on ``examples.jsonl`` rows: ``state``, ``questions`` (``{name: question text}``), ``answers``
-(``{name: "yes" | "no"}``), ``tokens`` (the state and its questions, for length-grouped batches) and ``split``. The
+(``{name: "yes" | "no"}``), ``tokens`` (the state and its questions, for length-grouped batches) and ``split``.
+``answers`` may leave questions out: those are still asked, with no loss. Questions answered together see each other,
+so the questions asked must not depend on the answers (asking only the ones a label settles leaks the label). The
 decision-model training's own packing and loss apply (``training.decision_model``: questions packed after the state
 as the model serves them, the yes/no readout's cross-entropy at each answer slot only), and only the adapter trains
 (the language model's attention, convolution and feed-forward projections). The adapter is saved with
@@ -57,14 +59,18 @@ class Collator:
             random.Random(f"{self.seed}-{row['epoch']}-{row['index']}").shuffle(names)
             for _, first, seq, state_len, question, ends, _ in self.sequences(
                     example['state'], names, example['questions'], self.packer.set_size):
+                labeled = [(k, example['answers'][names[first + k]]) for k in range(len(ends))
+                           if names[first + k] in example['answers']]
+                if not labeled:  # asked for no loss: a sequence without labeled questions adds nothing
+                    continue
                 r = len(ids)
                 ids.append(seq)
                 state_lens.append(state_len)
                 groups.append(question)
-                for k, slots in enumerate(ends):
+                for k, answer in labeled:
                     slot_rows.append(r)
-                    slot_positions.append(slots[-1])
-                    targets.append(ANSWERS.index(example['answers'][names[first + k]]))
+                    slot_positions.append(ends[k][-1])
+                    targets.append(ANSWERS.index(answer))
         width = max(map(len, ids))
         batch = dict(input_ids=torch.tensor([s + [self.pad] * (width - len(s)) for s in ids]),
                      attention_mask=torch.tensor([[1] * len(s) + [0] * (width - len(s)) for s in ids]),
