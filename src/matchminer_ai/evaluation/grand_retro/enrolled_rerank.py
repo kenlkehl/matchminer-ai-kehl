@@ -639,8 +639,10 @@ def render_report(ctx) -> str:
           f"{share(main, 'agnostic_k', 10)} with the disease-agnostic cohorts added. **Top 1:** "
           + ", ".join(f"{_n(top(main, o, 1))} ({text[o][0]})" for o in LIST_ORDERS) + ".",
           f"- **If retrieval had found the enrolled trial** (its open cohorts added to TrialSpace's top {k} or "
-          f"{n} and ranked by the composite; an optimistic bound): top {k} {share(main, 'oracle_k')} and "
-          f"{share(main, 'oracle_n')}; top 10 {share(main, 'oracle_k', 10)} and {share(main, 'oracle_n', 10)}.",
+          f"{n} and ranked by the composite; an optimistic bound): top 10 {share(main, 'oracle_k', 10)} and "
+          f"{share(main, 'oracle_n', 10)}; top 1 {_n(top(main, 'oracle_k', 1))} and {_n(top(main, 'oracle_n', 1))}. "
+          f"In the top {k}: {share(main, 'oracle_k')} and {share(main, 'oracle_n')}; against TrialSpace's top {k} "
+          f"that is nearly automatic, since the enrolled trial competes with only {k} other cohorts.",
           f"- **Closest timepoint before each enrollment** ({_n(main_c['pairs'])} enrollments): top {k} "
           + "; ".join(f"{share(main_c, o)} ({text[o][0]})" for o in ORDERS if o != "composite_k") + ".",
           f"- **Median cohort rank** of the pairs in TrialSpace's top {n}: {_num(main['trialspace']['median_rank'])} "
@@ -839,7 +841,9 @@ def render_report(ctx) -> str:
           "(sections 4.5 and 4.6).",
           "- The disease-agnostic set is a text heuristic over the key criteria; it misses cohorts phrased "
           "differently and can include some that name a cancer in words it does not list.",
-          "- The bounds (enrolled trial added) are optimistic: only the enrolled trial is added to TrialSpace's list.",
+          "- The bounds (enrolled trial added) are optimistic: only the enrolled trial is added to TrialSpace's list. "
+          f"Added to TrialSpace's top {k}, the enrolled trial competes with only {k} cohorts, so its top-{k} share "
+          "is nearly automatic; its top 10 and top 1 are the informative counts.",
           "- The enrolled trial is the one the patient and clinician chose among several reasonable options; "
           "another trial above it is not necessarily a worse match.",
           "- MatchEval scores were reused where the matching stage held them and computed for this evaluation for "
