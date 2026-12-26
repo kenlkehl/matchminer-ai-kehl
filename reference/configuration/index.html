@@ -1555,6 +1555,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#trial_tags_decision_model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        trial_tags_decision_model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#decision-model-cutoffs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1906,6 +1917,8 @@
       
         
       
+        
+      
     
     
     
@@ -2022,6 +2035,34 @@
     
   
     Trials to Cohorts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/trial-tags-decision-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trial Screening and Criteria Tags with the Decision Model
   
 
     
@@ -2822,6 +2863,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#trial_tags_decision_model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        trial_tags_decision_model
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#decision-model-cutoffs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2979,7 +3031,7 @@ installed preset file as read-only package data.</p>
 <li><strong>Sections with attributes:</strong> <code>remote</code>, <code>embedding</code>, <code>trial</code>, <code>patient</code> and the other LLM sections are attributes of
   the returned <code>MMAIConfig</code> (<code>config.trial</code>, <code>config.llm_good_option</code>, ...).</li>
 <li><strong>Sections read from <code>config.raw</code>:</strong> <code>decision_model</code>, <code>workup_decision_model</code>, <code>workup_note_llm</code>,
-  <code>workup_note_decision_model</code>, <code>match_quality</code>, <code>exclusion_criteria</code>, <code>criteria_check</code>,
+  <code>workup_note_decision_model</code>, <code>trial_tags_decision_model</code>, <code>match_quality</code>, <code>exclusion_criteria</code>, <code>criteria_check</code>,
   <code>llm_criteria_check</code>, <code>guideline_treatment_check</code>, <code>good_option_prompt</code>, <code>good_option_check</code> and
   <code>good_option_checker</code>. Change them through
   <code>config.raw[...]</code>.</li>
@@ -4236,6 +4288,41 @@ note is asked about each workup item on its own, and the patient-level answer is
 <td><code>workup_note_decision_model.cutoffs.done</code>, <code>cutoffs.not_done</code></td>
 <td><code>0.5</code>, <code>0.5</code></td>
 <td>The highest P(done) over the notes at or above <code>done</code>: documented as done; below <code>not_done</code>: not documented; between: unknown</td>
+</tr>
+</tbody>
+</table>
+<h2 id="trial_tags_decision_model"><code>trial_tags_decision_model</code><a class="headerlink" href="#trial_tags_decision_model" title="Permanent link">&para;</a></h2>
+<p><a href="../../api/trial-tags-decision-model/">Trial Screening and Criteria Tags with the Decision Model</a>: the screen (does a
+trial evaluate a cancer treatment?) and the key/boilerplate tag of each criteria line, read from the decision model.
+Read from <code>config.raw["trial_tags_decision_model"]</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>model_name</code>, <code>revision</code></td>
+<td><code>ksg-dfci/MatchEval-1226</code>, its pinned commit</td>
+<td>The checkpoint; a Hub model's revision is required because its code runs</td>
+</tr>
+<tr>
+<td><code>adapter</code>, <code>adapter_revision</code></td>
+<td><code>ksg-dfci/MatchEval-TrialTags-LoRA-1226</code>, its pinned commit (<code>null</code> asks the questions zero-shot)</td>
+<td>The trial-tags LoRA adapter (<code>training.trial_tags train</code>) merged into a private copy of the checkpoint: a local directory, or a Hub repository pinned by <code>adapter_revision</code></td>
+</tr>
+<tr>
+<td><code>backend</code>, <code>device</code>, <code>dtype</code>, <code>token_budget</code>, <code>batch_size</code>, <code>set_size</code>, <code>compile</code>, <code>self_check</code></td>
+<td>as for <code>workup_decision_model</code></td>
+<td>The same meanings; with an adapter, the base checkpoint is self-checked before the adapter is merged</td>
+</tr>
+<tr>
+<td><code>cutoffs.cancer_treatment_trial</code>, <code>cutoffs.boilerplate</code></td>
+<td><code>0.5</code> each</td>
+<td>P(yes) at or above the cutoff: a cancer treatment trial; a boilerplate criterion (else a key criterion)</td>
 </tr>
 </tbody>
 </table>
