@@ -25,6 +25,7 @@ from .common import (
     FIDELITY_RANKERS,
     FIDELITY_TRIALS,
     GUIDELINES,
+    LABEL_BUILDS,
     LLM_STAGES,
     MATCHING,
     OUTCOMES,
@@ -231,6 +232,10 @@ def main(argv=None) -> int:
             receipt = build_fidelity_rankers(root, servers=args.label_servers, caps=args.label_caps,
                                              model=args.label_model, training_trials=args.training_trials,
                                              device=args.device, seed=args.seed)
+        elif name == LABEL_BUILDS:
+            from .label_builds import build_label_builds
+
+            receipt = build_label_builds(root)
         elif name == ENROLLED_RERANK:
             from .enrolled_rerank import build_enrolled_rerank
 
