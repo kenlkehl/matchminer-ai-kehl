@@ -61,7 +61,7 @@ def test_fidelity_sections_render_without_gaps():
     ctx = _ctx()
     text = "\n".join(fr.methods(ctx) + fr.results(ctx) + fr.key_results(ctx) + fr.caveats(ctx))
     for marker in ("### 4.7", "### 8.11", "Precision at 20 (95% CI)", "Precision at 1 (95% CI)",
-                   "Criteria lines: all (of MatchEval-reasonable pairs)", "*AUROC by workflow:*",
+                   "Criteria lines: all (of MatchEval-reasonable pairs)", "*AUROC by workflow* (each workflow",
                    "MatchEval-x, no adapter", "MatchEval-x + adapter_z", "org/teacher", "0.500 to 0.650"):
         assert marker in text, marker
     assert not re.search(r"\bnan\b|\bNone\b", text)
@@ -169,3 +169,51 @@ def test_single_page_figure_links_its_png(tmp_path):
     ctx = {"figures": report.run_figures(tmp_path, tmp_path)}
     assert report.figure_links(ctx, "trial_selection") == "[PDF](flow.pdf); [PNG](flow.png)"
     assert report.figure_links({}, "trial_selection") == ""
+
+
+def _rankers_metrics():
+    names = ["embeddinggemma2", "trialspace_round2", "trialspace_round2_decision", "trialspace_round2_composite"]
+    table, diffs = {}, {}
+    for w, q in (("patient_centric", 50), ("trial_centric", 10)):
+        for i, r in enumerate(names):
+            p = 0.3 + 0.1 * i
+            table[f"{w}/{r}"] = {"queries": q, "clusters": q, "queries_without_relevant": 2,
+                                 "queries_shorter_than_top": 1 if w == "trial_centric" else 0, "unlabeled_pairs": 0,
+                                 **{f"p_at_{k}": {"mean": p, "low": p - .02, "high": p + .02, "n": q}
+                                    for k in (1, 5, 10, 20)},
+                                 "ap": {"mean": p + .05, "low": p, "high": p + .1, "n": q - 2},
+                                 "mean_score": {"mean": 1 + p, "low": p + .9, "high": p + 1.1, "n": q}}
+        for m in ("p_at_20", "ap"):
+            for x, y in ((1, 0), (2, 1), (3, 1), (3, 0), (3, 2)):
+                diffs[f"{w}/{m}/{names[x]}-minus-{names[y]}"] = {"mean": .1, "low": .05, "high": .15, "n": q}
+    return {"metrics": {"rankers": names, "embedder": ["google/embeddinggemma-2", "914f7f89" + "0" * 32],
+                        "candidates": 30,
+                        "retrieval": {"top": 20, "ks": [1, 5, 10, 20], "map_k": 20, "table": table,
+                                      "paired_differences": diffs},
+                        "agreement": {"pairs": 200, "questions": {"reasonableness": {
+                            "agreement": .9, "kappa": .8, "yes_first": 80, "yes_second": 84}},
+                            "same_score": .7, "mean_score_difference": .05},
+                        "labels": {"teacher": "org/teacher-fp8", "existing_teacher": "org/teacher"},
+                        "counts": {"patient_centric_queries": 50, "trial_centric_queries": 10, "new_pairs_labeled": 300,
+                                   "agreement_pairs": 200}},
+            "identity": {}, "content": {}, "notes": []}
+
+
+def test_four_ranker_sections_replace_the_two_ranker_table():
+    ctx = _ctx()
+    ctx["fidelity"]["fidelity_rankers"] = _rankers_metrics()
+    text = "\n".join(fr.methods(ctx) + fr.results(ctx) + fr.key_results(ctx) + fr.caveats(ctx))
+    for marker in ("**Four rankers on the same queries**", "*AP@20*", "min(20, R)", "*Retrieval by four rankers*",
+                   "| Ranker | Queries | P@1 | P@5 | P@10 | P@20 | Queries in MAP | MAP@20 |",
+                   "EmbeddingGemma 2 (base model, not fine-tuned; similarity)",
+                   "TrialSpace, re-ranked by MatchEval's P(reasonable)",
+                   "50 queries, sampled timepoints (one per sampled patient)",
+                   "2 of the 50 queries had no relevant candidate", "1 had fewer than 20 qualifying patients (a shorter list for every ranker)",
+                   "TrialSpace minus EmbeddingGemma 2 (the fine-tuning) P@20 +0.100",
+                   "the reasonable-consideration answer was the same for 90.0% of the pairs",
+                   "base EmbeddingGemma 2 / TrialSpace / TrialSpace re-ranked by MatchEval's composite",
+                   "served by `org/teacher-fp8`"):
+        assert marker in text, marker
+    assert "Precision at 20 (95% CI)" not in "\n".join(fr.results(ctx))   # the two-ranker table is replaced
+    assert "Precision at 20 (95% CI)" in "\n".join(fr.results(_ctx()))
+    assert not re.search(r"\bnan\b|\bNone\b", text)

@@ -5,7 +5,9 @@ were trained (4.6, ``training_report``), the distillation-fidelity evaluations (
 the guideline checks by MatchEval and its adapters (8.10, ``guideline_report``) and the run folder's
 ``run_notes.json`` among the points to keep in mind; v11: the companion MatchMiner-Genomics comparison (4.8, 8.12,
 ``genomics_report``) named in the run notes; v12: section 8.10 names the adapter of each check throughout;
-v13: links to the figures the run notes name, the training trials' CONSORT-style diagram in 4.6 and section 10).
+v13: links to the figures the run notes name, the training trials' CONSORT-style diagram in 4.6 and section 10;
+v14: four rankers (base EmbeddingGemma 2, TrialSpace, and TrialSpace re-ranked by MatchEval's P(reasonable) or composite)
+with P@k and MAP@20 in 4.7 and 8.11 (stage ``fidelity_rankers``); every rate names its numerator and denominator).
 
 User, 2026-12-25: "rewrite and regenerate report so it is more self-contained for a naive reader--including data
 sources, denominators, explanations of model inputs and outputs. think like a document i can refer to in isolation
@@ -38,6 +40,7 @@ from .common import (
     COHORT,
     ENROLLED_RERANK,
     FIDELITY_GUIDELINES,
+    FIDELITY_RANKERS,
     FIDELITY_TRIALS,
     GUIDELINES,
     KIND,
@@ -60,7 +63,7 @@ from .matching import QUESTION_CUTOFF
 #: (guidelines, workup, treatment and their decision-model versions), the fidelity stages and enrolled_rerank are
 #: optional.
 RECEIPTS = (COHORT, SUMMARIES, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, GUIDELINES, WORKUP, TREATMENT, WORKUP_DM,
-            TREATMENT_DM, FIDELITY_TRIALS, FIDELITY_GUIDELINES, ENROLLED_RERANK)
+            TREATMENT_DM, FIDELITY_TRIALS, FIDELITY_GUIDELINES, FIDELITY_RANKERS, ENROLLED_RERANK)
 #: Run-specific notes (a JSON object with a "notes" list of sentences) in the run folder, printed among the points to
 #: keep in mind: facts about this run that its receipts do not record (such as which model builds served it).
 RUN_NOTES = "run_notes.json"
@@ -272,7 +275,7 @@ def gather(root, out) -> dict:
     dm = decision_model_receipts(root)
     receipts.update({name: dm.get(name) for name in (WORKUP_DM, TREATMENT_DM)})
     current = fidelity_receipts(root)
-    receipts.update({name: current.get(name) for name in (FIDELITY_TRIALS, FIDELITY_GUIDELINES)})
+    receipts.update({name: current.get(name) for name in (FIDELITY_TRIALS, FIDELITY_GUIDELINES, FIDELITY_RANKERS)})
     rerank = None
     if receipts[ENROLLED_RERANK]:
         rerank = json.loads((stage_dir(root, ENROLLED_RERANK) / "summary.json").read_text())
@@ -307,7 +310,12 @@ def _n(v) -> str:
 
 
 def _pct(v, digits=1) -> str:
-    return "-" if _missing(v) else f"{100 * v:.{digits}f}%"
+    """A percentage; more digits when rounding would show 0% or 100% for a share that is neither."""
+    if _missing(v):
+        return "-"
+    while digits < 4 and 0 < v < 1 and f"{100 * v:.{digits}f}" in (f"{0:.{digits}f}", f"{100:.{digits}f}"):
+        digits += 1
+    return f"{100 * v:.{digits}f}%"
 
 
 def _of(a, b) -> str:
@@ -432,9 +440,8 @@ def _key_results(ctx) -> list[str]:
     lines = ["## Key results", ""]
     lines.append(f"- **Cohort:** {_n(c.get('patients'))} patients and {_n(c.get('timepoints'))} timepoints "
                  f"(patient-days with a clinical note, {d.WINDOW_START} to {d.WINDOW_END}).")
-    lines.append(f"- **New treatment reasonable vs a new treatment start within {d.NEW_TREATMENT_DAYS} days:** "
-                 f"sensitivity {_pct(o['sensitivity'])}, specificity {_pct(o['specificity'])}, PPV {_pct(o['ppv'])}, "
-                 f"NPV {_pct(o['npv'])}.")
+    lines.append(f"- **New treatment reasonable vs a new treatment start within {d.NEW_TREATMENT_DAYS} days** "
+                 f"(all {_n(o.get('n'))} timepoints): " + _call_accuracy(o) + ".")
     for label in ("crude", "adjusted"):
         row = tm[tm.model.eq(label) & tm.term.eq("ntr")] if len(tm) else tm
         if len(row):
@@ -444,36 +451,66 @@ def _key_results(ctx) -> list[str]:
     e = s["enrollment"].get("all", {})
     lists = e.get("lists", {})
     if "reasonable" in lists:
-        lines.append(f"- **Trial lists:** {_pct(lists['reasonable']['fraction_with_any'])} of timepoints had at least "
-                     f"one reasonable trial among the top {d.TOP_K} open cohorts (median "
-                     f"{_num(lists['reasonable']['median'])}); median {_num(lists.get('eligible', {}).get('median'))} "
-                     "potentially eligible after the per-criterion check.")
+        r, el = lists["reasonable"], lists.get("eligible", {})
+        with_any = _of(r.get("with_any"), e.get("timepoints"))
+        lines.append(f"- **Trial lists** (all {_n(e.get('timepoints'))} timepoints): {with_any} had at least one "
+                     f"trial called reasonable among the top {d.TOP_K} open "
+                     f"cohorts; per timepoint, a median of {_num(r.get('median'))} reasonable trials (IQR "
+                     f"{_num(r.get('q1'))}-{_num(r.get('q3'))}) and {_num(el.get('median'))} potentially eligible "
+                     f"after the per-criterion check (IQR {_num(el.get('q1'))}-{_num(el.get('q3'))}).")
     primary = f"enrolled_any_{d.ENROLLMENT_DAYS}d"
     parts = []
-    for name, (label, _) in DENOMINATOR_TEXT.items():
+    for name, (_, text) in DENOMINATOR_TEXT.items():
         v = s["enrollment"].get(name, {})
         if primary in v:
-            parts.append(f"{label.lower()} {_rate(v[primary]['events'], v['timepoints'])}")
+            parts.append(f"{text}: {_of(v[primary]['events'], v['timepoints'])}")
     if parts:
-        lines.append(f"- **Trial enrollment within {d.ENROLLMENT_DAYS} days** (timepoints followed by an enrollment): "
-                     + "; ".join(parts) + ".")
+        lines.append(f"- **Trial enrollment within {d.ENROLLMENT_DAYS} days** (timepoints followed by an enrollment on "
+                     "any trial, out of each denominator): " + "; ".join(parts) + ".")
     ranks = e.get("enrolled_trial_ranks", {}).get(f"{d.ENROLLMENT_DAYS}d")
     if ranks and ranks.get("ranked"):
-        lines.append(f"- **Where the enrolled trial ranked:** for {_of(ranks[f'top_{d.TOP_K}'], ranks['ranked'])} "
-                     f"timepoint-trial pairs ranked, the trial the patient enrolled on within {d.ENROLLMENT_DAYS} days "
-                     f"was among the top {d.TOP_K} open cohorts that day.")
+        lines.append(f"- **Where the enrolled trial ranked** (section 8.5): {_n(ranks.get('pairs'))} timepoint-trial "
+                     f"pairs had an enrollment on a known trial (NCT ID) within {d.ENROLLMENT_DAYS} days; "
+                     f"{_n(ranks.get('not_in_pool'))} of the trials had no cohorts in the matching pool and "
+                     f"{_n(ranks.get('not_open'))} none open that day, leaving {_n(ranks['ranked'])} ranked pairs. In "
+                     f"{_of(ranks[f'top_{d.TOP_K}'], ranks['ranked'])} the enrolled trial was among the top "
+                     f"{d.TOP_K} open cohorts that day.")
         lines += _rerank_key_result(ctx)
     tt = ctx["trial_table"]
     if len(tt):
         flagged = int(tt.enrolled_and_flagged.sum())
         qualifying = int(tt.enrolled_with_qualifying_timepoint.sum())
-        lines.append(f"- **Trial-centric:** of enrollees with a timepoint in the {_lookback(ctx)} days before "
-                     f"enrolling, {_of(flagged, qualifying)} had been flagged as a reasonable match for that trial "
-                     "before enrolling.")
+        none = int(tt.enrolled_no_qualifying_timepoint.sum())
+        lines.append(f"- **Trial-centric** (section 8.7; units are patient-trial pairs, so a patient who enrolled on "
+                     f"two trials counts twice): {_n(flagged)} of the {_n(qualifying)} enrollments with a timepoint "
+                     f"in the {_lookback(ctx)} days before enrolling ({_pct(flagged / qualifying if qualifying else None)}"
+                     ") had been flagged as a reasonable match for that trial before enrolling; another "
+                     f"{_n(none)} enrollments had no timepoint in those days and are not in this denominator.")
     from . import fidelity_report, genomics_report, guideline_report
 
     return (lines + guideline_report.key_results(ctx) + fidelity_report.key_results(ctx)
             + genomics_report.key_results(ctx) + [""])
+
+
+def _call_accuracy(o) -> str:
+    """Sensitivity, specificity, PPV and NPV of the "new treatment reasonable" call, each with its counts."""
+    tp, fp, fn, tn = (o.get(k) for k in ("tp", "fp", "fn", "tn"))
+    if any(_missing(v) for v in (tp, fp, fn, tn)):
+        return (f"sensitivity {_pct(o.get('sensitivity'))}, specificity {_pct(o.get('specificity'))}, "
+                f"PPV {_pct(o.get('ppv'))}, NPV {_pct(o.get('npv'))}")
+    return (f"sensitivity {_pct(tp / (tp + fn))} (Yes at {_n(tp)} of the {_n(tp + fn)} timepoints followed by a "
+            f"new treatment start), specificity {_pct(tn / (tn + fp))} (No at {_n(tn)} of the {_n(tn + fp)} not "
+            f"followed by one), PPV {_pct(tp / (tp + fp))} ({_n(tp)} of the {_n(tp + fp)} Yes calls followed by a "
+            f"new treatment start), NPV {_pct(tn / (tn + fn))} ({_n(tn)} of the {_n(tn + fn)} No calls not "
+            "followed by one)") if tp + fn and tn + fp and tp + fp and tn + fn else "-"
+
+
+def _pool_gap(tc, pool_trials) -> str:
+    """`` (of the N trials of the universe; M are not in the pool)``, when the counts are known."""
+    universe = tc.get("universe_trials")
+    if _missing(universe) or _missing(pool_trials) or not universe:
+        return ""
+    return f" (of the universe's {_n(universe)}; the other {_n(universe - pool_trials)} have no cohorts)"
 
 
 def _lookback(ctx) -> int:
@@ -586,7 +623,9 @@ def _pipeline(ctx) -> list[str]:
              f"{_n(tc.get('training_sample_trials_open_dropped'))} were among the trials used to generate the "
              f"synthetic training data and were removed, leaving {_n(tc.get('universe_trials'))}.",
              "- **Open window:** a trial is open on a day when any of its protocols is. Each protocol's window came "
-             "from the first rule that applied:", ""]
+             "from the first rule that applied (counts of all "
+             f"{_n(sum((tc.get('protocol_window_sources') or {}).values()))} protocols with an NCT ID, before the "
+             "overlap with the study window):", ""]
     sources = tc.get("protocol_window_sources") or {}
     lines += _table(["Rule", "Protocols"], [(WINDOW_RULES.get(k, k), _n(v)) for k, v in sources.items()])
     lines += [f"- **Cohorts:** each trial's cohorts (distinct eligible populations, such as arms or parts with their "
@@ -598,8 +637,8 @@ def _pipeline(ctx) -> list[str]:
               f"{_n(cc.get('with_listing'))} had a listing, this run's model (as in 4.1) judged "
               f"{_n((cc.get('outcomes') or {}).get('cancer_treatment'))} of those to be cancer treatment trials, and "
               f"{_n(cc.get('trials_with_cohorts'))} got cohorts. The matching pool: {_n(mc.get('cohorts'))} cohorts of "
-              f"{_n(pool_trials)} trials. Trials without cohorts (screened out as not cancer treatment, or without a "
-              "listing) can never be matched.", "",
+              f"{_n(pool_trials)} trials{_pool_gap(tc, pool_trials)}. Trials without cohorts (screened out as not "
+              "cancer treatment, or without a listing) can never be matched.", "",
               "### 4.3 Trial matching at each timepoint", "",
               "Two models, both trained on synthetic data only and run on self-hosted GPUs:", "",
               f"- **TrialSpace** ({_model(mi, 'trialspace')}; fine-tuned from EmbeddingGemma 2): an embedding "
@@ -695,7 +734,10 @@ def _outcomes(ctx) -> list[str]:
               "trial.", "",
               "**Enrollment is a new treatment start.** Every enrollment event (a registration or a research-plan "
               "start) is also a new-treatment event of section 5.1, so every timepoint followed by an enrollment "
-              f"within {d.ENROLLMENT_DAYS} days is in the \"new treatment started\" denominator.", ""]
+              f"within {d.ENROLLMENT_DAYS} days is in the \"new treatment started within {d.NEW_TREATMENT_DAYS} days\" "
+              f"denominator. That does not hold for the {d.ENROLLMENT_SENSITIVITY_DAYS}-day window: an enrollment "
+              f"{d.NEW_TREATMENT_DAYS + 1} to {d.ENROLLMENT_SENSITIVITY_DAYS} days after a timepoint need not follow "
+              f"a new treatment start within {d.NEW_TREATMENT_DAYS} days.", ""]
     return lines
 
 
@@ -829,8 +871,11 @@ def _enrollment_results(ctx) -> list[str]:
     names = [n for n in DENOMINATOR_TEXT if n in s]
     heads = [DENOMINATOR_TEXT[n][0] for n in names]
     lines = ["### 8.3 Trial lists at each timepoint", "",
-             f"Per denominator: timepoints with at least one trial on the list, and the number of trials on it (median "
-             f"(IQR)), among the top {d.TOP_K} open cohorts.", ""]
+             f"Each cell: the denominator's timepoints with at least one trial on the list (share of the "
+             f"denominator's timepoints), then the number of trials on the list per timepoint, median (IQR), over all "
+             f"of the denominator's timepoints (a timepoint with none counts as 0). Every list is drawn from the top "
+             f"{d.TOP_K} open cohorts by TrialSpace similarity (section 4.3), so it holds at most {d.TOP_K} trials.",
+             ""]
     lines += _table(["Denominator", "Timepoints", "Patients"],
                     [(DENOMINATOR_TEXT[n][0], _n(s[n]["timepoints"]), _n(s[n]["patients"])) for n in names])
     rows = []
@@ -842,9 +887,12 @@ def _enrollment_results(ctx) -> list[str]:
                                                f"({_num(v['q1'])}-{_num(v['q3'])})")
         rows.append((label, *cells))
     lines += _table(["List", *heads], rows)
+    sized = [f"{DENOMINATOR_TEXT[n][0]} (n = {_n(s[n]['timepoints'])})" for n in names]
     for days in (d.ENROLLMENT_DAYS, d.ENROLLMENT_SENSITIVITY_DAYS):
         lines += [f"### 8.4{'a' if days == d.ENROLLMENT_DAYS else 'b'} Enrollment within {days} days", "",
-                  "Timepoints followed by the enrollment (share of the denominator).", ""]
+                  "Each cell: the denominator's timepoints followed by the enrollment within "
+                  f"{days} days, and their share of the denominator's n timepoints (column head)." + (
+                      "" if days == d.ENROLLMENT_DAYS else _late_enrollment_note(s, days)), ""]
         rows = []
         for kind, label in (("any", "On any trial"),
                             *[(f"on_{k}", f"On a trial of the {lab.lower()} list") for k, (lab, _) in
@@ -852,7 +900,7 @@ def _enrollment_results(ctx) -> list[str]:
             key = f"enrolled_{kind}_{days}d"
             rows.append((label, *[(_rate(s[n][key]["events"], s[n]["timepoints"]) if key in s[n] else "-")
                                   for n in names]))
-        lines += _table(["Outcome", *heads], rows)
+        lines += _table(["Outcome", *sized], rows)
     primary = f"enrolled_any_{d.ENROLLMENT_DAYS}d"
     rows = []
     for n in names:
@@ -862,12 +910,28 @@ def _enrollment_results(ctx) -> list[str]:
                 rows.append((DENOMINATOR_TEXT[n][0], f"at least one {label} trial", _of(t["tp"], t["tp"] + t["fp"]),
                              _of(t["fn"], t["fn"] + t["tn"])))
     if rows:
-        lines += [f"**Having a listed trial and enrolling on any trial within {d.ENROLLMENT_DAYS} days.** Nearly "
-                  "every timepoint has a reasonable trial, so the comparison rests on few timepoints without one.", ""]
+        lines += [f"**Having a listed trial and enrolling on any trial within {d.ENROLLMENT_DAYS} days.** Each row "
+                  "splits one denominator's timepoints into those with at least one trial on the list and those "
+                  f"without; *Enrolled, with* is the timepoints with one followed by an enrollment within "
+                  f"{d.ENROLLMENT_DAYS} days, of all the timepoints with one, and *Enrolled, without* the same among "
+                  "the timepoints without one. Nearly every timepoint has a reasonable trial, so the comparison rests "
+                  "on few timepoints without one.", ""]
         lines += _table(["Denominator", "Timepoints with", "Enrolled, with", "Enrolled, without"], rows)
     lines += _ranks(ctx, names)
     lines += _demographic_models(ctx, names)
     return lines
+
+
+def _late_enrollment_note(s, days) -> str:
+    """Why the new-treatment column of the longer window holds fewer enrollments than the all-timepoints one."""
+    key = f"enrolled_any_{days}d"
+    first, third = (s.get(n, {}).get(key, {}).get("events") for n in ("all", "new_treatment_started"))
+    if _missing(first) or _missing(third):
+        return ""
+    return (" The third denominator is still the timepoints followed by a new treatment start within "
+            f"{d.NEW_TREATMENT_DAYS} days. An enrollment {d.NEW_TREATMENT_DAYS + 1} to {days} days after a timepoint "
+            f"need not follow a new treatment start within {d.NEW_TREATMENT_DAYS} days of it, so that column's "
+            f"first row holds {_n(third)} of the {_n(first)} timepoints followed by an enrollment within {days} days.")
 
 
 def _ranks(ctx, names) -> list[str]:
@@ -880,7 +944,8 @@ def _ranks(ctx, names) -> list[str]:
             ranked = v["ranked"]
             rank = "-" if v["median_cohort_rank"] is None else \
                 f"{_num(v['median_cohort_rank'])} ({_num(v['q1_cohort_rank'])}-{_num(v['q3_cohort_rank'])})"
-            rows.append((DENOMINATOR_TEXT[n][0], window, f"{_n(v['pairs'])} ({_n(v['patients'])}, {_n(v['trials'])})",
+            rows.append((DENOMINATOR_TEXT[n][0], window,
+                         f"{_n(v['pairs'])} ({_n(v.get('timepoints'))}, {_n(v['patients'])}, {_n(v['trials'])})",
                          _n(v["not_in_pool"]), _n(v["not_open"]), _n(ranked),
                          *[_rate(v[f"top_{t}"], ranked) for t in RANK_THRESHOLDS], rank,
                          _num(v["median_trial_rank"]),
@@ -890,14 +955,16 @@ def _ranks(ctx, names) -> list[str]:
         return []
     lines = ["### 8.5 Where the enrolled trial ranked", "",
              "One row per denominator and enrollment window. A *pair* is a timepoint and a trial (known NCT ID) the "
-             "patient enrolled on within the window after it. *Not in pool*: the trial has no cohorts in the matching "
+             "patient enrolled on within the window after it; enrollments on an unknown trial (section 5.2) have no "
+             "pair. Within 90 days a timepoint can be followed by enrollments on more than one trial, so pairs can "
+             "outnumber timepoints. *Not in pool*: the trial has no cohorts in the matching "
              "pool (section 4.2). *Not open*: it has cohorts, none open on the timepoint's date by the open-window "
              "rule. *Ranked*: the rest, ranked among all cohorts open that day by TrialSpace similarity to the "
              "timepoint's summary, the trial at its best cohort. *Top k*: ranked pairs with the trial's best cohort "
-             f"within the top k (the lists use the top {d.TOP_K}). *Cohort rank*: that cohort's rank among open "
+             f"within the top k, and their share of *Ranked* (the lists use the top {d.TOP_K}). *Cohort rank*: that cohort's rank among open "
              "cohorts; *trial rank*: the trial's rank among open trials. The last column is the median number of "
              "cohorts (trials) open on those days.", ""]
-    lines += _table(["Denominator", "Window", "Pairs (patients, trials)", "Not in pool", "Not open", "Ranked",
+    lines += _table(["Denominator", "Window", "Pairs (timepoints, patients, trials)", "Not in pool", "Not open", "Ranked",
                      *[f"Top {t}" for t in RANK_THRESHOLDS], "Median (IQR) cohort rank", "Median trial rank",
                      "Open cohorts (trials)"], rows)
     return lines + _rerank_section(ctx)
@@ -919,7 +986,8 @@ def _rerank_key_result(ctx) -> list[str]:
         return []
     s, main = got
     n, k, ranked = s["top_n"], s["top_k"], main["ranked"]
-    return [f"- **Re-ranked by MatchEval** (section 8.5; {_n(ranked)} ranked pairs): TrialSpace's top {n} ordered by "
+    return [f"- **Re-ranked by MatchEval** (section 8.5; the same {_n(ranked)} ranked pairs): TrialSpace's top {n} "
+            "ordered by "
             f"MatchEval's composite match score puts the enrolled trial in the top {k} for "
             f"{_of(main['composite'][f'top_{k}'], ranked)} and in the top 10 for "
             f"{_of(main['composite']['top_10'], ranked)} (TrialSpace alone: "
@@ -965,7 +1033,8 @@ def _rerank_section(ctx) -> list[str]:
             f"{_n(g1['ranked'])} enrollments on trials whose cohorts all name no disease and whose biomarker "
             f"MatchEval credited, {_n(g1['trialspace_top_k'])} were in TrialSpace's top {k} and "
             f"{_n(g1['agnostic_k_top_k'])} in the top {k} with the disease-agnostic cohorts added; of "
-            f"{_n(g2['ranked'])} such enrollments without biomarker credit, {_n(g2['trialspace_top_k'])} and "
+            f"{_n(g2['ranked'])} such enrollments without biomarker credit, TrialSpace's top {k} held "
+            f"{_n(g2['trialspace_top_k'])} and the top {k} with the disease-agnostic cohorts added held "
             f"{_n(g2['agnostic_k_top_k'])}.")
     lines += [f"- The two bounds add only the enrolled trial to TrialSpace's list, so they are optimistic. Added to "
               f"TrialSpace's top {k}, the enrolled trial competes with only {k} cohorts, so its top-{k} share is nearly "
@@ -989,15 +1058,19 @@ def _demographic_models(ctx, names) -> list[str]:
             continue
         r0 = m.iloc[0]
         note = "" if r0.stable else f" **Unstable fit ({r0.unstable_because}): not interpretable.**"
-        lines += [f"**{DENOMINATOR_TEXT[n][0]}** (n = {_n(r0.n)} timepoints, {_n(r0.patients)} patients; "
+        events = ctx["summary"]["enrollment"].get(n, {}).get(primary, {}).get("events")
+        lines += [f"**{DENOMINATOR_TEXT[n][0]}** (n = {_n(r0.n)} timepoints, {_n(r0.patients)} patients, "
+                  f"{_n(events)} of the timepoints followed by an enrollment within {d.ENROLLMENT_DAYS} days; "
                   f"{_num(r0.events_per_parameter)} events per parameter).{note}", ""]
         lines += _table(["Term", "OR (95% CI)", "p"],
                         [(_level_term(r.term), _ci(r), _p(r.p)) for r in _sorted_terms(m).itertuples()])
     fits = em[em.term.notna()].groupby(["denominator", "outcome"], sort=False).agg(
         stable=("stable", "first"), epp=("events_per_parameter", "first"), why=("unstable_because", "first"))
     unstable = fits[~fits.stable.astype(bool)]
-    text = (f"**All outcomes' models** (every outcome of 8.4 in every denominator; their terms are in "
-            f"`enrollment_models.parquet`): {_n(len(fits) - len(unstable))} of {_n(len(fits))} fits are stable.")
+    dens, outs = (fits.index.get_level_values(i).nunique() for i in (0, 1))
+    text = (f"**All outcomes' models** (each of the {_n(outs)} outcomes of 8.4a and 8.4b in each of the {_n(dens)} "
+            f"denominators, {_n(len(fits))} fits; their terms are in `enrollment_models.parquet`): "
+            f"{_n(len(fits) - len(unstable))} of the {_n(len(fits))} fits are stable.")
     if len(unstable):
         lines += [text + " The unstable ones, which should not be interpreted:", ""]
         lines += _table(["Denominator", "Outcome", "Events per parameter", "Why"],
@@ -1012,20 +1085,31 @@ def _trial_centric_results(ctx) -> list[str]:
     tt = ctx["trial_table"]
     if not len(tt):
         return []
+    lookback = _lookback(ctx)
     lines = ["### 8.7 Trial-centric view", "",
-             "Per calendar year, summed over trials. Counts of patients are patient-trial pairs (a patient flagged for "
-             "two trials counts twice). *Enrolled*: sample patients whose first enrollment on the trial fell in that "
-             "year. *With a qualifying timepoint*: of those, patients with a timepoint in the "
-             f"{_lookback(ctx)} days before enrolling (the others had no clinical note then).", ""]
+             "One row per calendar year, summed over the trials ranked that year (a trial open in both years is in "
+             "both rows). *Trials*: trials of the matching pool with a ranking that year (section 4.4); *Trials with "
+             "an enrollee*: those with at least one enrollment that year. Every other column counts patient-trial "
+             "pairs for the year, so a patient ranked for two trials counts twice. *Patients ranked*: patients with a "
+             "qualifying timepoint, ranked for the trial (section 4.4). *Patients scored*: of those, the ones MatchEval "
+             "scored (above the adaptive cutoff, and every enrollee). *Flagged* and *Flagged after criteria* "
+             "(section 4.4) are counts among the patients ranked; a patient below the cutoff can still be flagged "
+             "through their own timepoint's candidates of section 4.3. *Enrolled*: sample patients whose first "
+             "enrollment on the trial fell in that year. *With a qualifying timepoint*: of those, the ones with a "
+             f"timepoint in the {lookback} days before enrolling; the rest are *No qualifying timepoint* (no "
+             "clinical note in those days, so the pipeline never saw them). *Flagged before enrolling*, *Flagged "
+             "after criteria before enrolling* and *Not flagged* split the enrollees with a qualifying timepoint, "
+             "and their shares are of that column.", ""]
     rows = []
     for year, g in tt.groupby("year"):
         t = g.drop(columns=["trial_id", "year"]).sum()
         q = int(t.enrolled_with_qualifying_timepoint)
         rows.append((int(year), _n(len(g)), _n(int((g.enrolled > 0).sum())), _n(t.patients_ranked),
-                     _n(t.potentially_eligible), _n(t.potentially_eligible_after_criteria), _n(t.enrolled), _n(q),
+                     _n(t.get("patients_scored")), _n(t.potentially_eligible),
+                     _n(t.potentially_eligible_after_criteria), _n(t.enrolled), _n(q),
                      _of(t.enrolled_and_flagged, q), _of(t.enrolled_and_flagged_after_criteria, q),
                      _n(t.enrolled_not_flagged), _n(t.enrolled_no_qualifying_timepoint)))
-    lines += _table(["Year", "Trials", "Trials with an enrollee", "Patients ranked", "Flagged",
+    lines += _table(["Year", "Trials", "Trials with an enrollee", "Patients ranked", "Patients scored", "Flagged",
                      "Flagged after criteria",
                      "Enrolled", "With a qualifying timepoint", "Flagged before enrolling",
                      "Flagged after criteria before enrolling", "Not flagged", "No qualifying timepoint"], rows)
@@ -1039,11 +1123,17 @@ def _interpretation(ctx) -> list[str]:
             "- Outcomes come from structured records only. New treatment does not include surgery or radiation, which "
             "the summary's call counts; trial enrollment relies on registrations and research plans, and an "
             "enrollment on a masked protocol without a matching research plan has no known trial.",
-            "- Rates are per timepoint, and patients with many notes contribute many timepoints; the models account "
-            "for this in their standard errors (clustering), not in their weights.",
-            "- Every enrollment is also a new treatment start (section 5.2), so in the \"new treatment started\" "
-            "denominator the enrollment rate is the share of timepoints whose new treatment within 30 days included "
-            "a trial enrollment.",
+            "- The unit changes between analyses, and each table names its own. Sections 8.1-8.6 count timepoints "
+            "(8.5 counts timepoint-trial pairs); 8.7 counts patient-trial pairs per year; 8.8 counts timepoints "
+            "followed by a new treatment start (and, in one column and one model, decision points); 8.9 counts "
+            "decision points and their workup items; 8.10 repeats both; 8.11 counts queries and patient-cohort pairs; 8.12 counts patients and "
+            "trial suggestions. Patients with many notes contribute many timepoints; the timepoint models account "
+            "for this in their standard errors (clustering by patient), not in their weights.",
+            "- Every enrollment is also a new treatment start (section 5.2), so in the \"new treatment started within "
+            f"{d.NEW_TREATMENT_DAYS} days\" denominator the {d.ENROLLMENT_DAYS}-day enrollment rate is the share of "
+            f"timepoints whose new treatment within {d.NEW_TREATMENT_DAYS} days included a trial enrollment. The "
+            f"{d.ENROLLMENT_SENSITIVITY_DAYS}-day rate in that denominator leaves out the enrollments that followed "
+            f"no new treatment start within {d.NEW_TREATMENT_DAYS} days (section 8.4b).",
             "- A trial's open window is reconstructed from accrual dates, registrations, research plans and "
             "ClinicalTrials.gov dates (section 4.2), not from a day-by-day record of slot availability.",
             "- Trials without extracted cohorts cannot be matched; they appear as \"not in pool\" in section 8.5.",

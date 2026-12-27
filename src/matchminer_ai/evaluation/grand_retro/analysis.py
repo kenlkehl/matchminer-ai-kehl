@@ -402,6 +402,7 @@ def trial_centric_table(root) -> pd.DataFrame:
     per_patient = flags.groupby(keys)[["reasonable", "eligible"]].any().reset_index()
     # Every cohort of a trial shares its open window, so each ranks the same patients; rows carry the ranking's size.
     ranked = rk.groupby(["trial_id", "year"]).ranked.max().rename("patients_ranked")
+    scored = rk[keys].drop_duplicates().groupby(["trial_id", "year"]).size().rename("patients_scored")
     enrolled = rk[rk.enrolled_on_trial][keys].drop_duplicates()
     per_patient = per_patient.merge(enrolled.assign(enrolled=True), on=keys, how="left")
     per_patient["enrolled"] = per_patient.enrolled.fillna(False).astype(bool)
@@ -414,6 +415,7 @@ def trial_centric_table(root) -> pd.DataFrame:
         "enrolled_and_flagged_after_criteria": int((g.enrolled & g.eligible).sum())}),
         include_groups=False).reset_index()
     table = table.merge(ranked.reset_index(), on=["trial_id", "year"], how="left")
+    table = table.merge(scored.reset_index(), on=["trial_id", "year"], how="left")
     # Enrollments among the cohort's patients with no qualifying timepoint (no summary in the lookback).
     events = pd.read_parquet(stage_dir(root, OUTCOMES) / "enrollment_events.parquet")
     events = events[events.nct_id.notna()]
@@ -476,7 +478,7 @@ def build_analysis(root) -> dict:
                 "guideline_pooling": [ga.MIN_GUIDELINE_TIMEPOINTS, ga.MIN_GUIDELINE_DECISIONS],
                 "labelers": list(ga.LABELERS), "run_notes": run_notes(root),
                 "companions": {genomics_report.KEY: genomics_report.fingerprint(root)},
-                "figures": {k: f["sha256"] for k, f in run_figures(root).items()}, "analysis": "v13"}
+                "figures": {k: f["sha256"] for k, f in run_figures(root).items()}, "analysis": "v14"}
     out = stage_dir(root, ANALYSIS)
 
     def work():

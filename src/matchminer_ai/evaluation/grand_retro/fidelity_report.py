@@ -6,6 +6,8 @@ Inputs (read only), each used when present and built on this run's current stage
 
 - the ``fidelity_trials`` and ``fidelity_guidelines`` stages' ``metrics/metrics.json`` and receipts (MatchEval and
   TrialSpace's rankings against the teacher's labels of this run's candidates; ``fidelity.py``);
+- the ``fidelity_rankers`` stage's ``metrics/metrics.json`` (v14: four rankers on fidelity_trials' queries, P@k and
+  MAP@20; ``fidelity_rankers.py``), which then replaces the two-ranker retrieval table of 8.11;
 - the workup adapter evaluation in the ``workup`` stage's ``label_data/`` (``metrics_<tag>.json``, written by
   ``training.workup_notes evaluate`` on the workup stage's own LLM labels: MatchEval with no adapter and with the workup
   adapter, question by question).
@@ -19,9 +21,15 @@ from __future__ import annotations
 
 import json
 
-from .common import FIDELITY_GUIDELINES, FIDELITY_TRIALS, WORKUP, stage_dir
+from .common import (
+    FIDELITY_GUIDELINES,
+    FIDELITY_RANKERS,
+    FIDELITY_TRIALS,
+    WORKUP,
+    stage_dir,
+)
 
-FIDELITY_STAGES = (FIDELITY_TRIALS, FIDELITY_GUIDELINES)
+FIDELITY_STAGES = (FIDELITY_TRIALS, FIDELITY_GUIDELINES, FIDELITY_RANKERS)
 QUESTION_TEXT = {
     "reasonableness": "Reasonable consideration",
     "cancer_type": "Cancer type",
@@ -33,8 +41,10 @@ QUESTION_TEXT = {
     "criterion (exclusion lines)": "Criteria lines: exclusion",
 }
 REASONABLE_SUFFIX = " - MatchEval-reasonable pairs"
-RANKER_TEXT = {"trialspace_round2": "TrialSpace (similarity)",
-               "trialspace_round2_composite": "TrialSpace, re-ranked by the composite"}
+RANKER_TEXT = {"embeddinggemma2": "EmbeddingGemma 2 (base model, not fine-tuned; similarity)",
+               "trialspace_round2": "TrialSpace (similarity)",
+               "trialspace_round2_decision": "TrialSpace, re-ranked by MatchEval's P(reasonable)",
+               "trialspace_round2_composite": "TrialSpace, re-ranked by MatchEval's composite"}
 WORKFLOW_TEXT = {"patient_centric": "Patient-centric", "trial_centric": "Trial-centric"}
 #: Workup adapters evaluated from a local folder whose weights are those of a published adapter (``adapter_fingerprint``
 #: of ``training.decision_lora``, the SHA-256 of the adapter's files).
@@ -180,19 +190,33 @@ def methods(ctx) -> list[str]:
                      f"{_n(sc.get('labeled_pairs'))} pairs ({_n(sc.get('spaces'))} distinct spaces), each with the "
                      "teacher's five match answers.")
     if any_stage:
+        pools = []
+        if trials:
+            pools.append(f"each query's TrialSpace top {_n(trials['identity'].get('candidates'))} for trials")
+        if spaces:
+            pools.append(f"each timepoint's TrialSpace top {_n(spaces['identity'].get('candidates'))} for guideline "
+                         "spaces")
         lines += ["- **Rankers:** *TrialSpace* orders candidates by similarity; *re-ranked by the composite* orders "
-                  "the same candidates by MatchEval's composite match score, as the app ranks them. Trial lists are "
-                  "each ranker's top 20; guideline-space lists their top 1 (the space the pipeline uses) and top 5.",
-                  "- **Retrieval metrics:** *precision at k*, the share of a list's top k candidates the teacher calls "
-                  "a reasonable consideration, averaged over queries; and the *mean teacher score* 0-6 of those "
+                  f"the same candidates ({' and '.join(pools)}) by MatchEval's composite match score, as the app "
+                  "ranks them, so both rankers choose from the same pool. Trial lists are each ranker's top 20; "
+                  "guideline-space lists their top 1 (the space the pipeline uses) and top 5.",
+                  "- **Retrieval metrics:** for each query, *precision at k* is the number of its top k candidates the "
+                  "teacher calls a reasonable consideration, divided by the number of those candidates the teacher "
+                  f"labeled{_short_text(trials, spaces)}; the *mean teacher score* 0-6 is the mean over the same "
                   "candidates (0 unless reasonable, else 1 + cancer type + burden + treatment history + 2 x "
-                  "biomarker, the teacher's own answers). 95% CIs by cluster bootstrap (patient-centric queries "
-                  "clustered by patient, trial-centric by trial), and the paired difference between the rankers.",
-                  "- **Decision metrics:** for each question, MatchEval's P(yes) against the teacher's yes or no: "
-                  "AUROC; the average precision (AUPRC) of the yes class and of the no class (scored by 1 - P(yes); "
-                  "for criteria lines the no class is *clearly fails*); Brier score; and expected calibration error "
-                  "(ECE) over 10 equal-mass bins of P(yes). 95% CIs by cluster bootstrap over patients (pooled rows) "
-                  "or queries (per-workflow rows)."]
+                  "biomarker, the teacher's own answers). Each is then averaged over the workflow's queries, each "
+                  "query counting once. Guideline-space precision at 1 counts every sampled timepoint, including "
+                  "those whose top space falls below the pipeline's match cutoff (no match). 95% CIs by cluster "
+                  "bootstrap (patient-centric queries clustered by patient, trial-centric by trial), and the paired "
+                  "difference between the rankers.",
+                  "- **Decision metrics:** for each question, MatchEval's P(yes) against the teacher's yes or no, over "
+                  "every labeled pair (or sampled criteria line): AUROC; the average precision (AUPRC) of the yes "
+                  "class and of the no class (scored by 1 - P(yes); for criteria lines the no class is *clearly "
+                  "fails*); Brier score; and expected calibration error (ECE) over 10 equal-mass bins of P(yes). A "
+                  "pair in both workflows' lists counts once in the pooled rows and once in each workflow's. 95% CIs "
+                  "by cluster bootstrap over patients (pooled rows) or queries (per-workflow rows)."]
+    if f.get(FIDELITY_RANKERS) and trials:
+        lines += _rankers_methods(f[FIDELITY_RANKERS], trials)
     if workup:
         ev = workup["evaluations"]
         m0 = ev[0]
@@ -204,8 +228,10 @@ def methods(ctx) -> list[str]:
             f"{_n(m0['per_question']['n'])} item questions. "
             + " and ".join(f"*{_adapter_name(m)}*" for m in ev)
             + " answered the same questions, one pass per note part. They are compared per question (P(done) for "
-            "an item in a note part against the language model's answer for it) and per decision point and item "
-            "(the highest P(done) over the item's note parts against the language model's item state), with "
+            "an item in a note part against the language model's readable answer for it; note parts too long for "
+            "MatchEval left out) and per decision point and item (the highest P(done) over the item's note parts "
+            "against *done* when any of the language model's readable answers for the item says done, else *not "
+            "done*), with "
             f"cutoff {m0.get('cutoff', '-')} for agreement, precision and recall.")
     if (ctx.get("summary") or {}).get("labeler_agreement"):
         lines.append("- **The guideline checks by MatchEval** (section 8.10) compare the adapters' item states and "
@@ -215,6 +241,22 @@ def methods(ctx) -> list[str]:
 
 
 # ------------------------------------------------------------------------------------------------- section 8.11
+
+
+def _short_text(*stages) -> str:
+    """How many queries' lists were short of k or held unlabeled candidates (none: say so)."""
+    from .report import _n
+
+    short = unlabeled = 0
+    for st in stages:
+        for key in ("retrieval", "retrieval_top1"):
+            for v in (((st or {}).get("metrics") or {}).get(key) or {}).get("table", {}).values():
+                short += int(v.get("queries_with_fewer_than_top") or 0)
+                unlabeled += int(v.get("unlabeled_pairs") or 0)
+    if not (short or unlabeled):
+        return " (here always k: every query had at least k candidates and every one was labeled)"
+    return (f" (fewer than k for {_n(short)} query lists shorter than k and where {_n(unlabeled)} candidates had no "
+            "readable label)")
 
 
 def _retrieval_table(block) -> list[str]:
@@ -254,19 +296,27 @@ def _decision_table(block) -> list[str]:
                    "ECE"], rows)
 
 
-def _trial_results(t) -> list[str]:
+def _trial_results(t, rankers=None) -> list[str]:
     from .report import _n, _table
 
     m, c = t["metrics"], t["content"]
     lines = ["**Trial matching.** "
-             f"{_n(c.get('patient_centric_queries'))} patient-centric and {_n(c.get('trial_centric_queries'))} "
-             f"trial-centric queries; {_n(c.get('labeled_pairs'))} labeled candidate pairs; "
-             f"{_n(c.get('criteria_lines_scored'))} labeled criteria lines.", "",
-             "*Retrieval* (the teacher's judgment of each ranker's top 20):", ""]
-    lines += _retrieval_table(m.get("retrieval") or {})
-    paired = _paired(m.get("retrieval") or {})
-    if paired:
-        lines += [f"Re-ranked by the composite minus TrialSpace, paired by query: {paired}.", ""]
+             f"{_n(c.get('patient_centric_queries'))} patient-centric queries (one sampled timepoint per patient, "
+             f"each ranking the cohorts open that day) and {_n(c.get('trial_centric_queries'))} trial-centric queries "
+             "(one sampled cohort and calendar year each, ranking the patients qualifying for it); "
+             f"{_n(c.get('labeled_pairs'))} candidate (patient timepoint, cohort) pairs with the teacher's five match "
+             f"answers; {_n(c.get('criteria_lines_scored'))} criteria lines with the teacher's per-criterion answer.",
+             ""]
+    if rankers:
+        lines += _rankers_results(rankers)
+    else:
+        lines += ["*Retrieval* (the teacher's judgment of each ranker's top 20; each cell is the mean over the "
+                  "workflow's queries of the share of a query's top 20 candidates the teacher calls a reasonable "
+                  "consideration):", ""]
+        lines += _retrieval_table(m.get("retrieval") or {})
+        paired = _paired(m.get("retrieval") or {})
+        if paired:
+            lines += [f"Re-ranked by the composite minus TrialSpace, paired by query: {paired}.", ""]
     dec = m.get("decision") or {}
     if dec.get("pooled"):
         lines += ["*MatchEval against the teacher, every labeled pair* (both workflows pooled; per-criterion rows over "
@@ -274,9 +324,14 @@ def _trial_results(t) -> list[str]:
         lines += _decision_table(dec["pooled"])
         flows = [w for w in WORKFLOW_TEXT if dec.get(w)]
         if flows:
-            lines += ["*AUROC by workflow:*", ""]
-            lines += _table(["Question", *[f"{WORKFLOW_TEXT[w]} (95% CI)" for w in flows]],
-                            [(_question(k), *[_ci((dec[w].get(k) or {}).get("auroc")) for w in flows])
+            both = sum((dec[w].get("reasonableness") or {}).get("n") or 0 for w in flows) - \
+                ((dec["pooled"].get("reasonableness") or {}).get("n") or 0)
+            lines += ["*AUROC by workflow* (each workflow's labeled pairs, or sampled criteria lines; the "
+                      f"{_n(both)} pairs in both workflows' lists are in both columns):", ""]
+            heads = [h for w in flows for h in (f"{WORKFLOW_TEXT[w]} pairs (lines)", f"{WORKFLOW_TEXT[w]} AUROC (95% CI)")]
+            lines += _table(["Question", *heads],
+                            [(_question(k), *[cell for w in flows for cell in
+                                              (_n((dec[w].get(k) or {}).get("n")), _ci((dec[w].get(k) or {}).get("auroc")))])
                              for k in dec["pooled"]])
     return lines
 
@@ -285,10 +340,11 @@ def _guideline_results(g) -> list[str]:
     from .report import _n
 
     m, c = g["metrics"], g["content"]
-    lines = [f"**Guideline-space matching.** {_n(c.get('timepoints'))} timepoints, {_n(c.get('labeled_pairs'))} "
-             f"labeled pairs. The space the pipeline uses (composite top 1) is one the teacher calls a reasonable "
-             f"consideration for {_n(c.get('top_space_teacher_reasonable'))} of {_n(c.get('top_space_labeled'))} "
-             "timepoints.", ""]
+    lines = [f"**Guideline-space matching.** {_n(c.get('timepoints'))} sampled timepoints (the queries), "
+             f"{_n(c.get('labeled_pairs'))} labeled (timepoint, space) pairs. The space the pipeline uses (composite "
+             f"top 1) is one the teacher calls a reasonable consideration for {_n(c.get('top_space_teacher_reasonable'))} "
+             f"of {_n(c.get('top_space_labeled'))} timepoints, counting those where the pipeline reports no match.",
+             ""]
     for key in ("retrieval_top1", "retrieval"):
         block = m.get(key)
         if block:
@@ -304,8 +360,8 @@ def _guideline_results(g) -> list[str]:
     return lines
 
 
-def _workup_results(w) -> list[str]:
-    from .report import _n, _table
+def _workup_results(w, summary=None) -> list[str]:
+    from .report import _n, _pct, _table
 
     rows = []
     for level, title in (("per_question", "Item in a note part"), ("per_patient_item", "Item at a decision point")):
@@ -316,10 +372,23 @@ def _workup_results(w) -> list[str]:
             rows.append((title, _adapter_name(m), _n(v.get("n")), _v(v["positives"] / v["n"] if v.get("n") else None),
                          _v(v.get("auroc")), _v(v.get("average_precision")), _v(v.get("agreement")),
                          _v(v.get("precision")), _v(v.get("recall"))))
-    lines = ["**Workup adapter against the workup stage's language model** (every labeled note part; agreement, "
-             f"precision and recall at P(done) >= {w['evaluations'][0].get('cutoff', '-')}):", ""]
-    return lines + _table(["Comparison", "Model", "Questions", "LLM done", "AUROC", "Average precision", "Agreement",
-                           "Precision", "Recall"], rows)
+    lines = ["**Workup adapter against the workup stage's language model** (every labeled note part; *LLM done*: "
+             "the share of the questions the language model answered done; agreement, precision (of the questions the "
+             "model calls done, the share the language model calls done) and recall (the reverse) at P(done) >= "
+             f"{w['evaluations'][0].get('cutoff', '-')}):", ""]
+    lines += _table(["Comparison", "Model", "Questions", "LLM done", "AUROC", "Average precision", "Agreement",
+                     "Precision", "Recall"], rows)
+    items = (w["evaluations"][-1].get("per_patient_item") or {}).get("n")
+    wk = (summary or {}).get("workup") or {}
+    agree = ((summary or {}).get("labeler_agreement") or {}).get("workup") or {}
+    if items and wk.get("items"):
+        lines += [f"*Item at a decision point* counts the {_n(items)} of the {_n(wk['items'])} checked items with at "
+                  "least one readable note-part answer. An item whose readable answers all say not done is *not "
+                  "done* here even when another note part's answer could not be read, the state the workup stage "
+                  f"calls *unknown* ({_n(wk.get('unknown'))} items). Section 8.10 leaves the unknown items out "
+                  f"({_n(agree.get('n'))} items), so its agreement ({_pct(agree.get('agreement'))}) differs slightly "
+                  "from this table's.", ""]
+    return lines
 
 
 def results(ctx) -> list[str]:
@@ -331,12 +400,163 @@ def results(ctx) -> list[str]:
              "the average precisions are threshold-free; the guideline checks by MatchEval against the language "
              "model are in section 8.10.", ""]
     if f.get(FIDELITY_TRIALS):
-        lines += _trial_results(f[FIDELITY_TRIALS])
+        lines += _trial_results(f[FIDELITY_TRIALS], f.get(FIDELITY_RANKERS))
     if f.get(FIDELITY_GUIDELINES):
         lines += _guideline_results(f[FIDELITY_GUIDELINES])
     if f.get("workup_adapter"):
-        lines += _workup_results(f["workup_adapter"])
+        lines += _workup_results(f["workup_adapter"], ctx.get("summary"))
     return lines
+
+
+# ------------------------------------------------------------------------------------------------- four rankers
+
+#: What a query and a candidate are in each workflow (the denominators of the four-ranker tables).
+UNIT_TEXT = {"patient_centric": ("sampled timepoints (one per sampled patient)", "the cohorts open at DFCI that day"),
+             "trial_centric": ("sampled (cohort, calendar year) pairs", "the patients qualifying for the cohort that "
+                                                                         "year, each at one timepoint")}
+
+
+def _rankers_methods(r, trials) -> list[str]:
+    from .report import _n
+
+    m = r["metrics"]
+    ret, c, lab = m.get("retrieval") or {}, m.get("counts") or {}, m.get("labels") or {}
+    model, revision = (m.get("embedder") or ["-", "-"])[:2]
+    top, k_map, cand = ret.get("top"), ret.get("map_k"), m.get("candidates")
+    ks = ", ".join(str(k) for k in ret.get("ks") or [])
+    pc, tc = _n(c.get("patient_centric_queries")), _n(c.get("trial_centric_queries"))
+    return [
+        f"- **Four rankers on the same queries** (stage `fidelity_rankers`): each of the {pc} patient-centric and {tc} "
+        f"trial-centric queries above is ranked four ways. (1) *EmbeddingGemma 2*: `{model}` at revision "
+        f"{str(revision)[:8]} as released, the model TrialSpace was fine-tuned from, encoded exactly as TrialSpace is "
+        "(the same prompts, input fitting and encoder settings; only the weights differ), with its own candidates: "
+        "for a patient-centric query the cohorts open that day, and for a trial-centric query each qualifying "
+        "patient's most similar qualifying timepoint by its own similarity. (2) *TrialSpace*, similarity order. "
+        f"(3) *TrialSpace, re-ranked by P(reasonable)*: TrialSpace's top {cand} re-ordered by MatchEval's "
+        "probability that the pair is a reasonable consideration. (4) *TrialSpace, re-ranked by the composite*: the "
+        f"same {cand} re-ordered by MatchEval's composite match score (as the app ranks them). Every pair in any "
+        f"ranker's top {top} has the teacher's five match answers: the labels above cover TrialSpace's top {cand} "
+        f"(and so rankers 2-4), and {_n(c.get('new_pairs_labeled'))} more pairs, those of EmbeddingGemma's top "
+        f"{top} lists that TrialSpace's top {cand} lacked, were labeled with the same labeler and prompts (served "
+        f"by `{lab.get('teacher', '-')}`). {_n(c.get('agreement_pairs'))} of the earlier labeled pairs, drawn at "
+        "random (seeded), were labeled again in the same run, to measure how far the two labelings agree (8.11).",
+        "- **Ranking metrics** (four rankers): a candidate is *relevant* when the teacher calls the pair a reasonable "
+        "consideration. Each metric is computed for each query, then averaged over the workflow's queries, each "
+        f"query counting once: the {pc} sampled timepoints (patient-centric) or the {tc} sampled cohort-years "
+        f"(trial-centric). *P@k* (k = {ks}): the number of relevant candidates among the query's top k, divided by k "
+        "(by the list's length for a trial-centric query with fewer than k qualifying patients). "
+        f"*AP@{k_map}*: the precision at each rank from 1 to {k_map} that holds a relevant candidate, summed, and "
+        f"divided by the most relevant candidates the query's top {k_map} could hold, min({k_map}, R), where R is the "
+        "number of distinct relevant candidates among every pair judged for that query (the union of the four "
+        f"rankers' lists: TrialSpace's top {cand} and EmbeddingGemma's top {top}; pooled relevance, as in TREC "
+        f"evaluations). *MAP@{k_map}*: the mean of AP@{k_map} over the queries with at least one relevant "
+        "candidate (R >= 1); queries with none are counted in the tables and left out of MAP, but are in P@k (as 0 "
+        "for every ranker). In the trial-centric workflow a candidate is a patient: R counts the patients with any "
+        f"relevant judged timepoint for the query. The *mean teacher score* (0-6) is over the top {top}. 95% CIs by "
+        "cluster bootstrap (patient-centric queries clustered by patient, trial-centric by trial); differences "
+        "between rankers are paired by query.",
+    ]
+
+
+def _diff(diffs, workflow, metric, first, second, digits=3) -> str:
+    v = diffs.get(f"{workflow}/{metric}/{first}-minus-{second}") or {}
+    if v.get("mean") is None:
+        return "-"
+    return f"{v['mean']:+.{digits}f} ({v['low']:+.{digits}f} to {v['high']:+.{digits}f})"
+
+
+def _rankers_results(r) -> list[str]:
+    from .report import _n, _table
+
+    m = r["metrics"]
+    ret = m.get("retrieval") or {}
+    ks, k_map, top = ret.get("ks") or [], ret.get("map_k"), ret.get("top")
+    names = m.get("rankers") or []
+    lines = [f"*Retrieval by four rankers* (section 4.7). Each cell is a mean over the workflow's queries, with its "
+             f"95% CI: P@k over every query; MAP@{k_map} over the queries with at least one relevant candidate among "
+             f"the pairs judged for them (column \"Queries in MAP\"); the mean teacher score (0-6) over each query's "
+             f"top {top}.", ""]
+    for workflow in WORKFLOW_TEXT:
+        cells = [(n, (ret.get("table") or {}).get(f"{workflow}/{n}")) for n in names]
+        cells = [(n, v) for n, v in cells if v]
+        if not cells:
+            continue
+        first = cells[0][1]
+        query, candidate = UNIT_TEXT[workflow]
+        short = first.get("queries_shorter_than_top") or 0
+        note = (f"; {_n(short)} had fewer than {top} qualifying patients (a shorter list for every ranker)"
+                if short and workflow == "trial_centric" else "")
+        lines += [f"{WORKFLOW_TEXT[workflow]}: {_n(first['queries'])} queries, {query}; candidates are {candidate}. "
+                  f"{_n(first.get('queries_without_relevant'))} of the {_n(first['queries'])} queries had no relevant "
+                  f"candidate among their judged pairs{note}.", ""]
+        rows = [(RANKER_TEXT.get(n, n), _n(v["queries"]), *[_ci(v.get(f"p_at_{k}"), key="mean") for k in ks],
+                 _n((v.get("ap") or {}).get("n")), _ci(v.get("ap"), key="mean"), _ci(v.get("mean_score"), 2, key="mean"))
+                for n, v in cells]
+        lines += _table(["Ranker", "Queries", *[f"P@{k}" for k in ks], "Queries in MAP", f"MAP@{k_map}",
+                         f"Mean teacher score, top {top}"], rows)
+    if len(names) == 4:
+        a, b, c, d = names
+        diffs = ret.get("paired_differences") or {}
+        for workflow in WORKFLOW_TEXT:
+            if not any(k.startswith(workflow + "/") for k in diffs):
+                continue
+            lines.append(
+                f"{WORKFLOW_TEXT[workflow]}, differences paired by query (P@{top} over all queries; MAP@{k_map} over "
+                f"those with a relevant candidate): TrialSpace minus EmbeddingGemma 2 (the fine-tuning) P@{top} "
+                f"{_diff(diffs, workflow, f'p_at_{top}', b, a)}, MAP@{k_map} {_diff(diffs, workflow, 'ap', b, a)}; "
+                f"re-ranked by the composite minus TrialSpace P@{top} {_diff(diffs, workflow, f'p_at_{top}', d, b)}, "
+                f"MAP@{k_map} {_diff(diffs, workflow, 'ap', d, b)}; re-ranked by P(reasonable) minus TrialSpace "
+                f"P@{top} {_diff(diffs, workflow, f'p_at_{top}', c, b)}, MAP@{k_map} "
+                f"{_diff(diffs, workflow, 'ap', c, b)}; the composite minus P(reasonable) P@{top} "
+                f"{_diff(diffs, workflow, f'p_at_{top}', d, c)}.")
+            lines.append("")
+    ag, lab = m.get("agreement") or {}, m.get("labels") or {}
+    q = (ag.get("questions") or {}).get("reasonableness") or {}
+    if ag.get("pairs") and q.get("agreement") is not None:
+        lines += [f"*The two labelings of the same pairs:* of the {_n(ag['pairs'])} earlier labeled pairs labeled again "
+                  f"(served by `{lab.get('teacher', '-')}`; the earlier labels' settings name "
+                  f"`{lab.get('existing_teacher', '-')}`), the reasonable-consideration answer was the same for "
+                  f"{q['agreement']:.1%} of the pairs (Cohen's kappa {q['kappa']:.2f}; yes for {_n(q.get('yes_first'))} "
+                  f"of the {_n(ag['pairs'])} the first time and {_n(q.get('yes_second'))} the second), and the 0-6 score "
+                  f"the same for {ag['same_score']:.1%} (mean change {ag['mean_score_difference']:+.2f}).", ""]
+    return lines
+
+
+def _rankers_key(r) -> str:
+    m = r["metrics"]
+    ret = m.get("retrieval") or {}
+    table, top, k_map = ret.get("table") or {}, ret.get("top"), ret.get("map_k")
+    names = m.get("rankers") or []
+    if len(names) != 4:
+        return ""
+    a, b, _, d = names
+
+    def cell(workflow, ranker, metric):
+        v = ((table.get(f"{workflow}/{ranker}") or {}).get(metric) or {}).get("mean")
+        return _v(v)
+
+    parts = []
+    for workflow, query in (("patient_centric", "sampled timepoints"), ("trial_centric", "sampled cohort-years")):
+        n = (table.get(f"{workflow}/{b}") or {}).get("queries")
+        if n:
+            parts.append(f"{WORKFLOW_TEXT[workflow].lower()} ({n:,} {query}) P@{top} {cell(workflow, a, f'p_at_{top}')} "
+                         f"/ {cell(workflow, b, f'p_at_{top}')} / {cell(workflow, d, f'p_at_{top}')} and MAP@{k_map} "
+                         f"{cell(workflow, a, 'ap')} / {cell(workflow, b, 'ap')} / {cell(workflow, d, 'ap')}")
+    return ("Ranking against the teacher's reasonable-consideration answers, base EmbeddingGemma 2 / TrialSpace / "
+            "TrialSpace re-ranked by MatchEval's composite: " + "; ".join(parts) + ".")
+
+
+def _rankers_caveat(r) -> str:
+    m = r["metrics"]
+    lab, ag = m.get("labels") or {}, m.get("agreement") or {}
+    q = (ag.get("questions") or {}).get("reasonableness") or {}
+    agreed = f"; on {ag['pairs']:,} pairs labeled both ways the reasonable-consideration answers agreed for " \
+             f"{q['agreement']:.1%}" if ag.get("pairs") and q.get("agreement") is not None else ""
+    return ("- In the four-ranker comparison (section 8.11), the labels of the pairs only EmbeddingGemma 2 found were "
+            f"served by `{lab.get('teacher', '-')}`, those of TrialSpace's candidates by the earlier labeling (its "
+            f"settings name `{lab.get('existing_teacher', '-')}`; see also the run note on serving){agreed}. "
+            "Relevance is pooled over the four rankers' lists, so R and MAP count only the relevant candidates some "
+            "ranker found, not every relevant cohort or patient.")
 
 
 # ------------------------------------------------------------------------------------------------- key results
@@ -347,38 +567,54 @@ def key_results(ctx) -> list[str]:
     parts = []
     t, g, w = f.get(FIDELITY_TRIALS), f.get(FIDELITY_GUIDELINES), f.get("workup_adapter")
 
+    from .report import _n
+
+    def cell(block, key):
+        return (((block or {}).get("metrics") or {}).get("decision") or {}).get("pooled", {}).get(key, {})
+
     def auroc(block, key):
-        return _val((((block or {}).get("metrics") or {}).get("decision") or {}).get("pooled", {}).get(key, {})
-                    .get("auroc"))
+        return _val(cell(block, key).get("auroc"))
 
     if t:
-        parts.append(f"MatchEval's reasonable-consideration AUROC {auroc(t, 'reasonableness')} on trial candidates "
-                     f"(per-criterion lines {auroc(t, 'criterion (all lines)')})")
+        parts.append(f"MatchEval's reasonable-consideration AUROC {auroc(t, 'reasonableness')} on "
+                     f"{_n(cell(t, 'reasonableness').get('n'))} labeled trial candidate pairs (per-criterion: "
+                     f"{auroc(t, 'criterion (all lines)')} on {_n(cell(t, 'criterion (all lines)').get('n'))} "
+                     "sampled criteria lines)")
     if g:
-        parts.append(f"{auroc(g, 'reasonableness')} on NCCN spaces")
+        parts.append(f"{auroc(g, 'reasonableness')} on {_n(cell(g, 'reasonableness').get('n'))} labeled "
+                     "(timepoint, NCCN space) pairs")
     if w:
         ev = {m.get("adapter") is not None: m for m in w["evaluations"]}
         if True in ev:
             base = f" ({_v(ev[False]['per_question']['auroc'])} without it)" if False in ev else ""
-            parts.append(f"the workup adapter's AUROC per note question {_v(ev[True]['per_question']['auroc'])}{base}")
+            parts.append(f"the workup adapter's AUROC {_v(ev[True]['per_question']['auroc'])}{base} on "
+                         f"{_n(ev[True]['per_question'].get('n'))} (note part, item) questions")
     if not parts:
         return []
     line = "- **Distillation fidelity** (the trained models against their teacher on this run's candidates, section " \
            "8.11): " + "; ".join(parts) + "."
-    if t:
+    r = f.get(FIDELITY_RANKERS)
+    if r:
+        line += " " + _rankers_key(r)
+    elif t:
         table = ((t["metrics"].get("retrieval") or {}).get("table") or {})
         a, b = (table.get("patient_centric/trialspace_round2") or {}), \
             (table.get("patient_centric/trialspace_round2_composite") or {})
         if a and b:
             line += (f" Re-ranking by the composite raised the teacher's precision at 20 from "
                      f"{_v(a['precision_at_top']['mean'])} to {_v(b['precision_at_top']['mean'])} (patient-centric "
-                     "trial lists).")
+                     f"trial lists: the mean over {a.get('queries', '-'):,} sampled timepoints of the share of each "
+                     "one's top 20 cohorts the teacher calls a reasonable consideration).")
     return [line]
 
 
 def caveats(ctx) -> list[str]:
-    if not ctx.get("fidelity"):
+    f = ctx.get("fidelity")
+    if not f:
         return []
-    return ["- Distillation fidelity is agreement with the teacher language model, one model's reading of the "
-            "summaries and notes, not accuracy against clinicians; where the teacher errs, a faithful model errs "
-            "with it."]
+    out = ["- Distillation fidelity is agreement with the teacher language model, one model's reading of the "
+           "summaries and notes, not accuracy against clinicians; where the teacher errs, a faithful model errs "
+           "with it."]
+    if f.get(FIDELITY_RANKERS):
+        out.append(_rankers_caveat(f[FIDELITY_RANKERS]))
+    return out

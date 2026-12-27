@@ -46,7 +46,7 @@ VERDICT_TEXT = {
 MODEL_TEXT = {
     "demographics": "Covariates (all assessable timepoints)",
     "demographics_guideline": "Covariates and the matched guideline (timepoints with a matched space)",
-    "decision_points": "Covariates, decision points only (one row per treatment start)",
+    "decision_points": "Covariates, decision points only (one row per decision point)",
 }
 WORKUP_MODEL_TEXT = {
     "demographics": "Covariates",
@@ -73,7 +73,7 @@ def _model_name(identity) -> str:
 
 
 def pipeline(ctx) -> list[str]:
-    from .report import _content, _identity, _n, _num, _rate
+    from .report import _content, _identity, _n, _num
 
     if not (_has(ctx, "treatment_concordance") or _has(ctx, "workup")):
         return []
@@ -102,9 +102,9 @@ def pipeline(ctx) -> list[str]:
              "and they are re-ranked by its composite match score (P(reasonable) x (1 + P(cancer type) + P(burden) + "
              "P(treatment history) + 2 P(biomarker)) / 6; ties by similarity). The top one is the timepoint's space, "
              f"or *no match* when its P(reasonable) < {gi.get('min_reasonableness', '-')}: "
-             f"{_rate(gc.get('new_tx_timepoints_matched'), gc.get('new_tx_timepoints'))} of these timepoints had a "
-             f"matched space. Over all {_n(gc.get('timepoints'))} timepoints the guidelines stage scored (these and "
-             "a distillation-fidelity sample), the matched spaces were "
+             f"{_n(gc.get('new_tx_timepoints_matched'))} of these {_n(gc.get('new_tx_timepoints'))} timepoints "
+             f"({_share(gc.get('new_tx_timepoints_matched'), gc.get('new_tx_timepoints'))}) had a matched space. Over all {_n(gc.get('timepoints'))} timepoints the guidelines stage scored "
+             f"{_scored_text(gc)}, the matched spaces were "
              f"{_n(gc.get('matched_spaces'))} distinct spaces of {_n(gc.get('matched_diseases'))} guidelines.",
              f"- **Workup check (decision points):** the matched space's recommended workup items (without history and "
              "physical items) were checked against the patient's clinical notes, imaging reports and pathology reports "
@@ -113,7 +113,8 @@ def pipeline(ctx) -> list[str]:
              "note (or one part of a long note) at a time and answered, for each item, whether the note documents it "
              "as done. An item is *done* when any note documents it, *not done* when every note was read and none "
              "does, and *unknown* when a note's answer could not be read and none says done. A median of "
-             f"{_num(wc.get('median_note_units'))} note parts were read per decision point.",
+             f"{_num(wc.get('median_note_units'))} note parts were read per checked decision point "
+             f"({_n(wc.get('decision_points_checked'))} checked; section 8.9).",
              f"- **Treatment check (timepoints):** the treatment started is the antineoplastic agents first given in "
              f"the {window} days after the timepoint (section 5.1), in order of first administration, plus \"started "
              "on a clinical trial\" when a trial registration, trial treatment start or research plan started then "
@@ -122,6 +123,23 @@ def pipeline(ctx) -> list[str]:
              "summary to judge the options' conditions, and returned a verdict and the options it matched "
              "(section 5.3)."]
     return lines + _dm_pipeline(ctx) + [""]
+
+
+def _share(a, b) -> str:
+    from .report import _pct
+
+    return _pct(a / b) if a is not None and b else "-"
+
+
+def _scored_text(gc) -> str:
+    """``(the N timepoints followed by a new treatment start and the M of the fidelity sample, K in both)``."""
+    total, new_tx, fid = (gc.get(k) for k in ("timepoints", "new_tx_timepoints", "fidelity_timepoints"))
+    if None in (total, new_tx, fid):
+        return "(these and a distillation-fidelity sample)"
+    from .report import _n
+
+    return (f"(the {_n(new_tx)} followed by a new treatment start and the {_n(fid)} of the distillation-fidelity "
+            f"sample, {_n(new_tx + fid - total)} of them in both)")
 
 
 def _adapter(identity) -> str:
@@ -214,8 +232,8 @@ def methods(ctx) -> list[str]:
                   "cluster-robust standard errors clustered by patient. The same model adjusted for the matched "
                   f"guideline (guidelines with fewer than {MIN_GUIDELINE_TIMEPOINTS} assessable timepoints pooled as "
                   "one; timepoints without a matched space left out), and the covariates-only model at decision "
-                  "points (one row per treatment start). Its stability rule counts the rarest category's timepoints "
-                  "per parameter of one equation."]
+                  "points (one row per decision point, so a treatment start counts once). Its stability rule counts "
+                  "the rarest category's rows per parameter of one equation."]
     if _has(ctx, "workup"):
         lines += ["- **Workup (8.9):** items done and mean completion, overall, by year, by guideline and by covariate. "
                   "A logistic regression of an item being documented done (items of unknown state left out) on all "
@@ -236,7 +254,7 @@ def methods(ctx) -> list[str]:
 
 
 def key_results(ctx) -> list[str]:
-    from .report import _n, _pct
+    from .report import _n, _of, _pct
 
     lines = []
     s = ctx["summary"].get("treatment_concordance")
@@ -244,41 +262,47 @@ def key_results(ctx) -> list[str]:
         n = s["assessable"]
         parts = ", ".join(f"{CATEGORY_TEXT[c][0].lower()} {_pct(s[c]['share'])}" for c in TREATMENT_CATEGORIES)
         wt = s["without_trial"]
-        lines.append(f"- **Treatment concordance with the matched NCCN space** ({_n(n)} assessable timepoints followed "
-                     f"by a new treatment within {d.NEW_TREATMENT_DAYS} days, {_n(s['assessable_patients'])} patients): "
-                     f"{parts}. Without a trial start ({_n(wt['assessable'])}): "
+        lines.append(f"- **Treatment concordance with the matched NCCN space** ({_n(n)} assessable of the "
+                     f"{_n(s['timepoints'])} timepoints followed by a new treatment within {d.NEW_TREATMENT_DAYS} days, "
+                     f"{_n(s['assessable_patients'])} patients; shares of the {_n(n)}): {parts}. Of the "
+                     f"{_n(wt['assessable'])} assessable timepoints without a trial start: "
                      + ", ".join(f"{CATEGORY_TEXT[c][0].lower()} {_pct(wt[c]['share'])}"
                                  for c in TREATMENT_CATEGORIES if c != "clinical_trial") + ".")
     w = ctx["summary"].get("workup")
     if w:
-        lines.append(f"- **Workup before treatment decisions** ({_n(w['decision_points'])} decision points with a "
-                     f"matched space, {_n(w['patients'])} patients): {_pct(w['fraction_done'])} of recommended items "
-                     f"documented as done; mean completion {_pct(w['mean_completion'])}; every item done at "
-                     f"{_n(w['all_done'])} decision points.")
+        known = w["done"] + w["not_done"]
+        lines.append(f"- **Workup before treatment decisions** ({_n(w['decision_points'])} decision points checked "
+                     f"of the {_n(w['decision_points_total'])}, {_n(w['patients'])} patients; section 8.9): "
+                     f"{_of(w['done'], known)} recommended items with a known state documented as done "
+                     f"({_n(w['unknown'])} more unknown); mean completion per decision point "
+                     f"{_pct(w['mean_completion'])}; every item done at {_of(w['all_done'], w['decision_points'])} "
+                     "decision points.")
     return lines + _dm_key_results(ctx)
 
 
 def _dm_key_results(ctx) -> list[str]:
-    from .report import _num, _pct
+    from .report import _n, _num, _pct
 
     a = ctx["summary"].get("labeler_agreement") or {}
     parts = []
     s = ctx["summary"].get("treatment_concordance_dm")
     if s:
-        parts.append("treatment " + ", ".join(f"{CATEGORY_TEXT[c][0].lower()} {_pct(s[c]['share'])}"
-                                              for c in TREATMENT_CATEGORIES))
+        parts.append(f"treatment (shares of its {_n(s['assessable'])} assessable timepoints) "
+                     + ", ".join(f"{CATEGORY_TEXT[c][0].lower()} {_pct(s[c]['share'])}" for c in TREATMENT_CATEGORIES))
         t = a.get("treatment")
         if t:
-            parts[-1] += (f" (category agreement with the language model {_pct(t['categories']['agreement'])}, kappa "
-                          f"{_num(t['categories']['kappa'], 2)}; without a trial start "
-                          f"{_pct(t['categories_without_trial']['agreement'])}, kappa "
-                          f"{_num(t['categories_without_trial']['kappa'], 2)})")
+            c, ct = t["categories"], t["categories_without_trial"]
+            parts[-1] += (f" (category agreement with the language model on the {_n(c['n'])} timepoints both could "
+                          f"assess {_pct(c['agreement'])}, kappa {_num(c['kappa'], 2)}; on the {_n(ct['n'])} of them "
+                          f"without a trial start {_pct(ct['agreement'])}, kappa {_num(ct['kappa'], 2)})")
     w = ctx["summary"].get("workup_dm")
     if w:
-        parts.append(f"workup items done {_pct(w['fraction_done'])}, mean completion {_pct(w['mean_completion'])}")
+        parts.append(f"workup items done {_pct(w['fraction_done'])} (of all {_n(w['items'])} items; the adapter "
+                     f"leaves none unknown), mean completion {_pct(w['mean_completion'])}")
         k = a.get("workup")
         if k:
-            parts[-1] += (f" (item agreement {_pct(k['agreement'])}, kappa {_num(k['kappa'], 2)})")
+            parts[-1] += (f" (item agreement on the {_n(k['n'])} items the language model settled "
+                          f"{_pct(k['agreement'])}, kappa {_num(k['kappa'], 2)})")
     if not parts:
         return []
     return ["- **The same checks by MatchEval with its trained adapters** (" + _adapters_text(ctx)
@@ -304,6 +328,7 @@ def _treatment_results(ctx) -> list[str]:
     from .report import (
         FACTOR_TEXT,
         _n,
+        _of,
         _pct,
         _rate,
         _sorted_levels,
@@ -317,45 +342,73 @@ def _treatment_results(ctx) -> list[str]:
     lines = ["### 8.8 Treatment concordance with the matched guideline space", "",
              f"{_n(s['timepoints'])} timepoints of {_n(s['patients'])} patients were followed by a new treatment within "
              f"{d.NEW_TREATMENT_DAYS} days; {_n(s['trial'])} by a trial start ({_n(s['trial_only'])} with no agent "
-             f"recorded). Assessable: {_n(n)} timepoints of {_n(s['assessable_patients'])} patients. Not assessable "
-             f"(no trial start): {_n(na['no_matched_space'])} without a matched space, "
-             f"{_n(na['space_without_options'])} whose space lists no treatment options, "
-             f"{_n(na['unreadable_answer'])} with an unreadable answer, {_n(na['too_vague'])} too vague.", ""]
+             f"recorded). Assessable: {_of(n, s['timepoints'])} timepoints, of {_n(s['assessable_patients'])} "
+             f"patients. Not assessable: {_n(s['timepoints'] - n)}, all without a trial start (a trial start is "
+             f"always assessable): {_not_assessable_text(na)}.", "",
+             f"*Timepoints* shares are of the {_n(n)} assessable timepoints. *Decision points* (the last timepoint "
+             f"before a treatment start, section 4.5) shares are of the {_n(dp.get('assessable'))} assessable decision points of the "
+             f"{_n(dp.get('total'))}" + (f"; not assessable: {_not_assessable_text(dp['not_assessable'])}"
+                                         if dp.get("not_assessable") else "") + ".", ""]
     rows = [(CATEGORY_TEXT[c][0], _rate(s[c]["timepoints"], n), _n(s[c]["patients"]),
              _rate(dp[c]["timepoints"], dp["assessable"])) for c in TREATMENT_CATEGORIES]
     rows.append(("Total", _n(n), _n(s["assessable_patients"]), _n(dp["assessable"])))
     lines += _table(["Category", "Timepoints (share)", "Patients with at least one", "Decision points (share)"], rows)
     wt = s["without_trial"]
-    lines += [f"Without a trial start ({_n(wt['assessable'])} timepoints): "
+    verdicts = s.get("verdicts") or {}
+    checked = sum(c["no_trial"] + c["trial"] for c in verdicts.values())
+    lines += [f"Without a trial start ({_n(wt['assessable'])} assessable timepoints, the shares' denominator): "
               + "; ".join(f"{CATEGORY_TEXT[c][0].lower()} {_rate(wt[c]['timepoints'], wt['assessable'])}"
                           for c in TREATMENT_CATEGORIES if c != "clinical_trial") + ".", "",
-              "**Verdicts** (checked timepoints; the clinical trial category takes precedence over the verdict):", ""]
-    verdicts = s.get("verdicts") or {}
+              f"**Verdicts** (the {_n(checked)} checked timepoints: those whose matched space lists treatment options, "
+              "with or without a trial start; the clinical trial category takes precedence over the verdict):", ""]
+    order = sorted(verdicts.items(), key=lambda kv: list(VERDICT_TEXT).index(kv[0]) if kv[0] in VERDICT_TEXT else 99)
     lines += _table(["Verdict", "No trial start", "Trial start"],
-                    [(VERDICT_TEXT.get(v, v), _n(c["no_trial"]), _n(c["trial"]))
-                     for v, c in sorted(verdicts.items(), key=lambda kv: list(VERDICT_TEXT).index(kv[0])
-                                        if kv[0] in VERDICT_TEXT else 99)])
+                    [(VERDICT_TEXT.get(v, v), _n(c["no_trial"]), _n(c["trial"])) for v, c in order]
+                    + [("Total", _n(sum(c["no_trial"] for c in verdicts.values())),
+                        _n(sum(c["trial"] for c in verdicts.values())))])
     heads = [CATEGORY_TEXT[c][0] for c in TREATMENT_CATEGORIES]
     by_year = s.get("by_year") or {}
     if by_year:
-        lines += ["**By year:**", ""]
-        lines += _table(["Year", "Assessable", *heads],
+        lines += ["**By year** (shares of each year's assessable timepoints):", ""]
+        lines += _table(["Year", "Assessable timepoints", *heads],
                         [(y, _n(v["assessable"]), *[_pct(v[c]["share"]) for c in TREATMENT_CATEGORIES])
                          for y, v in by_year.items()])
-    lines += [f"**By guideline** (assessable timepoints with a matched space; guidelines with fewer than "
-              f"{MIN_GUIDELINE_TIMEPOINTS} pooled as \"{OTHER_GUIDELINES}\"):", ""]
+    groups = s.get("by_guideline") or []
+    in_groups = sum(g["timepoints"] for g in groups)
+    lines += [f"**By guideline** ({_n(in_groups)} assessable timepoints with a matched space"
+              + (f"; the other {_n(n - in_groups)} assessable timepoints, trial starts without a matched space, are "
+                 "left out" if n > in_groups else "")
+              + f"; shares of each row's timepoints; guidelines with fewer than {MIN_GUIDELINE_TIMEPOINTS} assessable "
+              f"timepoints pooled as \"{OTHER_GUIDELINES}\"):", ""]
     lines += _table(["Guideline", "Timepoints", "Patients", *heads],
                     [(g["guideline"], _n(g["timepoints"]), _n(g["patients"]),
                       *[_pct(g[c] / g["timepoints"]) if g["timepoints"] else "-" for c in TREATMENT_CATEGORIES])
                      for g in s.get("by_guideline") or []])
     rates = ctx.get("concordance_rates")
     if rates is not None and len(rates):
-        lines += ["**By covariate** (assessable timepoints; count and share of each category):", ""]
+        lines += ["**By covariate** (assessable timepoints; count and share of each row's timepoints):", ""]
         lines += _table(["Factor", "Category", "Timepoints", "Patients", *heads],
                         [(FACTOR_TEXT.get(r.factor, (r.factor,))[0], r.level, _n(r.timepoints), _n(r.patients),
                           *[_rate(getattr(r, c), r.timepoints) for c in TREATMENT_CATEGORIES])
                          for r in _sorted_levels(rates).itertuples()])
     return lines + _mn_tables(ctx.get("concordance_models"), MODEL_TEXT)
+
+
+def _checked_text(s) -> str:
+    """`` (of the N checked)`` from the language model's verdict counts, or nothing."""
+    from .report import _n
+
+    verdicts = (s or {}).get("verdicts") or {}
+    checked = sum(c["no_trial"] + c["trial"] for c in verdicts.values())
+    return f" (of the {_n(checked)} checked)" if checked else ""
+
+
+def _not_assessable_text(na) -> str:
+    from .report import _n
+
+    return (f"{_n(na.get('no_matched_space'))} without a matched space, {_n(na.get('space_without_options'))} whose "
+            f"space lists no treatment options, {_n(na.get('unreadable_answer'))} with an unreadable answer, "
+            f"{_n(na.get('too_vague'))} too vague")
 
 
 def _mn_tables(models, titles, prefix="") -> list[str]:
@@ -375,7 +428,8 @@ def _mn_tables(models, titles, prefix="") -> list[str]:
             continue
         r0 = m.iloc[0]
         note = "" if bool(r0.stable) else f" **Unstable fit ({r0.unstable_because}): not interpretable.**"
-        lines += [f"**{prefix}Multinomial model: {title}.** n = {_n(r0.n)} timepoints, {_n(r0.patients)} patients; "
+        unit = "decision points" if label == "decision_points" else "timepoints"
+        lines += [f"**{prefix}Multinomial model: {title}.** n = {_n(r0.n)} {unit}, {_n(r0.patients)} patients; "
                   f"{_num(r0.events_per_parameter)} of the rarest category per parameter. RRR (95% CI) vs "
                   f"concordant.{note}", ""]
         terms = _covariate_terms(m)
@@ -395,26 +449,32 @@ def _workup_results(ctx) -> list[str]:
         FACTOR_TEXT,
         _n,
         _num,
+        _of,
         _pct,
         _sorted_levels,
         _table,
     )
 
     w = ctx["summary"]["workup"]
+    known = w["done"] + w["not_done"]
     lines = ["### 8.9 Workup documented before treatment decisions", "",
              f"{_n(w['decision_points_total'])} decision points of {_n(w['patients_total'])} patients; "
              f"{_n(w['matched'])} with a matched space; {_n(w['decision_points'])} checked ({_n(w['patients'])} "
-             f"patients; a median of {_num(w['median_items'])} recommended items each).", ""]
+             f"patients; a median of {_num(w['median_items'])} recommended items each)"
+             + (f". The other {_n(w['matched'] - w['decision_points'])} matched spaces recommend no workup item "
+                "beyond history and physical, or the patient had no note in the look-back window"
+                if w["matched"] > w["decision_points"] else "") + ". Every count below is of the checked decision "
+             "points and their items.", ""]
     lines += _table(["", "Value"], [
         ("Recommended items checked", _n(w["items"])),
         ("Done", _n(w["done"])), ("Not done", _n(w["not_done"])), ("Unknown", _n(w["unknown"])),
-        ("Items done (of done + not done)", _pct(w["fraction_done"])),
-        ("Completion per decision point, mean (median)", f"{_pct(w['mean_completion'])} "
-                                                          f"({_pct(w['median_completion'])})"),
-        ("Decision points with every item done", _n(w["all_done"]))])
+        ("Items done (of the items done or not done)", _of(w["done"], known)),
+        ("Completion per decision point (its done / (done + not done)), mean (median)",
+         f"{_pct(w['mean_completion'])} ({_pct(w['median_completion'])})"),
+        ("Decision points with every item done", _of(w["all_done"], w["decision_points"]))])
     by_year = w.get("by_year") or {}
     if by_year:
-        lines += ["**By year:**", ""]
+        lines += ["**By year** (checked decision points; items done of the items done or not done):", ""]
         lines += _table(["Year", "Decision points", "Items", "Items done", "Mean completion"],
                         [(y, _n(v["decision_points"]), _n(v["items"]), _pct(v["fraction_done"]),
                           _pct(v["mean_completion"])) for y, v in by_year.items()])
@@ -449,8 +509,8 @@ def _logit_tables(models, titles, prefix="") -> list[str]:
             continue
         r0 = m.iloc[0]
         note = "" if bool(r0.stable) else f" **Unstable fit ({r0.unstable_because}): not interpretable.**"
-        lines += [f"**{prefix}Logistic model of an item documented done: {title}.** n = {_n(r0.n)} items, "
-                  f"{_n(r0.patients)} patients.{note}", ""]
+        lines += [f"**{prefix}Logistic model of an item documented done: {title}.** n = {_n(r0.n)} items (the "
+                  f"checked decision points' items done or not done), {_n(r0.patients)} patients.{note}", ""]
         lines += _table(["Term", "OR (95% CI)", "p"],
                         [(_level_term(r.term), _ci(r), _p(r.p))
                          for r in _sorted_terms(_covariate_terms(m)).itertuples()])
@@ -458,7 +518,7 @@ def _logit_tables(models, titles, prefix="") -> list[str]:
 
 
 def _dm_results(ctx) -> list[str]:
-    from .report import _n, _num, _pct, _rate, _table
+    from .report import _n, _num, _of, _pct, _rate, _table
 
     s_llm, s_dm = ctx["summary"].get("treatment_concordance") or {}, ctx["summary"].get("treatment_concordance_dm")
     w_llm, w_dm = ctx["summary"].get("workup") or {}, ctx["summary"].get("workup_dm")
@@ -471,8 +531,10 @@ def _dm_results(ctx) -> list[str]:
              "not run on these checks here; for the workup check its answers on the same note parts are compared in "
              "section 8.11.", ""]
     if s_dm:
-        lines += [f"**Treatment concordance**, language model vs {treat} (assessable timepoints and shares; the "
-                  "clinical trial category comes from trial starts, the same for both):", ""]
+        lines += [f"**Treatment concordance**, language model vs {treat}, on the same "
+                  f"{_n(s_dm['timepoints'])} timepoints. Each column's shares are of its own assessable timepoints "
+                  "(they differ because each checker leaves different timepoints too vague or unreadable); the "
+                  "clinical trial category comes from trial starts, the same for both:", ""]
         rows = [(CATEGORY_TEXT[c][0], _rate(s_llm.get(c, {}).get("timepoints"), s_llm.get("assessable")),
                  _rate(s_dm[c]["timepoints"], s_dm["assessable"])) for c in TREATMENT_CATEGORIES]
         rows.append(("Assessable", _n(s_llm.get("assessable")), _n(s_dm["assessable"])))
@@ -484,8 +546,9 @@ def _dm_results(ctx) -> list[str]:
             c, ct, v = t["categories"], t["categories_without_trial"], t["verdicts"]
             lines += [f"Agreement: the category of {_n(c['n'])} timepoints both could assess, {_pct(c['agreement'])} "
                       f"(kappa {_num(c['kappa'], 2)}); of the {_n(ct['n'])} without a trial start, "
-                      f"{_pct(ct['agreement'])} (kappa {_num(ct['kappa'], 2)}). The verdict of {_n(v['n'])} timepoints "
-                      f"both checked, {_pct(v['agreement'])} (kappa {_num(v['kappa'], 2)}).", "",
+                      f"{_pct(ct['agreement'])} (kappa {_num(ct['kappa'], 2)}). The verdict of the {_n(v['n'])} timepoints "
+                      f"both checked with a readable answer{_checked_text(s_llm)}, {_pct(v['agreement'])} (kappa "
+                      f"{_num(v['kappa'], 2)}).", "",
                       f"*Categories, language model (rows) by {treat} (columns):*", ""]
             labels = [*TREATMENT_CATEGORIES, NOT_ASSESSABLE]
             text = {**{k: CATEGORY_TEXT[k][0] for k in TREATMENT_CATEGORIES}, NOT_ASSESSABLE: "Not assessable"}
@@ -495,26 +558,36 @@ def _dm_results(ctx) -> list[str]:
         lines += _mn_tables(ctx.get("concordance_dm_models"), {"demographics": MODEL_TEXT["demographics"]},
                             f"{treat}, categories. ")
     if w_dm:
-        lines += [f"**Workup documented**, language model vs {workup} (checked decision points):", ""]
+        llm_known = w_llm.get("done", 0) + w_llm.get("not_done", 0)
+        dm_known = w_dm["done"] + w_dm["not_done"]
+        lines += [f"**Workup documented**, language model vs {workup}, on the same {_n(w_dm['decision_points'])} "
+                  f"checked decision points and {_n(w_dm['items'])} items. *Items done* is of each checker's own "
+                  "settled items (done or not done); the language model leaves an item unknown when a note's answer "
+                  "could not be read, the adapter never does:", ""]
         lines += _table(["", "Language model", workup], [
-            ("Items settled (done or not done)", _n(w_llm.get("done", 0) + w_llm.get("not_done", 0)),
-             _n(w_dm["done"] + w_dm["not_done"])),
-            ("Items done", _pct(w_llm.get("fraction_done")), _pct(w_dm["fraction_done"])),
+            ("Items settled (done or not done)", _n(llm_known), _n(dm_known)),
+            ("Items done", _of(w_llm.get("done"), llm_known), _of(w_dm["done"], dm_known)),
             ("Completion per decision point, mean (median)",
              f"{_pct(w_llm.get('mean_completion'))} ({_pct(w_llm.get('median_completion'))})",
              f"{_pct(w_dm['mean_completion'])} ({_pct(w_dm['median_completion'])})"),
-            ("Decision points with every item done", _n(w_llm.get("all_done")), _n(w_dm["all_done"]))])
+            ("Decision points with every item done", _of(w_llm.get("all_done"), w_llm.get("decision_points")),
+             _of(w_dm["all_done"], w_dm["decision_points"]))])
         k = a.get("workup")
         if k:
             dp = k["decision_points"]
-            lines += [f"Agreement on the {_n(k['n'])} items both settled: {_pct(k['agreement'])} (kappa "
-                      f"{_num(k['kappa'], 2)}); {_n(k['items_unsettled'])} items unsettled by either.", ""]
+            dm_done = k["both_done"] + k["dm_done_only"]
+            lines += [f"Agreement on the {_n(k['n'])} items both settled (the {_n(k['items_unsettled'])} others are "
+                      f"the language model's unknowns): {_pct(k['agreement'])} (kappa {_num(k['kappa'], 2)}). On "
+                      f"these same items the language model calls {_of(k['both_done'] + k['llm_done_only'], k['n'])} "
+                      f"done and the adapter {_of(dm_done, k['n'])}.", ""]
             lines += _table(["Language model", "Adapter: done", "Adapter: not done"],
                             [("Done", _n(k["both_done"]), _n(k["llm_done_only"])),
                              ("Not done", _n(k["dm_done_only"]), _n(k["neither_done"]))])
+            mad = dp.get("mean_absolute_difference")
             lines += [f"Per decision point ({_n(dp['n'])}): mean completion {_pct(dp['mean_completion_llm'])} by the "
                       f"language model and {_pct(dp['mean_completion_dm'])} by {workup}; mean absolute difference "
-                      f"{_pct(dp['mean_absolute_difference'])}; correlation {_num(dp['correlation'], 2)}.", ""]
+                      f"{_num(None if mad is None else 100 * mad)} percentage points; correlation "
+                      f"{_num(dp['correlation'], 2)}.", ""]
         lines += _logit_tables(ctx.get("workup_dm_models"), {"demographics": WORKUP_MODEL_TEXT["demographics"]},
                                f"{workup}, item states. ")
     return lines
