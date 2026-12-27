@@ -217,3 +217,45 @@ def test_four_ranker_sections_replace_the_two_ranker_table():
     assert "Precision at 20 (95% CI)" not in "\n".join(fr.results(ctx))   # the two-ranker table is replaced
     assert "Precision at 20 (95% CI)" in "\n".join(fr.results(_ctx()))
     assert not re.search(r"\bnan\b|\bNone\b", text)
+
+
+def _builds_metrics():
+    a, b = "org/teacher-FP8", "org/teacher-NVFP4"
+
+    def cell(pairs, yes):
+        return {"pairs": pairs, "reasonable": yes, "share": yes / pairs}
+
+    def agreed(pairs, share, kappa):
+        return {"pairs": pairs, "questions": {"reasonableness": {"agreement": share, "kappa": kappa}}}
+
+    return {"metrics": {"builds": [a, b],
+                        "sets": {"earlier": {"pairs": 1000, "builds": {a: cell(400, 40), b: cell(600, 66)}},
+                                 "new": {"pairs": 300, "builds": {a: cell(170, 10), b: cell(130, 9)}},
+                                 "agreement_first": {"pairs": 200, "builds": {a: cell(80, 30), b: cell(120, 50)}},
+                                 "agreement_second": {"pairs": 200, "builds": {a: cell(110, 44), b: cell(90, 40)}}},
+                        "agreement": {"all": agreed(200, .9, .8), "same_build": agreed(90, .92, .83),
+                                      "different_build": agreed(110, .88, .76),
+                                      "by_builds": [{"first": a, "second": a, **agreed(40, .95, .9)},
+                                                    {"first": b, "second": a, **agreed(70, .87, .74)}]}},
+            "identity": {}, "content": {}, "notes": []}
+
+
+def test_label_builds_replace_the_single_served_model_name():
+    ctx = _ctx()
+    ctx["fidelity"]["fidelity_rankers"] = _rankers_metrics()
+    ctx["fidelity"]["label_builds"] = _builds_metrics()
+    text = "\n".join(fr.methods(ctx) + fr.results(ctx) + fr.key_results(ctx) + fr.caveats(ctx))
+    for marker in ("*Teacher builds* (stage `label_builds`",
+                   "FP8, `org/teacher-FP8`; NVFP4, `org/teacher-NVFP4`",
+                   "Of the 1,000 earlier labels (TrialSpace's candidates), 400 by FP8 and 600 by NVFP4",
+                   "of the 300 new labels, 170 by FP8 and 130 by NVFP4",
+                   "| Label set | Labels | FP8: labels (reasonable, share) | NVFP4: labels (reasonable, share) |",
+                   "| New labels (pairs only EmbeddingGemma 2 found) | 300 | 170 (10, 5.9%) | 130 (9, 6.9%) |",
+                   "the same for 92.0% of the 90 pairs whose two labels came from the same build (kappa 0.83) and "
+                   "for 88.0% of the 110 pairs whose labels came from different builds (kappa 0.76)",
+                   "87.0% of the 70 pairs first labeled by NVFP4 and then by FP8 (kappa 0.74)",
+                   "two quantizations of the teacher model (FP8 and NVFP4; counts per label set in 8.11)",
+                   "(92.0% when both labels came from the same build, 88.0% when from different builds)"):
+        assert marker in text, marker
+    assert "served by `org/teacher-fp8`" not in text
+    assert not re.search(r"\bnan\b|\bNone\b", text)
