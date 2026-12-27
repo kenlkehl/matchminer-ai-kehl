@@ -258,12 +258,16 @@ def interaction_tests(result, factors) -> list[dict]:
 
 
 def group_rates(frame, outcome, factors) -> pd.DataFrame:
+    """Per covariate level: timepoints, patients (each counted once, in the level of their first timepoint in
+    ``frame``; age and payer can change later) and the outcome's events and rate over the level's timepoints."""
+    from .guideline_analysis import patients_once
+
     rows = []
     for f in factors:
-        g = frame.groupby(f)
-        for level, sub in g:
+        once = patients_once(frame, f)
+        for level, sub in frame.groupby(f):
             rows.append({"factor": f, "level": level, "timepoints": len(sub),
-                         "patients": int(sub.patient_id.nunique()), "events": int(sub[outcome].sum()),
+                         "patients": int(once.get(level, 0)), "events": int(sub[outcome].sum()),
                          "rate": float(sub[outcome].mean()) if len(sub) else None})
     return pd.DataFrame(rows)
 
@@ -437,7 +441,10 @@ def trial_centric_table(root) -> pd.DataFrame:
 
 
 def cohort_description(frame) -> dict:
-    """Timepoints and patients of the analytic table: per patient, by year, and with each outcome (report 3, 8.1)."""
+    """Timepoints and patients of the analytic table: per patient, by year, with each outcome, and age at the first
+    timepoint (study entry) and at every timepoint."""
+    from .guideline_analysis import first_timepoints
+
     per = frame.groupby("patient_id").size()
     flags = {"ntr": frame.ntr.fillna(False).astype(bool), "new_tx_30d": frame.new_tx_30d.astype(bool),
              **{f"enrolled_any_{days}d": frame[f"enrolled_any_{days}d"].astype(bool)
@@ -448,7 +455,19 @@ def cohort_description(frame) -> dict:
             "timepoints_by_year": {str(int(y)): int(n) for y, n in frame.year.value_counts().sort_index().items()},
             "carried_forward": int(frame.carried_forward.fillna(False).astype(bool).sum()),
             "timepoints_with": {k: int(v.sum()) for k, v in flags.items()},
-            "patients_with": {k: int(frame.patient_id[v].nunique()) for k, v in flags.items()}}
+            "patients_with": {k: int(frame.patient_id[v].nunique()) for k, v in flags.items()},
+            **({"age": {"first_timepoint": _distribution(first_timepoints(frame).age_at_timepoint),
+                        "timepoints": _distribution(frame.age_at_timepoint)}}
+               if "age_at_timepoint" in frame else {})}
+
+
+def _distribution(values) -> dict:
+    """Median, quartiles and the count known and unknown of a numeric column."""
+    v = pd.to_numeric(values, errors="coerce")
+    known = v.dropna()
+    return {"n": int(len(known)), "unknown": int(v.isna().sum()),
+            **({"median": float(known.median()), "q1": float(known.quantile(.25)), "q3": float(known.quantile(.75))}
+               if len(known) else {})}
 
 
 def covariate_terms(data) -> str:
@@ -478,7 +497,7 @@ def build_analysis(root) -> dict:
                 "guideline_pooling": [ga.MIN_GUIDELINE_TIMEPOINTS, ga.MIN_GUIDELINE_DECISIONS],
                 "labelers": list(ga.LABELERS), "run_notes": run_notes(root),
                 "companions": {genomics_report.KEY: genomics_report.fingerprint(root)},
-                "figures": {k: f["sha256"] for k, f in run_figures(root).items()}, "analysis": "v16"}
+                "figures": {k: f["sha256"] for k, f in run_figures(root).items()}, "analysis": "v17"}
     out = stage_dir(root, ANALYSIS)
 
     def work():

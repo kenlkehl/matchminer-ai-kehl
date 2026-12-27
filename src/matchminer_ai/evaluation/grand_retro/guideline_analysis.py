@@ -142,9 +142,29 @@ def guideline_group(names: pd.Series, eligible: pd.Series, minimum: int) -> pd.S
     return names.map(lambda g: NO_SPACE if pd.isna(g) else (g if g in keep else OTHER_GUIDELINES))
 
 
+def first_timepoints(frame: pd.DataFrame) -> pd.DataFrame:
+    """Each patient's first timepoint among ``frame``'s rows (earliest ``timepoint_date``, then ``timepoint_id``).
+
+    A per-patient column counts each patient once, in the category (age group, payer, guideline, ...) of this row:
+    over all timepoints, the patient's first timepoint, the study entry (user, 2026-12-27: "patients should only be
+    counted once in per-patient columns")."""
+    order = [c for c in ("timepoint_date", "timepoint_id") if c in frame]
+    return frame.sort_values(order, kind="mergesort").drop_duplicates("patient_id")
+
+
+def patients_once(frame: pd.DataFrame, column: str) -> pd.Series:
+    """Patients per value of ``column``, each patient counted once, at their first timepoint in ``frame``."""
+    return first_timepoints(frame)[column].value_counts()
+
+
+def _with_date(frame: pd.DataFrame, other: pd.DataFrame) -> list[str]:
+    """``["timepoint_date"]`` when ``frame`` has it and ``other`` (the table it is merged into) does not."""
+    return ["timepoint_date"] if "timepoint_date" in frame and "timepoint_date" not in other else []
+
+
 def treatment_table(frame: pd.DataFrame, rows: pd.DataFrame, factors) -> pd.DataFrame:
     """The treatment checks with their category, covariates (analytic table) and pooled guideline."""
-    keep = ["timepoint_id", "year", *factors]
+    keep = ["timepoint_id", "year", *_with_date(frame, rows), *factors]
     data = rows.drop(columns=[c for c in ("patient_id",) if c in frame]).merge(
         frame[["timepoint_id", "patient_id", *[c for c in keep if c != "timepoint_id"]]], on="timepoint_id",
         how="inner")
@@ -170,12 +190,14 @@ def _counts(data: pd.DataFrame) -> dict:
 
 
 def category_rates(data: pd.DataFrame, factors) -> pd.DataFrame:
-    """Per covariate level: assessable timepoints, patients, and the count and share of each category."""
+    """Per covariate level: assessable timepoints, patients (each counted once, in the level of their first assessable
+    timepoint), and the count and share of each category."""
     rows = []
     a = data[data.category.notna()]
     for f in factors:
+        once = patients_once(a, f)
         for level, sub in a.groupby(f):
-            row = {"factor": f, "level": str(level), "timepoints": len(sub), "patients": int(sub.patient_id.nunique())}
+            row = {"factor": f, "level": str(level), "timepoints": len(sub), "patients": int(once.get(level, 0))}
             for c in TREATMENT_CATEGORIES:
                 row[c] = int(sub.category.eq(c).sum())
                 row[f"{c}_share"] = float(sub.category.eq(c).mean()) if len(sub) else None
@@ -240,11 +262,13 @@ def _mn_rows(result, label) -> pd.DataFrame:
 
 
 def by_guideline(data: pd.DataFrame) -> list[dict]:
-    """Category counts per (pooled) guideline, largest first, pooled groups last."""
+    """Category counts per (pooled) guideline, largest first, pooled groups last; patients each counted once, in the
+    guideline of their first assessable timepoint with a matched space."""
     a = data[data.category.notna() & data.guideline_group.ne(NO_SPACE)]
+    once = patients_once(a, "guideline_group")
     rows = []
     for g, sub in a.groupby("guideline_group"):
-        rows.append({"guideline": g, "timepoints": len(sub), "patients": int(sub.patient_id.nunique()),
+        rows.append({"guideline": g, "timepoints": len(sub), "patients": int(once.get(g, 0)),
                      **{c: int(sub.category.eq(c).sum()) for c in TREATMENT_CATEGORIES}})
     rows.sort(key=lambda r: (r["guideline"] == OTHER_GUIDELINES, -r["timepoints"]))
     return rows
@@ -286,7 +310,7 @@ def treatment_concordance_analysis(frame: pd.DataFrame, rows: pd.DataFrame, fact
 
 def workup_tables(frame: pd.DataFrame, items: pd.DataFrame, points: pd.DataFrame, factors) -> tuple:
     """Checked decision points and their decided items (done or not done), with covariates and pooled guideline."""
-    cov = frame[["timepoint_id", "year", *factors]]
+    cov = frame[["timepoint_id", "year", *_with_date(frame, points), *factors]]
     pts = points[points.workup_checked.fillna(False).astype(bool)].merge(cov, on="timepoint_id", how="inner")
     pts["guideline_group"] = guideline_group(pts.guideline, pd.Series(True, index=pts.index),
                                              MIN_GUIDELINE_DECISIONS)
@@ -313,12 +337,15 @@ def _workup_counts(pts: pd.DataFrame, items_all: pd.DataFrame) -> dict:
 
 
 def workup_rates(pts: pd.DataFrame, it: pd.DataFrame, factors) -> pd.DataFrame:
+    """Per covariate level: checked decision points, patients (each counted once, in the level of their first checked
+    decision point), items and their states."""
     rows = []
     for f in factors:
+        once = patients_once(pts, f)
         for level, sub in pts.groupby(f):
             items = it[it[f] == level]
             rows.append({"factor": f, "level": str(level), "decision_points": len(sub),
-                         "patients": int(sub.patient_id.nunique()), "items": len(items),
+                         "patients": int(once.get(level, 0)), "items": len(items),
                          "fraction_done": float(items.done.mean()) if len(items) else None,
                          "mean_completion": float(sub.completion.mean()) if len(sub) else None,
                          "all_done": int((sub.completion >= 1).sum())})

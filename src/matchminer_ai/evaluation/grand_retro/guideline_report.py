@@ -374,6 +374,7 @@ def _treatment_results(ctx) -> list[str]:
     lines += [f"**By guideline** ({_n(in_groups)} assessable timepoints with a matched space"
               + (f"; the other {_n(n - in_groups)} assessable timepoints, trial starts without a matched space, are "
                  "left out" if n > in_groups else "")
+              + "; *Patients* counts each patient once, in the guideline of their first such timepoint"
               + f"; shares of each row's timepoints; guidelines with fewer than {MIN_GUIDELINE_TIMEPOINTS} assessable "
               f"timepoints pooled as \"{OTHER_GUIDELINES}\"):", ""]
     lines += _table(["Guideline", "Timepoints", "Patients", *heads],
@@ -382,7 +383,8 @@ def _treatment_results(ctx) -> list[str]:
                      for g in s.get("by_guideline") or []])
     rates = ctx.get("concordance_rates")
     if rates is not None and len(rates):
-        lines += ["**By covariate** (assessable timepoints; count and share of each row's timepoints):", ""]
+        lines += ["**By covariate** (assessable timepoints; count and share of each row's timepoints; *Patients* counts "
+                  "each patient once, in their category at their first assessable timepoint):", ""]
         lines += _table(["Factor", "Category", "Timepoints", "Patients", *heads],
                         [(FACTOR_TEXT.get(r.factor, (r.factor,))[0], r.level, _n(r.timepoints), _n(r.patients),
                           *[_rate(getattr(r, c), r.timepoints) for c in TREATMENT_CATEGORIES])
@@ -480,7 +482,8 @@ def _workup_results(ctx) -> list[str]:
                       _pct(g["mean_completion"]), _n(g["all_done"])) for g in w.get("by_guideline") or []])
     rates = ctx.get("workup_rates")
     if rates is not None and len(rates):
-        lines += ["**By covariate:**", ""]
+        lines += ["**By covariate** (checked decision points; *Patients* counts each patient once, in their category at "
+                  "their first checked decision point):", ""]
         lines += _table(["Factor", "Category", "Decision points", "Patients", "Items", "Items done", "Mean completion"],
                         [(FACTOR_TEXT.get(r.factor, (r.factor,))[0], r.level, _n(r.decision_points), _n(r.patients),
                           _n(r.items), _pct(r.fraction_done),

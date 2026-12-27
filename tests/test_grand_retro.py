@@ -522,6 +522,7 @@ def test_report_renders_a_self_contained_account():
     frame = pd.DataFrame({"patient_id": rng.integers(0, 600, n).astype(str), "year": rng.choice([2025, 2026], n),
                           "carried_forward": rng.random(n) < 0.01})
     frame["timepoint_id"] = [f"{p}_{i:04d}" for i, p in enumerate(frame.patient_id)]
+    frame["age_at_timepoint"] = np.where(rng.random(n) < 0.01, np.nan, rng.uniform(30, 90, n))
     frame["ntr"] = pd.array(rng.random(n) < 0.25, dtype="boolean")
     frame["new_tx_30d"] = rng.random(n) < np.where(frame.ntr, 0.3, 0.05)
     levels = {"age_group": ["<50", "50-64", "65-74", "75+"], "sex": ["Female", "Male"],
@@ -589,6 +590,7 @@ def test_report_renders_a_self_contained_account():
         assert body.index("### Methods") < body.index("### Results")
     assert "⟦" not in text and "an omitted section" not in text
     assert "(section 4;" in text and "(section 2.3)" in text      # references resolved to the numbered sections
+    assert "Patients (at first timepoint)" in text and "**Age at the first timepoint** (the study entry" in text
     o = t_summary["overall"]
     assert f"| Yes | {o['tp']:,} | {o['fp']:,} |" in text
     assert "Primary language: Non-English/unknown vs English" in text      # model terms read as words
@@ -596,3 +598,22 @@ def test_report_renders_a_self_contained_account():
     import re
 
     assert "C(" not in text and not re.search(r"\bnan\b|\bNone\b", text)
+
+
+def test_per_patient_counts_place_each_patient_once_at_their_first_timepoint():
+    from matchminer_ai.evaluation.grand_retro import guideline_analysis as ga
+
+    # Patient a turns 65 between timepoints (listed out of date order); b stays 50-64; c has one timepoint.
+    frame = pd.DataFrame({
+        "patient_id": ["a", "a", "a", "b", "c"], "timepoint_id": ["a3", "a1", "a2", "b1", "c1"],
+        "timepoint_date": pd.to_datetime(["2025-09-01", "2025-01-10", "2025-05-01", "2025-02-01", "2025-03-01"]),
+        "age_at_timepoint": [65.2, 64.5, 64.8, 55.0, None],
+        "age_group": ["65-74", "50-64", "50-64", "50-64", "Unknown"], "enrolled": [1, 0, 0, 0, 1]})
+    assert ga.first_timepoints(frame).timepoint_id.tolist() == ["a1", "b1", "c1"]
+    rates = analysis.group_rates(frame, "enrolled", ["age_group"]).set_index("level")
+    assert rates.timepoints.to_dict() == {"50-64": 3, "65-74": 1, "Unknown": 1}
+    assert rates.patients.to_dict() == {"50-64": 2, "65-74": 0, "Unknown": 1}       # a counted once, at entry
+    assert rates.patients.sum() == frame.patient_id.nunique()
+    assert rates.events.to_dict() == {"50-64": 0, "65-74": 1, "Unknown": 1}         # events stay per timepoint
+    dist = analysis._distribution(ga.first_timepoints(frame).age_at_timepoint)
+    assert dist == {"n": 2, "unknown": 1, "median": 59.75, "q1": 57.375, "q3": 62.125}

@@ -13,7 +13,9 @@ build, in 4.7, 8.11 and the caveats (stage ``label_builds``); v16: rewritten for
 but not MatchMiner-AI: a summary of findings, a plain-language account of MatchMiner-AI and a glossary, the study design
 and data, then each analysis with its question, its methods and its results together; the model training and the
 run's files in appendices. Section numbers are given at render time (``number_sections``), so cross-references stay
-right when a run leaves a section out).
+right when a run leaves a section out; v17: per-patient columns count each patient once, in their category at their
+first timepoint (study entry, or the first timepoint of the table's own set), and section 2.5 gives age at the first
+timepoint).
 
 User, 2026-12-25: "rewrite and regenerate report so it is more self-contained for a naive reader--including data
 sources, denominators, explanations of model inputs and outputs. think like a document i can refer to in isolation
@@ -879,9 +881,11 @@ def _covariates(ctx) -> list[str]:
     from .analysis import FACTORS, REFERENCE
 
     lines = [H(3, "covariates", "Patient characteristics (covariates)"), "",
-             "Used to describe the sample and to adjust and stratify the models. Age and payer are as of the "
-             "timepoint; the other characteristics are the extract's single current value per patient. Each model's "
-             "reference category is in bold.", ""]
+             "Used to describe the sample and to adjust and stratify the models. Age and payer are as of each "
+             "timepoint (in the models and in every count of timepoints); the other characteristics are the extract's "
+             "single current value per patient. Every count of patients counts each patient once, in their category "
+             "at their first timepoint (the study entry; for a table of a subset of timepoints, the patient's first "
+             "timepoint in that subset). Each model's reference category is in bold.", ""]
     rows = [(FACTOR_TEXT[f][0], f"**{REFERENCE[f]}**", FACTOR_TEXT[f][1]) for f in FACTORS]
     lines += _table(["Characteristic", "Reference", "Categories"], rows)
     rates = ctx["enrollment_rates"]
@@ -890,13 +894,34 @@ def _covariates(ctx) -> list[str]:
         r = rates[rates.denominator.eq("all") & rates.outcome.eq(primary)]
         if len(r):
             lines += [f"The sample by characteristic, with the share of timepoints followed by an enrollment on any "
-                      f"trial within {d.ENROLLMENT_DAYS} days. A patient's age group can change between timepoints, "
-                      "so a patient can appear in more than one age group.", ""]
+                      f"trial within {d.ENROLLMENT_DAYS} days. *Timepoints* places each timepoint in its own category. "
+                      "*Patients* counts each patient once, in their category at their first timepoint, so each "
+                      "characteristic's patients sum to the sample; a patient whose age group or payer changed later "
+                      "has later timepoints counted in a category where the patient is not. *Enrolled* is of the row's "
+                      "timepoints.", ""]
             rows = [(FACTOR_TEXT.get(x.factor, (x.factor,))[0], x.level, _n(x.timepoints), _n(x.patients),
                      _rate(x.events, x.timepoints)) for x in _sorted_levels(r).itertuples()]
-            lines += _table(["Characteristic", "Category", "Timepoints", "Patients",
+            lines += _table(["Characteristic", "Category", "Timepoints", "Patients (at first timepoint)",
                              f"Enrolled within {d.ENROLLMENT_DAYS} days"], rows)
-    return lines
+    return lines + _age_lines(ctx)
+
+
+def _age_lines(ctx) -> list[str]:
+    """Age at the first timepoint (each patient once) and at every timepoint, median (IQR)."""
+    age = (ctx["summary"].get("cohort") or {}).get("age") or {}
+    first, every = age.get("first_timepoint") or {}, age.get("timepoints") or {}
+    if first.get("median") is None:
+        return []
+
+    def text(v, unit):
+        unknown = f"; {_n(v['unknown'])} {unit} without a birth date" if v.get("unknown") else ""
+        return (f"median {v['median']:.1f} years (IQR {v['q1']:.1f} to {v['q3']:.1f}; {_n(v['n'])} {unit}"
+                f"{unknown})")
+
+    lines = [f"**Age at the first timepoint** (the study entry, each patient once): {text(first, 'patients')}."]
+    if every.get("median") is not None:
+        lines[-1] += f" At every timepoint (each timepoint once): {text(every, 'timepoints')}."
+    return lines + [""]
 
 
 def _statistics(ctx=None) -> list[str]:
