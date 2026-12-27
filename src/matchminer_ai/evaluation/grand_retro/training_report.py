@@ -1,4 +1,4 @@
-"""The analysis report's section 4.6: how the pipeline's trained models were made.
+"""The analysis report's appendix on how the pipeline's trained models were made.
 
 The text describes the 1226 release (TrialSpace-1226, MatchEval-1226 and MatchEval's Guideline and TreatmentCheck
 LoRA adapters), from the training runs' receipts (``docs/training``). Every count below is of synthetic or public
@@ -48,32 +48,32 @@ def _adapter_title(name, revision) -> str:
 
 
 def methods(ctx) -> list[str]:
-    from .report import _identity, figure_links
+    from .report import _identity, appendix, figure_links, sec
 
     mi = _identity(ctx, MATCHING)
     if not mi:
         return []
-    head = ["### 4.6 How the models were trained", ""]
+    head = [appendix("training", "How the models were trained"), ""]
     if (_name(mi, "trialspace"), _name(mi, "matcheval")) != (TRIALSPACE, MATCHEVAL):
         return head + [f"This run used {_name(mi, 'trialspace') or '-'} and {_name(mi, 'matcheval') or '-'}; their "
                        "training is described in the repository's docs/training (this report describes the 1226 "
                        "release only).", ""]
     used = adapters_used(ctx)
-    models = "TrialSpace, MatchEval and MatchEval's adapters (section 8.10)" if used else "TrialSpace and MatchEval"
-    same = ", the model of section 4.1" if (_identity(ctx, SUMMARIES).get("llm") or {}).get("model") == TEACHER else ""
+    models = f"TrialSpace, MatchEval and MatchEval's adapters ({sec('adapters')})" if used else "TrialSpace and MatchEval"
+    same = f", which also wrote this study's summaries, {sec('summary')}" if (_identity(ctx, SUMMARIES).get("llm") or {}).get("model") == TEACHER else ""
     figure = figure_links(ctx, "trial_selection")
     diagram = f" Flow diagram of steps 1-2, with every exclusion's count: {figure}." if figure else ""
     lines = head + [
         f"{models} were trained on synthetic data only: no record of any real patient, from this cancer center or "
         f"elsewhere, was used. A language model, the *teacher* ({TEACHER}{same}; some requests were served by its "
         "FP8 build), wrote the synthetic trials and patients and labeled them, and the models were trained to give "
-        "the teacher's answers (distillation; section 4.7 measures how closely they do on this study's patients). "
+        f"the teacher's answers (distillation; {sec('fidelity')} measures how closely they do on this study's patients). "
         "The language model itself is used as released and was not trained. The steps, in order:",
         "",
         f"1. **Trial pull.** A ClinicalTrials.gov export of 2026-10-15, searched for {CTGOV_TERMS}: 148,056 trials. "
         "Kept: interventional trials of phase early 1 through 4, first posted in 2020 or later (30,167). Removed: the "
         "trials open at this cancer center in 2025-2026, so that this study's trials were not used in training (the "
-        "trial set of section 4.2 also leaves out any trial used in training).",
+        f"trial set of {sec('trials')} also leaves out any trial used in training).",
         "2. **Screen and sample.** The teacher read each remaining listing and kept 21,789 cancer treatment trials "
         "(an intervention meant to kill, reduce or control an established cancer; not trials of diagnosis, "
         "screening, supportive care or prevention). 5,000 were sampled at random. They were split about 80/10/10 "
@@ -95,7 +95,7 @@ def methods(ctx) -> list[str]:
         "(diagnoses, systemic therapies, surgeries, radiation, adverse events, progress notes, and imaging, "
         "pathology and NGS reports; 1,852,762 events), and the teacher then wrote the full text of each note and "
         "report: 1,202,492 documents.",
-        "6. **Summaries.** The teacher summarized each synthetic patient's documents serially, as in section 4.1, "
+        f"6. **Summaries.** The teacher summarized each synthetic patient's documents serially, as in {sec('summary')}, "
         "into a summary with the Cancer history and Other relevant history sections (with the summary prompt of "
         "November 2026; every record fit one 50,000-token chunk)." + (" The adapters (below) read summaries written "
         "with the prompt of December 2026." if used else ""),
@@ -105,7 +105,7 @@ def methods(ctx) -> list[str]:
         "5 and 5 likewise; and each patient with the cohorts of their own trial, from protocol and listing. About "
         "3.3 million pairs per round.",
         "8. **Teacher labels.** Three kinds, for every round:",
-        "   - *Match labels:* one request per pair answered the five match questions of section 4.3, each yes or no "
+        f"   - *Match labels:* one request per pair answered the five match questions of {sec('matching')}, each yes or no "
         "with a reason (round 2 reused 555,492 round-1 answers). They give each pair a score from 0 to 6: 0 unless "
         "a reasonable consideration, else 1, plus 1 each for cancer type, burden and treatment history, plus 2 for "
         "biomarker.",
@@ -128,7 +128,7 @@ def methods(ctx) -> list[str]:
         "attention), giving P(yes) for each; the loss is the cross-entropy of the teacher's yes or no at each "
         "answer, and where rounds disagreed on a pair the later round's label was used. One epoch, learning rate "
         "1e-5 (cosine decay after 3% warmup), 256 states per step on 8 GPUs. No synthetic data was held out from "
-        f"{MATCHEVAL} (same weights), so it has no synthetic test result; section 4.7 compares it with the teacher "
+        f"{MATCHEVAL} (same weights), so it has no synthetic test result; {sec('fidelity')} compares it with the teacher "
         "on this study's patients."]
     if GUIDELINE_ADAPTER in used:
         lines.append(
@@ -148,24 +148,27 @@ def methods(ctx) -> list[str]:
             f"{step}. **Treatment adapter ({_adapter_title(TREATMENT_ADAPTER, used[TREATMENT_ADAPTER])}).** A second "
             "adapter, with the same settings, for the treatment check. Data: 3,500 synthetic patients (3,000 "
             "training, 200 validation and 300 test), each with their nearest PDQ space that lists treatment options "
-            "(505 spaces), and up to six proposed treatments per patient (20,656 proposals): one of the space's options, an altered version of one, an option of a sibling space, an option "
-            "for another cancer, the patient's own treatment from the summary, and a vague phrase. The "
-            "language-model check of section 4.5 (the teacher's FP8 build, with an NVFP4 server added during "
+            "(505 spaces), and up to six proposed treatments per patient (20,656 proposals): one of the space's options, "
+            "an altered version of one, an option of a sibling space, an option for another cancer, the patient's own "
+            f"treatment from the summary, and a vague phrase. The language-model check of {sec('concordance')} (the "
+            "teacher's FP8 build, with an NVFP4 server added during "
             "labeling; reasoning effort high) judged each proposal: 218,790 answers. On the 300 test patients "
             "(1,774 proposals) the adapter's verdict agreed with the check's for 85.5% of the proposals (MatchEval "
             "without the adapter 23.7%), and on a separate synthetic set of 500 patients with NCCN spaces (2,950 "
             "proposals, labeled the same way) for 72.4%.")
     lines += ["", "The cutoffs (0.5) were not tuned on this study's patients, and the composite score's weights are "
               "those of the teacher's 0-6 score (step 8). The trained models are published on Hugging Face "
-              "(ksg-dfci); TrialSpace and MatchEval at the revisions of section 4.3.", ""]
+              f"(ksg-dfci); TrialSpace and MatchEval at the revisions of {sec('matching')}.", ""]
     return lines
 
 
 def caveats(ctx) -> list[str]:
-    """Section 9: the adapters were trained with PDQ guideline spaces and are applied here to NCCN spaces."""
+    """The limitations' line: the adapters were trained with PDQ guideline spaces and are applied here to NCCN spaces."""
+    from .report import sec
+
     used = adapters_used(ctx) if ctx.get("receipts") else {}
     if not used:
         return []
-    return ["- MatchEval's adapters were trained with synthetic patients and NCI PDQ guideline spaces (section 4.6); "
+    return [f"- MatchEval's adapters were trained with synthetic patients and NCI PDQ guideline spaces ({sec('training')}); "
             "this study's spaces are NCCN's, so the adapters are used outside the guideline set they were trained "
             "on."]

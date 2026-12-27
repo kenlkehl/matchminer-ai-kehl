@@ -59,13 +59,15 @@ def _ctx():
 
 def test_fidelity_sections_render_without_gaps():
     ctx = _ctx()
-    text = "\n".join(fr.methods(ctx) + fr.results(ctx) + fr.key_results(ctx) + fr.caveats(ctx))
-    for marker in ("### 4.7", "### 8.11", "Precision at 20 (95% CI)", "Precision at 1 (95% CI)",
+    text = report.number_sections("\n".join(fr.analysis(ctx) + fr.key_results(ctx) + fr.caveats(ctx)))
+    for marker in ("## 1. Distillation fidelity", "### 1.1 Sample, candidates and teacher labels",
+                   "### 1.2 MatchEval's answers against the teacher's", "#### Methods", "#### Results",
+                   "### 1.5 The workup adapter", "**Question.**", "Precision at 20 (95% CI)", "Precision at 1 (95% CI)",
                    "Criteria lines: all (of MatchEval-reasonable pairs)", "*AUROC by workflow* (each workflow",
                    "MatchEval-x, no adapter", "MatchEval-x + adapter_z", "org/teacher", "0.500 to 0.650"):
         assert marker in text, marker
-    assert not re.search(r"\bnan\b|\bNone\b", text)
-    assert fr.methods({"summary": {}}) == [] and fr.results({}) == [] and fr.key_results({}) == []
+    assert not re.search(r"\bnan\b|\bNone\b", text) and "⟦" not in text
+    assert fr.analysis({"summary": {}}) == [] and fr.key_results({}) == []
 
 
 def test_published_adapter_names_replace_folder_names(monkeypatch):
@@ -99,11 +101,11 @@ def test_training_section_covers_the_release_and_the_adapters_used():
     from matchminer_ai.evaluation.grand_retro import training_report as tr
 
     text = "\n".join(tr.methods(_training_ctx()))
-    assert text.startswith("### 4.6 How the models were trained")
+    assert report.number_sections(text).startswith("## Appendix A. How the models were trained")
     for step in ("1. **Trial pull.**", "9. **TrialSpace.**", "10. **MatchEval.**", "11. **Workup adapter",
                  "12. **Treatment adapter"):
         assert step in text
-    assert "the model of section 4.1" in text and "revision cccccccc" in text
+    assert "which also wrote this study's summaries, ⟦s:summary⟧" in text and "revision cccccccc" in text
     assert not re.search(r"\b(nan|None)\b", text)
 
     bare = "\n".join(tr.methods(_training_ctx(adapters=False)))
@@ -202,8 +204,8 @@ def _rankers_metrics():
 def test_four_ranker_sections_replace_the_two_ranker_table():
     ctx = _ctx()
     ctx["fidelity"]["fidelity_rankers"] = _rankers_metrics()
-    text = "\n".join(fr.methods(ctx) + fr.results(ctx) + fr.key_results(ctx) + fr.caveats(ctx))
-    for marker in ("**Four rankers on the same queries**", "*AP@20*", "min(20, R)", "*Retrieval by four rankers*",
+    text = report.number_sections("\n".join(fr.analysis(ctx) + fr.key_results(ctx) + fr.caveats(ctx)))
+    for marker in ("**Four rankers on the same queries**", "### 1.3 Ranking trial candidates", "*AP@20*", "min(20, R)", "*Retrieval by four rankers.*",
                    "| Ranker | Queries | P@1 | P@5 | P@10 | P@20 | Queries in MAP | MAP@20 |",
                    "EmbeddingGemma 2 (base model, not fine-tuned; similarity)",
                    "TrialSpace, re-ranked by MatchEval's P(reasonable)",
@@ -214,9 +216,10 @@ def test_four_ranker_sections_replace_the_two_ranker_table():
                    "base EmbeddingGemma 2 / TrialSpace / TrialSpace re-ranked by MatchEval's composite",
                    "served by `org/teacher-fp8`"):
         assert marker in text, marker
-    assert "Precision at 20 (95% CI)" not in "\n".join(fr.results(ctx))   # the two-ranker table is replaced
-    assert "Precision at 20 (95% CI)" in "\n".join(fr.results(_ctx()))
-    assert not re.search(r"\bnan\b|\bNone\b", text)
+    assert "Precision at 20 (95% CI)" not in "\n".join(fr._ranking_results(ctx["fidelity"]["fidelity_trials"],
+                                                                          ctx["fidelity"]["fidelity_rankers"]))
+    assert "Precision at 20 (95% CI)" in "\n".join(fr._ranking_results(_ctx()["fidelity"]["fidelity_trials"]))
+    assert not re.search(r"\bnan\b|\bNone\b", text) and "⟦" not in text
 
 
 def _builds_metrics():
@@ -244,8 +247,8 @@ def test_label_builds_replace_the_single_served_model_name():
     ctx = _ctx()
     ctx["fidelity"]["fidelity_rankers"] = _rankers_metrics()
     ctx["fidelity"]["label_builds"] = _builds_metrics()
-    text = "\n".join(fr.methods(ctx) + fr.results(ctx) + fr.key_results(ctx) + fr.caveats(ctx))
-    for marker in ("*Teacher builds* (stage `label_builds`",
+    text = report.number_sections("\n".join(fr.analysis(ctx) + fr.key_results(ctx) + fr.caveats(ctx)))
+    for marker in ("*Teacher builds* (stage `label_builds`", "- **Teacher builds** (stage `label_builds`",
                    "FP8, `org/teacher-FP8`; NVFP4, `org/teacher-NVFP4`",
                    "Of the 1,000 earlier labels (TrialSpace's candidates), 400 by FP8 and 600 by NVFP4",
                    "of the 300 new labels, 170 by FP8 and 130 by NVFP4",
@@ -254,7 +257,8 @@ def test_label_builds_replace_the_single_served_model_name():
                    "the same for 92.0% of the 90 pairs whose two labels came from the same build (kappa 0.83) and "
                    "for 88.0% of the 110 pairs whose labels came from different builds (kappa 0.76)",
                    "87.0% of the 70 pairs first labeled by NVFP4 and then by FP8 (kappa 0.74)",
-                   "two quantizations of the teacher model (FP8 and NVFP4; counts per label set in 8.11)",
+                   "two quantizations of the teacher model (FP8 and NVFP4; counts per label set there)",
+                   "In the four-ranker comparison (section 1.3)",
                    "(92.0% when both labels came from the same build, 88.0% when from different builds)"):
         assert marker in text, marker
     assert "served by `org/teacher-fp8`" not in text

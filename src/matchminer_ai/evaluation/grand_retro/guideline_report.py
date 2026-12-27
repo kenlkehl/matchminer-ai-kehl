@@ -1,11 +1,11 @@
-"""The analysis report's guideline sections (v8): the guideline space, workup and treatment checks at treatment
-decisions (4.5), the treatment-concordance and workup outcomes (5.3, 5.4), their models (section 7) and results (8.8,
-8.9), from ``guideline_analysis``'s outputs and the guideline stages' receipts. Each function returns no lines when
-the guideline outputs are absent (a run whose guideline stages have not finished).
+"""The analysis report's guideline checks at treatment decisions (v8; v16: one section with its shared methods, then
+treatment concordance, workup and the checks by MatchEval with its adapters, each with its methods followed by its
+results), from ``guideline_analysis``'s outputs and the guideline stages' receipts. Each function returns no lines
+when the guideline outputs are absent (a run whose guideline stages have not finished).
 
 v10: the same checks by MatchEval and its LoRA adapters (the ``workup_decision_model`` and ``treatment_decision_model``
-stages) when they are complete: how they work (4.5), the analyses repeated on their answers and their agreement with
-the language model's (8.10)."""
+stages) when they are complete: the analyses repeated on their answers and their agreement with the language model's.
+"""
 
 from __future__ import annotations
 
@@ -69,60 +69,56 @@ def _model_name(identity) -> str:
     return str(identity.get("model", "-")).split("/")[-1]
 
 
-# ------------------------------------------------------------------------------------------------- section 4.5
+def present(ctx) -> bool:
+    """Whether the run has the language model's guideline checks (treatment concordance or workup)."""
+    return _has(ctx, "treatment_concordance") or _has(ctx, "workup")
 
 
-def pipeline(ctx) -> list[str]:
-    from .report import _content, _identity, _n, _num
+def _dm_present(ctx) -> bool:
+    return _has(ctx, "treatment_concordance_dm") or _has(ctx, "workup_dm")
 
-    if not (_has(ctx, "treatment_concordance") or _has(ctx, "workup")):
-        return []
+
+# ------------------------------------------------------------------------------------------------- shared methods
+
+
+def _window(ctx) -> int:
+    from .report import _identity
+
+    wi, ti = _identity(ctx, WORKUP), _identity(ctx, TREATMENT)
+    return int(ti.get("treatment_window_days", wi.get("treatment_window_days", d.NEW_TREATMENT_DAYS)))
+
+
+def _shared_methods(ctx) -> list[str]:
+    from .report import H, _content, _identity, _n, sec
+
     gi, gc = _identity(ctx, GUIDELINES), _content(ctx, GUIDELINES)
-    wi, wc = _identity(ctx, WORKUP), _content(ctx, WORKUP)
-    ti = _identity(ctx, TREATMENT)
-    window = int(ti.get("treatment_window_days", wi.get("treatment_window_days", d.NEW_TREATMENT_DAYS)))
+    wc = _content(ctx, WORKUP)
+    window = _window(ctx)
     tcs = ctx["summary"].get("treatment_concordance") or {}
     ws = ctx["summary"].get("workup") or {}
-    lines = ["### 4.5 Guideline checks at treatment decisions", "",
-             f"For timepoints followed by a new treatment start within {window} days (section 5.1), the pipeline "
-             "found the patient's best-matching guideline population and compared the patient's record with it: the "
-             "workup the guideline recommends, and the treatment that started.", "",
-             f"- **Timepoints:** every timepoint followed by a new treatment start within {window} days: "
-             f"{_n(tcs.get('timepoints', gc.get('new_tx_timepoints')))} timepoints of {_n(tcs.get('patients'))} "
-             "patients. A **decision point** is the last timepoint before a treatment start, when the start is within "
-             f"{window} days of it: one per start (starts within {window} days of the same last timepoint share it), "
-             f"{_n(ws.get('decision_points_total', wc.get('decision_points')))} decision points.",
-             f"- **Guideline spaces:** the NCCN Guidelines, as {_n(gc.get('catalogs'))} catalogs (the latest audited "
-             "version of each disease's guideline that recommends workup) of "
-             f"{_n(gc.get('spaces'))} *spaces*. A space is one guideline population (a disease, setting and line of "
-             "therapy) with key criteria written like trial eligibility criteria, the workup the guideline recommends "
-             "for it and its treatment options.",
-             f"- **The timepoint's space:** TrialSpace retrieves the {_n(gi.get('candidate_k'))} spaces whose key "
-             "criteria are most similar to the summary's Cancer history section; MatchEval scores them (section 4.3) "
-             "and they are re-ranked by its composite match score (P(reasonable) x (1 + P(cancer type) + P(burden) + "
-             "P(treatment history) + 2 P(biomarker)) / 6; ties by similarity). The top one is the timepoint's space, "
-             f"or *no match* when its P(reasonable) < {gi.get('min_reasonableness', '-')}: "
-             f"{_n(gc.get('new_tx_timepoints_matched'))} of these {_n(gc.get('new_tx_timepoints'))} timepoints "
-             f"({_share(gc.get('new_tx_timepoints_matched'), gc.get('new_tx_timepoints'))}) had a matched space. Over all {_n(gc.get('timepoints'))} timepoints the guidelines stage scored "
-             f"{_scored_text(gc)}, the matched spaces were "
-             f"{_n(gc.get('matched_spaces'))} distinct spaces of {_n(gc.get('matched_diseases'))} guidelines.",
-             f"- **Workup check (decision points):** the matched space's recommended workup items (without history and "
-             "physical items) were checked against the patient's clinical notes, imaging reports and pathology reports "
-             f"dated from {_n(wi.get('lookback_days'))} days before the decision point through it. A language model "
-             f"({_model_name(wi)}, reasoning effort {wi.get('reasoning_effort', '-')}, on self-hosted servers) read one "
-             "note (or one part of a long note) at a time and answered, for each item, whether the note documents it "
-             "as done. An item is *done* when any note documents it, *not done* when every note was read and none "
-             "does, and *unknown* when a note's answer could not be read and none says done. A median of "
-             f"{_num(wc.get('median_note_units'))} note parts were read per checked decision point "
-             f"({_n(wc.get('decision_points_checked'))} checked; section 8.9).",
-             f"- **Treatment check (timepoints):** the treatment started is the antineoplastic agents first given in "
-             f"the {window} days after the timepoint (section 5.1), in order of first administration, plus \"started "
-             "on a clinical trial\" when a trial registration, trial treatment start or research plan started then "
-             f"(a trial start with no agent recorded reads \"treatment on a clinical trial\"). The language model "
-             f"({_model_name(ti)}) compared it with the matched space's treatment options, given the timepoint's "
-             "summary to judge the options' conditions, and returned a verdict and the options it matched "
-             "(section 5.3)."]
-    return lines + _dm_pipeline(ctx) + [""]
+    return [H(3, "guideline_spaces", "Guideline spaces, matched spaces and decision points (shared methods)"), "",
+            f"- **Timepoints:** every timepoint followed by a new treatment start within {window} days "
+            f"({sec('outcomes')}): {_n(tcs.get('timepoints', gc.get('new_tx_timepoints')))} timepoints of "
+            f"{_n(tcs.get('patients'))} patients.",
+            "- **Decision point:** the last timepoint before a treatment start, when the start is within "
+            f"{window} days of it: one per start (starts within {window} days of the same last timepoint share it), "
+            f"{_n(ws.get('decision_points_total', wc.get('decision_points')))} decision points. The treatment check "
+            "is made at each of these timepoints, the workup check only at decision points.",
+            f"- **Guideline spaces:** the NCCN Guidelines, as {_n(gc.get('catalogs'))} catalogs (the latest audited "
+            "version of each disease's guideline that recommends workup) of "
+            f"{_n(gc.get('spaces'))} *spaces*. A space is one guideline population (a disease, setting and line of "
+            "therapy) with key criteria written like trial eligibility criteria, the workup the guideline recommends "
+            "for it and its treatment options.",
+            f"- **The timepoint's matched space:** TrialSpace retrieves the {_n(gi.get('candidate_k'))} spaces whose "
+            "key criteria are most similar to the summary's Cancer history section; MatchEval answers its five match "
+            f"questions for each ({sec('matching')}) and they are re-ranked by the composite match score (ties by "
+            "similarity). The top one is the timepoint's space, or *no match* when its P(reasonable) < "
+            f"{gi.get('min_reasonableness', '-')}: {_n(gc.get('new_tx_timepoints_matched'))} of these "
+            f"{_n(gc.get('new_tx_timepoints'))} timepoints "
+            f"({_share(gc.get('new_tx_timepoints_matched'), gc.get('new_tx_timepoints'))}) had a matched space. Over "
+            f"all {_n(gc.get('timepoints'))} timepoints the guideline matching scored {_scored_text(gc)}, the matched "
+            f"spaces were {_n(gc.get('matched_spaces'))} distinct spaces of {_n(gc.get('matched_diseases'))} "
+            "guidelines.", ""]
 
 
 def _share(a, b) -> str:
@@ -149,7 +145,6 @@ def _adapter(identity) -> str:
     return f"{name} + {str(adapter).split('/')[-1]}" if adapter else name
 
 
-
 def _dm_label(ctx, stage) -> str:
     """``MatchEval-1226 + <adapter>`` for a decision-model stage, from its receipt."""
     from .report import _identity
@@ -166,95 +161,95 @@ def _adapters_text(ctx) -> str:
     return " and ".join(parts)
 
 
-def _dm_pipeline(ctx) -> list[str]:
-    from .report import _identity
+def _treatment_methods(ctx) -> list[str]:
+    from .report import _identity, _table, sec
 
-    if not (_has(ctx, "treatment_concordance_dm") or _has(ctx, "workup_dm")):
-        return []
-    wi, ti = _identity(ctx, WORKUP_DM), _identity(ctx, TREATMENT_DM)
-    parts = []
-    if _has(ctx, "workup_dm"):
-        cut = ((wi.get("decision_model") or {}).get("cutoffs") or {}).get("done", "-")
-        parts.append(f"for the workup check, {_adapter(wi)} read the same note parts and gave, for each item, P(the "
-                     f"note documents it as done); an item is done when its highest P(done) over the note parts is at "
-                     f"least {cut}, else not done")
-    if _has(ctx, "treatment_concordance_dm"):
-        parts.append(f"for the treatment check, {_adapter(ti)} answered, for each of the space's options, whether the "
-                     "treatment is that option, partly that option, and its conditions met or not met, and whether "
-                     "the treatment is too vague to compare (each a P(yes), cutoff 0.5); the verdict follows from "
-                     "those answers by the language-model check's rules")
-    return ["- **The same checks by MatchEval and its adapters (sensitivity analysis):** MatchEval-1226 with a LoRA "
-            "adapter for each check, trained on the language-model check's answers for synthetic patients and NCI PDQ "
-            "guideline spaces (section 4.6), answered the same checks with no language model: "
-            + "; ".join(parts) + ". The analyses of 8.8 and 8.9 are repeated on these answers in section 8.10, with "
-            "their agreement with the language model's."]
-
-
-# ------------------------------------------------------------------------------------------------- 5.3, 5.4
-
-
-def outcomes(ctx) -> list[str]:
-    from .report import _table
-
-    lines = []
-    if _has(ctx, "treatment_concordance"):
-        lines += ["### 5.3 Treatment concordance with the matched guideline space", "",
-                  "Each timepoint followed by a new treatment start gets one category, from the treatment check of "
-                  "section 4.5:", ""]
-        lines += _table(["Category", "Definition"], [CATEGORY_TEXT[c] for c in TREATMENT_CATEGORIES])
-        lines += ["The verdicts and their categories:", ""]
-        lines += _table(["Verdict", "Category (when no trial started)"],
-                        [(text, _category_of(v)) for v, text in VERDICT_TEXT.items() if v != "off_pathway_only"])
-        lines += ["*Not assessable* (left out of the shares and models): no trial start and no matched space, a "
-                  "matched space that lists no treatment options, an unreadable answer, or a verdict of too vague. "
-                  "Every timepoint before the same treatment start checks the same treatment (against its own "
-                  "matched space), so a treatment start can contribute several timepoints; the decision-point rows "
-                  "count each start once.", ""]
-    if _has(ctx, "workup"):
-        lines += ["### 5.4 Workup documented before treatment decisions", "",
-                  "Per decision point with a matched space: each recommended workup item is done, not done or unknown "
-                  "(section 4.5). *Items done* is the share of the items with a known state that were done; a "
-                  "decision point's *completion* is its done items / (done + not done). Workup done but not documented "
-                  "in the notes read, or documented only before the look-back window, counts as not done.", ""]
+    ti = _identity(ctx, TREATMENT)
+    window = _window(ctx)
+    lines = [f"- **The treatment that started:** the antineoplastic agents first given in the {window} days after the "
+             f"timepoint ({sec('outcomes')}), in order of first administration, plus \"started on a clinical trial\" "
+             "when a trial registration, trial treatment start or research plan started then (a trial start with no "
+             "agent recorded reads \"treatment on a clinical trial\").",
+             f"- **The check:** a language model ({_model_name(ti)}, on self-hosted servers) compared that treatment "
+             "with the matched space's treatment options, given the timepoint's summary to judge the options' "
+             "conditions, and returned a verdict and the options it matched.",
+             "- **Categories:** each timepoint gets one category:", ""]
+    lines += _table(["Category", "Definition"], [CATEGORY_TEXT[c] for c in TREATMENT_CATEGORIES])
+    lines += ["The verdicts and their categories:", ""]
+    lines += _table(["Verdict", "Category (when no trial started)"],
+                    [(text, _category_of(v)) for v, text in VERDICT_TEXT.items() if v != "off_pathway_only"])
+    lines += ["- **Not assessable** (left out of the shares and models): no trial start and no matched space, a "
+              "matched space that lists no treatment options, an unreadable answer, or a verdict of too vague. "
+              "Every timepoint before the same treatment start checks the same treatment (against its own matched "
+              "space), so a treatment start can contribute several timepoints; the decision-point rows count each "
+              "start once.",
+              "- **Analysis:** the share of assessable timepoints in each category, overall, at decision points, by "
+              "year, by guideline and by patient characteristic. A multinomial logistic regression of the category "
+              f"on all the characteristics ({sec('covariates')}), *concordant* the reference category: each "
+              "characteristic's category gets a relative risk ratio (RRR, with 95% Wald CI and p) for each other "
+              "category vs concordant, with cluster-robust standard errors clustered by patient. The same model "
+              f"adjusted for the matched guideline (guidelines with fewer than {MIN_GUIDELINE_TIMEPOINTS} assessable "
+              "timepoints pooled as one; timepoints without a matched space left out), and the characteristics-only "
+              "model at decision points (one row per decision point, so a treatment start counts once). Its "
+              "stability rule counts the rarest category's rows per parameter of one equation.", ""]
     return lines
 
 
-# ------------------------------------------------------------------------------------------------- section 7
+def _workup_methods(ctx) -> list[str]:
+    from .report import _content, _identity, _n, _num
+
+    wi, wc = _identity(ctx, WORKUP), _content(ctx, WORKUP)
+    return [f"- **The check:** the matched space's recommended workup items (without history and physical items) "
+            "were checked against the patient's clinical notes, imaging reports and pathology reports dated from "
+            f"{_n(wi.get('lookback_days'))} days before the decision point through it. A language model "
+            f"({_model_name(wi)}, reasoning effort {wi.get('reasoning_effort', '-')}, on self-hosted servers) read "
+            "one note (or one part of a long note) at a time and answered, for each item, whether the note documents "
+            "it as done. An item is *done* when any note documents it, *not done* when every note was read and none "
+            "does, and *unknown* when a note's answer could not be read and none says done. A median of "
+            f"{_num(wc.get('median_note_units'))} note parts were read per checked decision point "
+            f"({_n(wc.get('decision_points_checked'))} checked).",
+            "- **Measures:** *items done* is the share of the items with a known state that were done; a decision "
+            "point's *completion* is its done items / (done + not done). Workup done but not documented in the notes "
+            "read, or documented only before the look-back window, counts as not done.",
+            "- **Analysis:** items done and mean completion, overall, by year, by guideline and by patient "
+            "characteristic. A logistic regression of an item being documented done (items of unknown state left "
+            "out) on all the characteristics, patient-clustered; then adjusted for the matched guideline (guidelines "
+            f"with fewer than {MIN_GUIDELINE_DECISIONS} decision points pooled).", ""]
 
 
-def methods(ctx) -> list[str]:
-    lines = []
-    if _has(ctx, "treatment_concordance"):
-        lines += ["- **Treatment concordance (8.8):** the share of assessable timepoints in each category, overall, at "
-                  "decision points, by year, by guideline and by covariate. A multinomial logistic regression of the "
-                  "category on all covariates, *concordant* the reference category: each covariate category gets a "
-                  "relative risk ratio (RRR, with 95% Wald CI and p) for each other category vs concordant, with "
-                  "cluster-robust standard errors clustered by patient. The same model adjusted for the matched "
-                  f"guideline (guidelines with fewer than {MIN_GUIDELINE_TIMEPOINTS} assessable timepoints pooled as "
-                  "one; timepoints without a matched space left out), and the covariates-only model at decision "
-                  "points (one row per decision point, so a treatment start counts once). Its stability rule counts "
-                  "the rarest category's rows per parameter of one equation."]
-    if _has(ctx, "workup"):
-        lines += ["- **Workup (8.9):** items done and mean completion, overall, by year, by guideline and by covariate. "
-                  "A logistic regression of an item being documented done (items of unknown state left out) on all "
-                  "covariates, patient-clustered; then adjusted for the matched guideline (guidelines with fewer than "
-                  f"{MIN_GUIDELINE_DECISIONS} decision points pooled)."]
-    if _has(ctx, "treatment_concordance_dm") or _has(ctx, "workup_dm"):
-        lines += ["- **The checks by MatchEval with its trained adapters (8.10):** the analyses of 8.8 and 8.9 "
-                  "repeated on the answers of MatchEval-1226 with the LoRA adapter trained for each check (the "
-                  "covariates models shown). Agreement with the language model: the treatment category of each "
-                  "timepoint both could assess (overall, and without a trial start, since a trial start is the "
-                  "clinical trial category for both), the verdict of each timepoint both checked, and the state of "
-                  "each workup item both settled (done or not done), each as the share agreeing and Cohen's kappa; "
-                  "and each decision point's completion under both."]
-    return lines + ([""] if lines else [])
+def _dm_methods(ctx) -> list[str]:
+    from .report import _identity, sec
+
+    wi, ti = _identity(ctx, WORKUP_DM), _identity(ctx, TREATMENT_DM)
+    lines = ["- **The models:** MatchEval-1226 with a LoRA adapter for each check, trained on the language-model "
+             "check's answers for synthetic patients and NCI PDQ guideline spaces (PDQ, not NCCN; "
+             f"{sec('training')}), answered the same checks with no language model, on the same timepoints, spaces, "
+             "treatments, notes and items."]
+    if _has(ctx, "workup_dm"):
+        cut = ((wi.get("decision_model") or {}).get("cutoffs") or {}).get("done", "-")
+        lines.append(f"- **Workup:** {_adapter(wi)} read the same note parts and gave, for each item, P(the note "
+                     f"documents it as done); an item is done when its highest P(done) over the note parts is at least "
+                     f"{cut}, else not done (the adapter leaves no item unknown).")
+    if _has(ctx, "treatment_concordance_dm"):
+        lines.append(f"- **Treatment:** {_adapter(ti)} answered, for each of the space's options, whether the "
+                     "treatment is that option, partly that option, and its conditions met or not met, and whether the "
+                     "treatment is too vague to compare (each a P(yes), cutoff 0.5); the verdict follows from those "
+                     "answers by the language-model check's rules.")
+    lines += [f"- **Analysis:** the analyses of {sec('concordance')} and {sec('workup')} repeated on these answers "
+              "(the characteristics-only models shown). Agreement with the language model: the treatment category of "
+              "each timepoint both could assess (overall, and without a trial start, since a trial start is the "
+              "clinical trial category for both), the verdict of each timepoint both checked, and the state of each "
+              "workup item both settled (done or not done), each as the share agreeing and Cohen's kappa; and each "
+              "decision point's completion under both. MatchEval without an adapter was not run on these checks; for "
+              f"the workup check its answers on the same note parts are compared in {sec('fidelity_workup')}.", ""]
+    return lines
 
 
 # ------------------------------------------------------------------------------------------------- key results
 
 
 def key_results(ctx) -> list[str]:
-    from .report import _n, _of, _pct
+    from .report import _n, _of, _pct, sec
 
     lines = []
     s = ctx["summary"].get("treatment_concordance")
@@ -262,7 +257,8 @@ def key_results(ctx) -> list[str]:
         n = s["assessable"]
         parts = ", ".join(f"{CATEGORY_TEXT[c][0].lower()} {_pct(s[c]['share'])}" for c in TREATMENT_CATEGORIES)
         wt = s["without_trial"]
-        lines.append(f"- **Treatment concordance with the matched NCCN space** ({_n(n)} assessable of the "
+        lines.append(f"- **Treatments started, compared with the matched NCCN guideline population** "
+                     f"({sec('concordance')}; {_n(n)} assessable of the "
                      f"{_n(s['timepoints'])} timepoints followed by a new treatment within {d.NEW_TREATMENT_DAYS} days, "
                      f"{_n(s['assessable_patients'])} patients; shares of the {_n(n)}): {parts}. Of the "
                      f"{_n(wt['assessable'])} assessable timepoints without a trial start: "
@@ -271,8 +267,9 @@ def key_results(ctx) -> list[str]:
     w = ctx["summary"].get("workup")
     if w:
         known = w["done"] + w["not_done"]
-        lines.append(f"- **Workup before treatment decisions** ({_n(w['decision_points'])} decision points checked "
-                     f"of the {_n(w['decision_points_total'])}, {_n(w['patients'])} patients; section 8.9): "
+        lines.append(f"- **Recommended workup documented before treatment decisions** "
+                     f"({_n(w['decision_points'])} decision points checked "
+                     f"of the {_n(w['decision_points_total'])}, {_n(w['patients'])} patients; {sec('workup')}): "
                      f"{_of(w['done'], known)} recommended items with a known state documented as done "
                      f"({_n(w['unknown'])} more unknown); mean completion per decision point "
                      f"{_pct(w['mean_completion'])}; every item done at {_of(w['all_done'], w['decision_points'])} "
@@ -281,7 +278,7 @@ def key_results(ctx) -> list[str]:
 
 
 def _dm_key_results(ctx) -> list[str]:
-    from .report import _n, _num, _pct
+    from .report import _n, _num, _pct, sec
 
     a = ctx["summary"].get("labeler_agreement") or {}
     parts = []
@@ -305,11 +302,11 @@ def _dm_key_results(ctx) -> list[str]:
                           f"{_pct(k['agreement'])}, kappa {_num(k['kappa'], 2)})")
     if not parts:
         return []
-    return ["- **The same checks by MatchEval with its trained adapters** (" + _adapters_text(ctx)
-            + "; no language model; section 8.10): " + "; ".join(parts) + "."]
+    return ["- **The same checks by the small model with its trained adapters** (" + _adapters_text(ctx)
+            + f"; no language model; {sec('adapters')}): " + "; ".join(parts) + "."]
 
 
-# ------------------------------------------------------------------------------------------------- 8.8, 8.9
+# ------------------------------------------------------------------------------------------------- results
 
 
 def _rrr(r) -> str:
@@ -339,14 +336,13 @@ def _treatment_results(ctx) -> list[str]:
     n = s["assessable"]
     na = s["not_assessable"]
     dp = s["decision_points"]
-    lines = ["### 8.8 Treatment concordance with the matched guideline space", "",
-             f"{_n(s['timepoints'])} timepoints of {_n(s['patients'])} patients were followed by a new treatment within "
+    lines = [f"{_n(s['timepoints'])} timepoints of {_n(s['patients'])} patients were followed by a new treatment within "
              f"{d.NEW_TREATMENT_DAYS} days; {_n(s['trial'])} by a trial start ({_n(s['trial_only'])} with no agent "
              f"recorded). Assessable: {_of(n, s['timepoints'])} timepoints, of {_n(s['assessable_patients'])} "
              f"patients. Not assessable: {_n(s['timepoints'] - n)}, all without a trial start (a trial start is "
              f"always assessable): {_not_assessable_text(na)}.", "",
              f"*Timepoints* shares are of the {_n(n)} assessable timepoints. *Decision points* (the last timepoint "
-             f"before a treatment start, section 4.5) shares are of the {_n(dp.get('assessable'))} assessable decision points of the "
+             f"before a treatment start) shares are of the {_n(dp.get('assessable'))} assessable decision points of the "
              f"{_n(dp.get('total'))}" + (f"; not assessable: {_not_assessable_text(dp['not_assessable'])}"
                                          if dp.get("not_assessable") else "") + ".", ""]
     rows = [(CATEGORY_TEXT[c][0], _rate(s[c]["timepoints"], n), _n(s[c]["patients"]),
@@ -457,8 +453,7 @@ def _workup_results(ctx) -> list[str]:
 
     w = ctx["summary"]["workup"]
     known = w["done"] + w["not_done"]
-    lines = ["### 8.9 Workup documented before treatment decisions", "",
-             f"{_n(w['decision_points_total'])} decision points of {_n(w['patients_total'])} patients; "
+    lines = [f"{_n(w['decision_points_total'])} decision points of {_n(w['patients_total'])} patients; "
              f"{_n(w['matched'])} with a matched space; {_n(w['decision_points'])} checked ({_n(w['patients'])} "
              f"patients; a median of {_num(w['median_items'])} recommended items each)"
              + (f". The other {_n(w['matched'] - w['decision_points'])} matched spaces recommend no workup item "
@@ -524,12 +519,7 @@ def _dm_results(ctx) -> list[str]:
     w_llm, w_dm = ctx["summary"].get("workup") or {}, ctx["summary"].get("workup_dm")
     a = ctx["summary"].get("labeler_agreement") or {}
     treat, workup = _dm_label(ctx, TREATMENT_DM), _dm_label(ctx, WORKUP_DM)
-    lines = ["### 8.10 The guideline checks by MatchEval with its trained adapters", "",
-             "The checks of sections 8.8 and 8.9 answered without the language model, by MatchEval-1226 with the "
-             "LoRA adapter trained for each check (section 4.6): " + _adapters_text(ctx) + ". Same timepoints, "
-             "spaces, treatments, notes and items as the language model's checks. MatchEval without an adapter was "
-             "not run on these checks here; for the workup check its answers on the same note parts are compared in "
-             "section 8.11.", ""]
+    lines = []
     if s_dm:
         lines += [f"**Treatment concordance**, language model vs {treat}, on the same "
                   f"{_n(s_dm['timepoints'])} timepoints. Each column's shares are of its own assessable timepoints "
@@ -593,19 +583,46 @@ def _dm_results(ctx) -> list[str]:
     return lines
 
 
-def results(ctx) -> list[str]:
-    lines = []
+def analysis(ctx) -> list[str]:
+    """The guideline section: its shared methods, then each check with its methods and results."""
+    from .report import H, analysis_section, sec
+
+    if not present(ctx):
+        return []
+    lines = [H(2, "guidelines", "Guideline checks at treatment decisions"), "",
+             "The same retrieval and scoring that match patients to trials can match a patient to a clinical practice "
+             "guideline population. Here, at each timepoint followed by a new treatment start, the pipeline found the "
+             "patient's best-matching NCCN guideline population and compared the record with it in two ways: was the "
+             "treatment that started one of the population's listed options, and was the workup the guideline "
+             "recommends documented beforehand? These describe documentation and guideline listing, not the quality of "
+             "care: a treatment outside the listed options can be right for a patient.", ""]
+    lines += _shared_methods(ctx)
     if _has(ctx, "treatment_concordance"):
-        lines += _treatment_results(ctx)
+        lines += analysis_section(
+            3, "concordance", "Was the treatment that started one of the guideline's options?",
+            "When a new treatment started, was it one of the treatment options the matched NCCN guideline population "
+            "lists, and did that differ by year, guideline or patient characteristic?",
+            _treatment_methods(ctx), _treatment_results(ctx))
     if _has(ctx, "workup"):
-        lines += _workup_results(ctx)
-    if _has(ctx, "treatment_concordance_dm") or _has(ctx, "workup_dm"):
-        lines += _dm_results(ctx)
+        lines += analysis_section(
+            3, "workup", "Was the recommended workup documented before treatment decisions?",
+            "Before a treatment decision, how much of the workup the matched guideline recommends (imaging, "
+            "pathology, biomarker testing, laboratory tests and the like) was documented in the notes, and did that "
+            "differ by year, guideline or patient characteristic?",
+            _workup_methods(ctx), _workup_results(ctx))
+    if _dm_present(ctx):
+        lines += analysis_section(
+            3, "adapters", "The same checks by MatchEval with trained adapters (sensitivity analysis)",
+            "Can the small model, MatchEval with an adapter trained for each check, stand in for the large language "
+            f"model in these checks, and would the conclusions of {sec('concordance')} and {sec('workup')} change?",
+            _dm_methods(ctx), _dm_results(ctx))
     return lines
 
 
 def caveats(ctx) -> list[str]:
-    if not (_has(ctx, "treatment_concordance") or _has(ctx, "workup")):
+    from .report import sec
+
+    if not present(ctx):
         return []
     return ["- The guideline space is the pipeline's best-matching NCCN space for the summary, not a clinician's "
             "assignment; where it is wrong, that timepoint's workup and treatment checks compare the record with the "
@@ -618,7 +635,7 @@ def caveats(ctx) -> list[str]:
             "medications not administered or recorded at the cancer center are not captured.",
             "- *Partly concordant* joins two verdicts: a regimen that differs from a listed option by an agent, and a "
             "listed option whose conditions the summary shows unmet."] + (
-        ["- MatchEval's adapters (section 8.10) were trained to reproduce the language model's checks; where they "
+        [f"- MatchEval's adapters ({sec('adapters')}) were trained to reproduce the language model's checks; where they "
          "disagree, "
          "neither is a clinician reference, so the disagreement bounds how much the outcome depends on the checker, "
-         "not which checker is right."] if _has(ctx, "treatment_concordance_dm") or _has(ctx, "workup_dm") else [])
+         "not which checker is right."] if _dm_present(ctx) else [])

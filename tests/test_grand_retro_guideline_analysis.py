@@ -8,6 +8,7 @@ import pandas as pd
 from matchminer_ai.evaluation.grand_retro import analysis as A
 from matchminer_ai.evaluation.grand_retro import guideline_analysis as ga
 from matchminer_ai.evaluation.grand_retro import guideline_report as gr
+from matchminer_ai.evaluation.grand_retro import report
 
 
 def test_treatment_category_maps_verdicts_and_gives_trials_precedence():
@@ -78,8 +79,9 @@ def test_workup_analysis_models_items_done():
     assert models[models.term.str.contains("sex", na=False)].odds_ratio.notna().all()
     ctx = {"summary": {"workup": summary, "treatment_concordance": None}, "receipts": {},
            "workup_rates": rates, "workup_models": models}
-    text = "\n".join(gr.results(ctx) + gr.key_results(ctx) + gr.outcomes(ctx) + gr.methods(ctx))
-    assert "### 8.9" in text and "### 5.4" in text and "### 8.8" not in text
+    text = report.number_sections("\n".join(gr.analysis(ctx) + gr.key_results(ctx)))
+    assert "### 1.2 Was the recommended workup documented" in text and "Was the treatment that started" not in text
+    assert "*completion*" in text and "#### Methods" in text and "⟦" not in text
 
 
 def test_guideline_sections_render_without_gaps():
@@ -94,15 +96,16 @@ def test_guideline_sections_render_without_gaps():
                 "treatment": {"identity": {"model": "org/model-x", "treatment_window_days": 30}}}
     ctx = {"summary": {"treatment_concordance": summary}, "receipts": receipts, "concordance_rates": rates,
            "concordance_models": models}
-    text = "\n".join(gr.key_results(ctx) + gr.pipeline(ctx) + gr.outcomes(ctx) + gr.methods(ctx) + gr.results(ctx)
-                     + gr.caveats(ctx))
-    for heading in ("### 4.5", "### 5.3", "### 8.8", "Multinomial model"):
-        assert heading in text
+    text = report.number_sections("\n".join(gr.key_results(ctx) + gr.analysis(ctx) + gr.caveats(ctx)))
+    for heading in ("## 1. Guideline checks at treatment decisions", "### 1.1 Guideline spaces, matched spaces",
+                    "### 1.2 Was the treatment that started one of the guideline's options?", "**Question.**",
+                    "#### Methods", "#### Results", "Multinomial model", "(section 1.2;"):
+        assert heading in text, heading
     for label, _ in gr.CATEGORY_TEXT.values():
         assert label in text
     assert "model-x" in text and "Sex: Male vs Female" in text
-    assert not re.search(r"\bnan\b|\bNone\b|C\(", text)
-    assert gr.pipeline({"summary": {}, "receipts": {}}) == [] and gr.results({"summary": {}}) == []
+    assert not re.search(r"\bnan\b|\bNone\b|C\(", text) and "⟦" not in text
+    assert gr.analysis({"summary": {}, "receipts": {}}) == [] and gr.key_results({"summary": {}}) == []
 
 
 def _workup_inputs(rows, seed=1):
@@ -185,11 +188,12 @@ def test_decision_model_sections_render_without_gaps():
            "receipts": receipts, "concordance_models": c_models, "concordance_rates": c_rates,
            "concordance_dm_models": d_models, "workup_models": w_models, "workup_rates": w_rates,
            "workup_dm_models": wd_models}
-    text = "\n".join(gr.key_results(ctx) + gr.pipeline(ctx) + gr.methods(ctx) + gr.results(ctx) + gr.caveats(ctx))
-    for marker in ("### 8.10", "MatchEval-x + Adapter-y", "kappa",
+    text = report.number_sections("\n".join(gr.key_results(ctx) + gr.analysis(ctx) + gr.caveats(ctx)))
+    for marker in ("### 1.4 The same checks by MatchEval with trained adapters", "MatchEval-x + Adapter-y", "kappa",
                    "MatchEval-x + Adapter-y, categories. Multinomial model",
                    "MatchEval-x + Adapter-y, item states. Logistic model",
                    "*Categories, language model (rows) by MatchEval-x + Adapter-y",
-                   "the treatment check by MatchEval-x + Adapter-y", "MatchEval without an adapter was not run"):
+                   "the treatment check by MatchEval-x + Adapter-y", "MatchEval without an adapter was not run",
+                   "compared in an omitted section", "MatchEval's adapters (section 1.4)"):
         assert marker in text, marker
-    assert not re.search(r"\bnan\b|\bNone\b|C\(", text)
+    assert not re.search(r"\bnan\b|\bNone\b|C\(", text) and "⟦" not in text

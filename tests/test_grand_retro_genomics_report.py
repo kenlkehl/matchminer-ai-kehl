@@ -53,8 +53,10 @@ def _study(tmp_path):
 def test_companion_sections_render_from_the_study_folder(tmp_path):
     root = _study(tmp_path)
     ctx = {"genomics": gr.load(root)}
-    text = "\n".join(gr.methods(ctx) + gr.results(ctx) + gr.key_results(ctx) + gr.caveats(ctx) + gr.provenance(ctx))
-    assert "### 4.8 Companion study" in text and "### 8.12 Companion study" in text
+    text = report.number_sections("\n".join(gr.analysis(ctx) + gr.key_results(ctx) + gr.caveats(ctx)
+                                            + gr.provenance(ctx)))
+    assert "## 1. Companion study" in text and "### Methods" in text and "### Results" in text
+    assert "both judges, section 1;" in text and "⟦" not in text
     assert "Judge One (svc1) and Judge Two (svc2)" in text and "Both judges" in text
     assert "20/40 (50.0%)" in text and "June 2026 (Old judge" in text and "Judge One: 1" in text
     assert not re.search(r"\b(nan|None)\b", text)
@@ -65,5 +67,5 @@ def test_companion_sections_are_left_out_without_the_study(tmp_path):
     assert gr.load(tmp_path) == {} and gr.fingerprint(tmp_path) == {}
     (tmp_path / "run_notes.json").write_text(json.dumps({"notes": ["x"], "companions": {gr.KEY: str(tmp_path / "no")}}))
     ctx = {"genomics": gr.load(tmp_path)}
-    assert gr.methods(ctx) == gr.results(ctx) == gr.key_results(ctx) == gr.caveats(ctx) == gr.provenance(ctx) == []
+    assert gr.analysis(ctx) == gr.key_results(ctx) == gr.caveats(ctx) == gr.provenance(ctx) == []
     assert report.run_notes(tmp_path) == ["x"]

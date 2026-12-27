@@ -172,10 +172,10 @@ def test_analysis_report_section_8_5_gives_the_reranked_orders():
     summary = _report_summary()
     assert report._rerank_section({}) == [] and report._rerank_key_result({"rerank": None}) == []
     text = "\n".join(report._rerank_section({"rerank": summary}) + report._rerank_key_result({"rerank": summary}))
-    assert "**Re-ranked by MatchEval.**" in text and "- **Re-ranked by MatchEval** (section 8.5" in text
+    assert "**Re-ranked by MatchEval.**" in text and "(⟦s:ranks⟧" in text
     for label, what in er.order_text(8, 30).values():
         assert f"| {label} | {what} |" in text
-    assert "P(reasonable) x (1 + P(cancer type)" in text and "nearly automatic" in text
+    assert "composite match score" in text and "nearly automatic" in text
     assert not re.search(r"\bnan\b|\bNone\b", text)
 
 

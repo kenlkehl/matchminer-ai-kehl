@@ -1,4 +1,5 @@
-"""The analysis report's companion study: MatchMiner-AI and MatchMiner-Genomics on the same patients (4.8, 8.12).
+"""The analysis report's companion study: MatchMiner-AI and MatchMiner-Genomics on the same patients (v16: one
+section, its methods followed by its results).
 
 A separate, smaller comparison from its own folder, named in the run folder's ``run_notes.json`` under
 ``companions.matchminer_genomics``. That folder's ``results/summary.json`` (its metrics) and ``results/design.json``
@@ -63,23 +64,21 @@ def _judges(ds) -> list[tuple[str, str]]:
     return [(j["key"], j["name"]) for j in ds.get("judges") or []] + [("both", "Both judges")]
 
 
-# ------------------------------------------------------------------------------------------------- 4.8
+# ------------------------------------------------------------------------------------------------- methods
 
 
-def methods(ctx) -> list[str]:
-    gx = ctx.get("genomics") or {}
-    if not gx:
-        return []
+def _methods(gx) -> list[str]:
+    from .report import sec
+
     ds, s = gx["design"], gx["summary"]
     p, t, mg, ma = ds.get("patients", {}), ds.get("trials", {}), ds.get("mmg", {}), ds.get("mmai", {})
     judges = " and ".join(f"{j['name']} ({j['service']})" for j in ds.get("judges") or [])
     june = ds.get("june") or {}
     return [
-        "### 4.8 Companion study: MatchMiner-AI and MatchMiner-Genomics on the same patients", "",
         f"A separate, smaller comparison (run {ds.get('run_date', '-')}) of MatchMiner-AI with MatchMiner-Genomics, "
-        "the cancer center's existing genomic trial-matching system, on the same patients and trials. It is a "
-        "rerun with the current pipeline of a June 2026 comparison, and it is not part of the cohort of sections "
-        "3 to 8.", "",
+        "the cancer center's existing trial-matching system, which matches a patient's tumor sequencing (NGS) results "
+        "to hand-curated trial eligibility rules, on the same patients and trials. It is a rerun with the current "
+        f"pipeline of a June 2026 comparison, and it is not part of the study cohort ({sec('cohort')}).", "",
         f"- **Patients:** {p.get('set', '-')} ({p.get('summarized', '-')} summarized), with their notes through "
         f"{p.get('notes_through', '-')} and their NGS reports added as notes. Each was summarized once by "
         f"{ds.get('summary_model', '-')}, and both lists were judged against that one summary. The denominator is "
@@ -87,7 +86,7 @@ def methods(ctx) -> list[str]:
         f"- **Trials:** the {t.get('denominator_trials', '-')} trials open at the cancer center on "
         f"{t.get('pull_date', '-')} that the June comparison searched, plus the {t.get('mmg_extra_trials', '-')} "
         "trials MatchMiner-Genomics matched outside them. Their cohorts were extracted again with the current trial "
-        "pipeline (section 4.2) from the ClinicalTrials.gov listing of that day (the extra trials from their "
+        f"pipeline ({sec('trials')}) from the ClinicalTrials.gov listing of that day (the extra trials from their "
         f"current listing): {t.get('trials_with_cohorts', '-')} of {t.get('trials', '-')} trials had cohorts "
         f"({t.get('not_cancer_treatment', '-')} were judged not cancer treatment trials), {t.get('cohorts', '-')} "
         "cohorts in all.",
@@ -98,7 +97,7 @@ def methods(ctx) -> list[str]:
         f"- **MatchMiner-AI list:** what the dashboard's patient-centric view shows by default. TrialSpace's "
         f"{ma.get('candidates_k', '-')} most similar cohorts among the {t.get('denominator_trials', '-')} trials "
         "(one cohort per trial); those MatchEval calls a reasonable consideration (P >= 0.5) with no likely common "
-        "exclusion; ordered by the composite match score (section 4.5); the first "
+        f"exclusion; ordered by the composite match score ({sec('matching')}); the first "
         f"{ma.get('shown', '-')}: suggestions on {ma.get('trials', '-')} trials. Models: "
         f"{(ds.get('models') or {}).get('trialspace', '-')} and {(ds.get('models') or {}).get('matcheval', '-')}. "
         f"Sensitivity analysis: the same after the dashboard's default filter \"{ma.get('sensitivity_filter', '-')}\" "
@@ -119,20 +118,16 @@ def methods(ctx) -> list[str]:
         f"({june.get('judge', '-')} as judge, {june.get('pipeline', '-')}) are shown for reference.", ""]
 
 
-# ------------------------------------------------------------------------------------------------- 8.12
+# ------------------------------------------------------------------------------------------------- results
 
 
-def results(ctx) -> list[str]:
+def _results(gx) -> list[str]:
     from .report import _table
 
-    gx = ctx.get("genomics") or {}
-    if not gx:
-        return []
     ds, s = gx["design"], gx["summary"]
     lists = {k: v for k, v in LISTS.items() if k in (s.get("lists") or {})}
     judges = _judges(ds)
-    lines = ["### 8.12 Companion study: MatchMiner-AI and MatchMiner-Genomics", "",
-             f"The {s.get('patients', '-')} patients with an NGS profile (section 4.8). Suggestions are patient-trial "
+    lines = [f"The {s.get('patients', '-')} patients with an NGS profile. Suggestions are patient-trial "
              "pairs; each is scored on its best cohort. (A) is out of all "
              f"{s.get('patients', '-')} patients. (B), the score distribution and the component shares are out of the "
              "suggestions the judge scored (*Scored*): a suggestion none of whose cohorts the judge could answer is "
@@ -199,7 +194,22 @@ def results(ctx) -> list[str]:
     return lines
 
 
+def analysis(ctx) -> list[str]:
+    from .report import analysis_section
+
+    gx = ctx.get("genomics") or {}
+    if not gx:
+        return []
+    return analysis_section(
+        2, "genomics", "Companion study: MatchMiner-AI and MatchMiner-Genomics on the same patients",
+        "For patients with a tumor sequencing (NGS) report, are MatchMiner-AI's trial suggestions as often reasonable "
+        "considerations, and as specific to the patient, as those of the rule-based genomic matching system the "
+        "cancer center already uses?", _methods(gx), _results(gx))
+
+
 def key_results(ctx) -> list[str]:
+    from .report import sec
+
     gx = ctx.get("genomics") or {}
     if not gx:
         return []
@@ -210,7 +220,7 @@ def key_results(ctx) -> list[str]:
     a, g = ai["judges"]["both"], mg["judges"]["both"]
     bio = "biomarker_specificity"
     return [f"- **MatchMiner-AI vs MatchMiner-Genomics** (companion study, {s.get('patients', '-')} patients with an "
-            "NGS profile, both judges, section 8.12; suggestions are patient-trial pairs, out of those both judges "
+            f"NGS profile, both judges, {sec('genomics')}; suggestions are patient-trial pairs, out of those both judges "
             "scored): patients with at least one suggestion scored above 0, "
             f"{_rate(a['A_patients_with_positive_trial'])} vs {_rate(g['A_patients_with_positive_trial'])}; "
             f"suggestions scored above 0, {_rate(a['B_suggestions_positive'])} vs "
@@ -220,10 +230,12 @@ def key_results(ctx) -> list[str]:
 
 
 def caveats(ctx) -> list[str]:
+    from .report import sec
+
     gx = ctx.get("genomics") or {}
     if not gx:
         return []
-    return ["- The MatchMiner-Genomics comparison (sections 4.8, 8.12) is small (one summary per patient, a few "
+    return [f"- The MatchMiner-Genomics comparison ({sec('genomics')}) is small (one summary per patient, a few "
             "hundred suggestions) and judged by language models from the summary's Cancer history section, not by "
             "clinicians from the full record. The lists differ in kind: MatchMiner-AI shows up to 20 trials per "
             "patient from every open trial, MatchMiner-Genomics only the trials its genomic rules match, and its "
@@ -231,8 +243,10 @@ def caveats(ctx) -> list[str]:
 
 
 def provenance(ctx) -> list[str]:
+    from .report import sec
+
     gx = ctx.get("genomics") or {}
     if not gx:
         return []
-    return [f"Companion study (sections 4.8, 8.12): folder `{gx['folder']}` (`results/summary.json`, "
+    return [f"Companion study ({sec('genomics')}): folder `{gx['folder']}` (`results/summary.json`, "
             "`results/design.json`).", ""]

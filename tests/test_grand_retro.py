@@ -570,12 +570,25 @@ def test_report_renders_a_self_contained_account():
            "summary": {"cohort": analysis.cohort_description(frame), "treatment": t_summary,
                        "interaction_tests": tests, "enrollment": e_summary},
            "treatment_models": t_models, "enrollment_models": e_models, "enrollment_rates": e_rates,
-           "trial_table": trial_table, "software": {"statsmodels": "x", "pandas": "y"}}
+           "trial_table": trial_table, "software": {"statsmodels": "x", "pandas": "y"},
+           "files": ["report.md", "summary.json", "analytic_table.parquet", "treatment_models.parquet",
+                     "enrollment_models.parquet", "enrollment_rates.parquet", "trial_centric.parquet"]}
     text = report.render(ctx)
-    for heading in ("## Key results", "## 2. Data sources", "## 3. Patients and timepoints", "### 4.3 Trial matching",
-                    "## 5. Outcomes", "## 6. Covariates", "## 7. Statistical analysis", "### 8.2", "### 8.4a",
-                    "### 8.5", "### 8.6", "### 8.7", "## 9.", "## 10."):
+    for heading in ("## Summary of findings", "## 1. MatchMiner-AI in brief", "### 1.4 Terms used in this report",
+                    "## 2. Study design and data", "### 2.2 Data sources", "### 2.3 Patients and timepoints",
+                    "### 2.4 Outcomes", "### 2.5 Patient characteristics", "### 2.6 Statistical methods",
+                    "## 3. What the pipeline did at each timepoint", "### 3.3 Trial matching",
+                    "## 4. Does the \"new treatment reasonable\" call", "## 5. Trials suggested at each timepoint",
+                    "## 6. Where did the trial a patient enrolled on rank?", "## 7. Patient characteristics and enrollment",
+                    "## 8. The trial-centric view", "## 9. Limitations", "## Appendix A. How the models were trained",
+                    "## Appendix B. Files and provenance", "**Question.**", "### Methods", "### Results"):
         assert heading in text, heading
+    # each analysis gives its methods, then its results, before the next analysis begins
+    for start, end in (("## 4.", "## 5."), ("## 5.", "## 6."), ("## 8.", "## 9.")):
+        body = text[text.index(start):text.index(end)]
+        assert body.index("### Methods") < body.index("### Results")
+    assert "⟦" not in text and "an omitted section" not in text
+    assert "(section 4;" in text and "(section 2.3)" in text      # references resolved to the numbered sections
     o = t_summary["overall"]
     assert f"| Yes | {o['tp']:,} | {o['fp']:,} |" in text
     assert "Primary language: Non-English/unknown vs English" in text      # model terms read as words
