@@ -7,7 +7,9 @@ the guideline checks by MatchEval and its adapters (8.10, ``guideline_report``) 
 ``genomics_report``) named in the run notes; v12: section 8.10 names the adapter of each check throughout;
 v13: links to the figures the run notes name, the training trials' CONSORT-style diagram in 4.6 and section 10;
 v14: four rankers (base EmbeddingGemma 2, TrialSpace, and TrialSpace re-ranked by MatchEval's P(reasonable) or composite)
-with P@k and MAP@20 in 4.7 and 8.11 (stage ``fidelity_rankers``); every rate names its numerator and denominator).
+with P@k and MAP@20 in 4.7 and 8.11 (stage ``fidelity_rankers``); every rate names its numerator and denominator;
+v15: which build of the teacher (FP8 or NVFP4) served each fidelity match label, and the two labelings' agreement by
+build, in 4.7, 8.11 and the caveats (stage ``label_builds``)).
 
 User, 2026-12-25: "rewrite and regenerate report so it is more self-contained for a naive reader--including data
 sources, denominators, explanations of model inputs and outputs. think like a document i can refer to in isolation
@@ -44,6 +46,7 @@ from .common import (
     FIDELITY_TRIALS,
     GUIDELINES,
     KIND,
+    LABEL_BUILDS,
     MATCHING,
     OUTCOMES,
     SUMMARIES,
@@ -60,10 +63,10 @@ from .fidelity_report import fidelity_receipts
 from .matching import QUESTION_CUTOFF
 
 #: The upstream stages whose receipts (settings and counts) the report reads; trial_cohorts, the guideline stages
-#: (guidelines, workup, treatment and their decision-model versions), the fidelity stages and enrolled_rerank are
-#: optional.
+#: (guidelines, workup, treatment and their decision-model versions), the fidelity stages (with label_builds) and
+#: enrolled_rerank are optional.
 RECEIPTS = (COHORT, SUMMARIES, OUTCOMES, TRIALS, TRIAL_COHORTS, MATCHING, GUIDELINES, WORKUP, TREATMENT, WORKUP_DM,
-            TREATMENT_DM, FIDELITY_TRIALS, FIDELITY_GUIDELINES, FIDELITY_RANKERS, ENROLLED_RERANK)
+            TREATMENT_DM, FIDELITY_TRIALS, FIDELITY_GUIDELINES, FIDELITY_RANKERS, LABEL_BUILDS, ENROLLED_RERANK)
 #: Run-specific notes (a JSON object with a "notes" list of sentences) in the run folder, printed among the points to
 #: keep in mind: facts about this run that its receipts do not record (such as which model builds served it).
 RUN_NOTES = "run_notes.json"
@@ -275,7 +278,8 @@ def gather(root, out) -> dict:
     dm = decision_model_receipts(root)
     receipts.update({name: dm.get(name) for name in (WORKUP_DM, TREATMENT_DM)})
     current = fidelity_receipts(root)
-    receipts.update({name: current.get(name) for name in (FIDELITY_TRIALS, FIDELITY_GUIDELINES, FIDELITY_RANKERS)})
+    receipts.update({name: current.get(name) for name in (FIDELITY_TRIALS, FIDELITY_GUIDELINES, FIDELITY_RANKERS,
+                                                          LABEL_BUILDS)})
     rerank = None
     if receipts[ENROLLED_RERANK]:
         rerank = json.loads((stage_dir(root, ENROLLED_RERANK) / "summary.json").read_text())

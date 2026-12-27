@@ -8,6 +8,9 @@ Inputs (read only), each used when present and built on this run's current stage
   TrialSpace's rankings against the teacher's labels of this run's candidates; ``fidelity.py``);
 - the ``fidelity_rankers`` stage's ``metrics/metrics.json`` (v14: four rankers on fidelity_trials' queries, P@k and
   MAP@20; ``fidelity_rankers.py``), which then replaces the two-ranker retrieval table of 8.11;
+- the ``label_builds`` stage's ``metrics/metrics.json`` (v15: the teacher build that served each match label of
+  fidelity_trials and fidelity_rankers, and the agreement pairs' agreement by build; ``label_builds.py``), which then
+  replaces the single served-model name of the ranker methods, results and caveat;
 - the workup adapter evaluation in the ``workup`` stage's ``label_data/`` (``metrics_<tag>.json``, written by
   ``training.workup_notes evaluate`` on the workup stage's own LLM labels: MatchEval with no adapter and with the workup
   adapter, question by question).
@@ -25,11 +28,12 @@ from .common import (
     FIDELITY_GUIDELINES,
     FIDELITY_RANKERS,
     FIDELITY_TRIALS,
+    LABEL_BUILDS,
     WORKUP,
     stage_dir,
 )
 
-FIDELITY_STAGES = (FIDELITY_TRIALS, FIDELITY_GUIDELINES, FIDELITY_RANKERS)
+FIDELITY_STAGES = (FIDELITY_TRIALS, FIDELITY_GUIDELINES, FIDELITY_RANKERS, LABEL_BUILDS)
 QUESTION_TEXT = {
     "reasonableness": "Reasonable consideration",
     "cancer_type": "Cancer type",
@@ -216,7 +220,7 @@ def methods(ctx) -> list[str]:
                   "pair in both workflows' lists counts once in the pooled rows and once in each workflow's. 95% CIs "
                   "by cluster bootstrap over patients (pooled rows) or queries (per-workflow rows)."]
     if f.get(FIDELITY_RANKERS) and trials:
-        lines += _rankers_methods(f[FIDELITY_RANKERS], trials)
+        lines += _rankers_methods(f[FIDELITY_RANKERS], trials, f.get(LABEL_BUILDS))
     if workup:
         ev = workup["evaluations"]
         m0 = ev[0]
@@ -296,7 +300,7 @@ def _decision_table(block) -> list[str]:
                    "ECE"], rows)
 
 
-def _trial_results(t, rankers=None) -> list[str]:
+def _trial_results(t, rankers=None, builds=None) -> list[str]:
     from .report import _n, _table
 
     m, c = t["metrics"], t["content"]
@@ -308,7 +312,7 @@ def _trial_results(t, rankers=None) -> list[str]:
              f"answers; {_n(c.get('criteria_lines_scored'))} criteria lines with the teacher's per-criterion answer.",
              ""]
     if rankers:
-        lines += _rankers_results(rankers)
+        lines += _rankers_results(rankers, builds)
     else:
         lines += ["*Retrieval* (the teacher's judgment of each ranker's top 20; each cell is the mean over the "
                   "workflow's queries of the share of a query's top 20 candidates the teacher calls a reasonable "
@@ -400,7 +404,7 @@ def results(ctx) -> list[str]:
              "the average precisions are threshold-free; the guideline checks by MatchEval against the language "
              "model are in section 8.10.", ""]
     if f.get(FIDELITY_TRIALS):
-        lines += _trial_results(f[FIDELITY_TRIALS], f.get(FIDELITY_RANKERS))
+        lines += _trial_results(f[FIDELITY_TRIALS], f.get(FIDELITY_RANKERS), f.get(LABEL_BUILDS))
     if f.get(FIDELITY_GUIDELINES):
         lines += _guideline_results(f[FIDELITY_GUIDELINES])
     if f.get("workup_adapter"):
@@ -416,7 +420,39 @@ UNIT_TEXT = {"patient_centric": ("sampled timepoints (one per sampled patient)",
                                                                          "year, each at one timepoint")}
 
 
-def _rankers_methods(r, trials) -> list[str]:
+def _build_name(model_id) -> str:
+    """A teacher build's short name: the quantization its model id ends in (FP8, NVFP4, ...), else the id."""
+    tail = str(model_id).rsplit("-", 1)[-1]
+    return tail if tail.isupper() and 2 <= len(tail) <= 6 else str(model_id)
+
+
+def _build_mix(builds, name) -> str:
+    """``n by FP8 and m by NVFP4``: the labels of a label_builds set by build."""
+    from .report import _n
+
+    parts = [f"{_n(v['pairs'])} by {_build_name(b)}"
+             for b, v in ((((builds or {}).get("metrics") or {}).get("sets") or {}).get(name, {}).get("builds")
+                          or {}).items()]
+    return "-" if not parts else parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+def _builds_methods(builds) -> str:
+    from .report import _n
+
+    m = builds["metrics"]
+    sets = m.get("sets") or {}
+    named = "; ".join(f"{_build_name(b)}, `{b}`" for b in m.get("builds") or [])
+    return (f" *Teacher builds* (stage `label_builds`, from each label's record of the model its server reported): "
+            f"two quantizations of the teacher model served these labels ({named}), each request going to whichever "
+            "server had capacity when it was ready, not assigned at random. Of the "
+            f"{_n((sets.get('earlier') or {}).get('pairs'))} earlier labels (TrialSpace's candidates), "
+            f"{_build_mix(builds, 'earlier')}; of the {_n((sets.get('new') or {}).get('pairs'))} new labels, "
+            f"{_build_mix(builds, 'new')}; of the {_n((sets.get('agreement_second') or {}).get('pairs'))} second "
+            f"labels of the agreement pairs, {_build_mix(builds, 'agreement_second')} (their first labels: "
+            f"{_build_mix(builds, 'agreement_first')}).")
+
+
+def _rankers_methods(r, trials, builds=None) -> list[str]:
     from .report import _n
 
     m = r["metrics"]
@@ -437,9 +473,11 @@ def _rankers_methods(r, trials) -> list[str]:
         f"same {cand} re-ordered by MatchEval's composite match score (as the app ranks them). Every pair in any "
         f"ranker's top {top} has the teacher's five match answers: the labels above cover TrialSpace's top {cand} "
         f"(and so rankers 2-4), and {_n(c.get('new_pairs_labeled'))} more pairs, those of EmbeddingGemma's top "
-        f"{top} lists that TrialSpace's top {cand} lacked, were labeled with the same labeler and prompts (served "
-        f"by `{lab.get('teacher', '-')}`). {_n(c.get('agreement_pairs'))} of the earlier labeled pairs, drawn at "
-        "random (seeded), were labeled again in the same run, to measure how far the two labelings agree (8.11).",
+        f"{top} lists that TrialSpace's top {cand} lacked, were labeled with the same labeler and prompts"
+        + ("." if builds else f" (served by `{lab.get('teacher', '-')}`).")
+        + f" {_n(c.get('agreement_pairs'))} of the earlier labeled pairs, drawn at random (seeded), were labeled "
+        "again in the same run, to measure how far the two labelings agree (8.11)."
+        + (_builds_methods(builds) if builds else ""),
         "- **Ranking metrics** (four rankers): a candidate is *relevant* when the teacher calls the pair a reasonable "
         "consideration. Each metric is computed for each query, then averaged over the workflow's queries, each "
         f"query counting once: the {pc} sampled timepoints (patient-centric) or the {tc} sampled cohort-years "
@@ -465,7 +503,51 @@ def _diff(diffs, workflow, metric, first, second, digits=3) -> str:
     return f"{v['mean']:+.{digits}f} ({v['low']:+.{digits}f} to {v['high']:+.{digits}f})"
 
 
-def _rankers_results(r) -> list[str]:
+def _builds_results(builds) -> list[str]:
+    """The label_builds table (labels and reasonable-consideration answers per build in each label set) and the
+    agreement pairs' agreement by build."""
+    from .report import _n, _table
+
+    m = builds["metrics"]
+    names, sets, ag = m.get("builds") or [], m.get("sets") or {}, m.get("agreement") or {}
+    set_text = {"earlier": "Earlier labels (fidelity_trials: TrialSpace's candidates)",
+                "new": "New labels (pairs only EmbeddingGemma 2 found)",
+                "agreement_first": "Agreement pairs, first label", "agreement_second": "Agreement pairs, second label"}
+    rows = []
+    for key, text in set_text.items():
+        s = sets.get(key) or {}
+        cells = []
+        for b in names:
+            v = (s.get("builds") or {}).get(b)
+            cells.append("-" if not v else f"{_n(v['pairs'])} ({_n(v['reasonable'])}, {v['share']:.1%})")
+        rows.append((text, _n(s.get("pairs")), *cells))
+    lines = ["*Teacher builds* (stage `label_builds`). Each build cell gives the labels that build served in the set, "
+             "then (in parentheses) how many of them the teacher called a reasonable consideration and that count's "
+             "share of the build's labels. Builds followed server availability, not random assignment, so the "
+             "shares of different builds compare different pairs (except on the agreement pairs, the same pairs).",
+             ""]
+    lines += _table(["Label set", "Labels", *[f"{_build_name(b)}: labels (reasonable, share)" for b in names]], rows)
+
+    def said(block, pairs_text):
+        """``92.0% of the 90 <pairs_text> (kappa 0.83)``, or None when the block has no pairs."""
+        q = ((block or {}).get("questions") or {}).get("reasonableness") or {}
+        if not block or not block.get("pairs") or q.get("agreement") is None:
+            return None
+        kappa = "" if q.get("kappa") is None or q["kappa"] != q["kappa"] else f" (kappa {q['kappa']:.2f})"
+        return f"{q['agreement']:.1%} of the {_n(block['pairs'])} {pairs_text}{kappa}"
+
+    same = said(ag.get("same_build"), "pairs whose two labels came from the same build")
+    different = said(ag.get("different_build"), "pairs whose labels came from different builds")
+    if same or different:
+        per = "; ".join(said(x, f"pairs first labeled by {_build_name(x['first'])} and then by "
+                                f"{_build_name(x['second'])}") for x in ag.get("by_builds") or [] if x.get("pairs"))
+        lines += ["On the agreement pairs, the reasonable-consideration answer was the same for "
+                  + " and for ".join(t for t in (same, different) if t) + f". By the builds of the two labels: {per}.",
+                  ""]
+    return lines
+
+
+def _rankers_results(r, builds=None) -> list[str]:
     from .report import _n, _table
 
     m = r["metrics"]
@@ -513,12 +595,15 @@ def _rankers_results(r) -> list[str]:
     ag, lab = m.get("agreement") or {}, m.get("labels") or {}
     q = (ag.get("questions") or {}).get("reasonableness") or {}
     if ag.get("pairs") and q.get("agreement") is not None:
-        lines += [f"*The two labelings of the same pairs:* of the {_n(ag['pairs'])} earlier labeled pairs labeled again "
-                  f"(served by `{lab.get('teacher', '-')}`; the earlier labels' settings name "
-                  f"`{lab.get('existing_teacher', '-')}`), the reasonable-consideration answer was the same for "
+        served = ("" if builds else f" (served by `{lab.get('teacher', '-')}`; the earlier labels' settings name "
+                                    f"`{lab.get('existing_teacher', '-')}`)")
+        lines += [f"*The two labelings of the same pairs:* of the {_n(ag['pairs'])} earlier labeled pairs labeled again"
+                  f"{served}, the reasonable-consideration answer was the same for "
                   f"{q['agreement']:.1%} of the pairs (Cohen's kappa {q['kappa']:.2f}; yes for {_n(q.get('yes_first'))} "
                   f"of the {_n(ag['pairs'])} the first time and {_n(q.get('yes_second'))} the second), and the 0-6 score "
                   f"the same for {ag['same_score']:.1%} (mean change {ag['mean_score_difference']:+.2f}).", ""]
+    if builds:
+        lines += _builds_results(builds)
     return lines
 
 
@@ -546,12 +631,26 @@ def _rankers_key(r) -> str:
             "TrialSpace re-ranked by MatchEval's composite: " + "; ".join(parts) + ".")
 
 
-def _rankers_caveat(r) -> str:
+def _rankers_caveat(r, builds=None) -> str:
     m = r["metrics"]
     lab, ag = m.get("labels") or {}, m.get("agreement") or {}
     q = (ag.get("questions") or {}).get("reasonableness") or {}
     agreed = f"; on {ag['pairs']:,} pairs labeled both ways the reasonable-consideration answers agreed for " \
              f"{q['agreement']:.1%}" if ag.get("pairs") and q.get("agreement") is not None else ""
+    if builds:
+        bag = (builds["metrics"].get("agreement") or {})
+
+        def share(block):
+            v = (((block or {}).get("questions") or {}).get("reasonableness") or {}).get("agreement")
+            return "-" if v is None else f"{v:.1%}"
+
+        names = " and ".join(_build_name(b) for b in builds["metrics"].get("builds") or [])
+        return ("- In the four-ranker comparison (section 8.11), the teacher's labels came from two quantizations of "
+                f"the teacher model ({names}; counts per label set in 8.11), each request served by whichever server "
+                f"had capacity{agreed} ({share(bag.get('same_build'))} when both labels came from the same build, "
+                f"{share(bag.get('different_build'))} when from different builds). Relevance is pooled over the four "
+                "rankers' lists, so R and MAP count only the relevant candidates some ranker found, not every "
+                "relevant cohort or patient.")
     return ("- In the four-ranker comparison (section 8.11), the labels of the pairs only EmbeddingGemma 2 found were "
             f"served by `{lab.get('teacher', '-')}`, those of TrialSpace's candidates by the earlier labeling (its "
             f"settings name `{lab.get('existing_teacher', '-')}`; see also the run note on serving){agreed}. "
@@ -616,5 +715,5 @@ def caveats(ctx) -> list[str]:
            "summaries and notes, not accuracy against clinicians; where the teacher errs, a faithful model errs "
            "with it."]
     if f.get(FIDELITY_RANKERS):
-        out.append(_rankers_caveat(f[FIDELITY_RANKERS]))
+        out.append(_rankers_caveat(f[FIDELITY_RANKERS], f.get(LABEL_BUILDS)))
     return out
