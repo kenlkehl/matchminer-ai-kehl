@@ -15,6 +15,8 @@ match answers, all five and the 0-6 score; boilerplate excluded; per-criterion y
 options matched; each intervention's disposition and role; a summary's new treatment call), ``agree_count`` (cohorts,
 extracted items), ``token_f1`` (bag-of-words F1 with the teacher's answer, for tasks whose answer is text), and
 lengths. ``looped`` (it repeats itself, ``loops.py``) and ``ran_long`` (it reached the length limit with new text).
+With vLLM an output is stopped once it loops, and ``--retries N`` generates a failed one again (``retried``;
+``mean_generated_tokens`` includes the discarded attempts). The lengths and rates otherwise describe the last attempt.
 Synthetic protocols, patients and notes are open-ended writing: only whether they finish is scored.
 
     python -m matchminer_ai.training.oncoreasoning.evaluate generate --eval-data EVAL --model MODEL --output OUT
@@ -45,31 +47,92 @@ def finished_ids(path):
     return {(o['task'], o['id']) for o in map(json.loads, path.open())} if path.exists() else set()
 
 
+def usable(kind, task, completion):
+    """The completion closed its reasoning and its answer parses. It never looks at the teacher's answer."""
+    _, answer, closed = chat_formats.split(kind, completion)
+    try:
+        decision(task, answer)
+    except (ValueError, KeyError, TypeError, AttributeError, json.JSONDecodeError):
+        return False
+    return closed
+
+
+def run_requests(engine, requests, accept, retries=0):
+    """Generate every ``(key, prompt_ids, make_params)`` and yield ``(key, attempts)`` as each finishes.
+
+    An output is stopped as soon as it ends in an exact loop. One that looped, reached its limit or fails
+    ``accept(key, text)`` is generated again, at most ``retries`` times; the last attempt is the output."""
+    state = {}
+
+    def start(key, ids, make, attempts):
+        rid = f'{key}-{len(attempts)}'
+        state[rid] = dict(key=key, ids=ids, make=make, attempts=attempts, tokens=[], text=[], checked=0)
+        engine.add_request(rid, dict(prompt_token_ids=ids), make(len(attempts)))
+
+    for key, ids, make in requests:
+        start(key, ids, make, [])
+    while state:
+        for result in engine.step():
+            s = state.get(result.request_id)
+            if s is None:  # stopped, with a last piece still on its way
+                continue
+            o = result.outputs[0]
+            s['tokens'].extend(o.token_ids)
+            s['text'].append(o.text)
+            reason = o.finish_reason if result.finished else None
+            if reason is None:
+                if len(s['tokens']) - s['checked'] < loops.CHECK_EVERY:
+                    continue
+                s['checked'] = len(s['tokens'])
+                if not loops.looping_now(s['tokens']):
+                    continue
+                engine.abort_request([result.request_id])
+                reason = 'loop'
+            del state[result.request_id]
+            text = ''.join(s['text'])
+            rejected = {'stop': None if accept(s['key'], text) else 'unusable', 'length': 'length'}.get(reason, reason)
+            attempts = s['attempts'] + [dict(text=text, tokens=s['tokens'], ended=reason == 'stop', rejected=rejected)]
+            if rejected and len(attempts) <= retries:
+                start(s['key'], s['ids'], s['make'], attempts)
+            else:
+                yield s['key'], attempts
+
+
 def generate_vllm(rows, args):
     """Every row through one vLLM engine on the visible GPU(s); a rerun continues where it stopped."""
     from vllm import LLM, SamplingParams
+    from vllm.sampling_params import RequestOutputKind
     path = args.output / 'outputs-0.jsonl'
     done = finished_ids(path)
     rows = [r for r in rows if (r['task'], r['id']) not in done]
     llm = LLM(args.model, revision=args.revision, max_model_len=args.context, seed=args.seed,
               gpu_memory_utilization=args.gpu_memory_utilization, dtype='bfloat16')  # checkpoints are stored in fp32
     tok = llm.get_tokenizer()
-    end = chat_formats.end_token(chat_formats.name(tok))
+    kind = chat_formats.name(tok)
+    end = chat_formats.end_token(kind)
+
+    def request(i, r):
+        ids = tok(r['prompt'], add_special_tokens=False)['input_ids']
+        limit = min(args.max_new_tokens, args.context - len(ids) - 1,
+                    r.get('max_new_tokens') or int(args.length_factor * r['completion_tokens']) + 4096)
+        return i, ids, lambda attempt: SamplingParams(
+            temperature=args.temperature, top_p=args.top_p, top_k=args.top_k or -1,
+            repetition_penalty=args.repetition_penalty, skip_special_tokens=False,
+            stop_token_ids=[tok.convert_tokens_to_ids(end)], max_tokens=limit, output_kind=RequestOutputKind.DELTA)
+
+    def record(a):
+        return dict(completion=a['text'].removesuffix(end), ended=a['ended'], new_tokens=len(a['tokens']),
+                    **loops.describe(a['tokens'], a['ended']))
+
     with path.open('a') as out:
         for start in range(0, len(rows), args.save_every):
-            batch = [(r, tok(r['prompt'], add_special_tokens=False)['input_ids']) for r in rows[start:start + args.save_every]]
-            params = [SamplingParams(temperature=args.temperature, top_p=args.top_p, top_k=args.top_k or -1,
-                                     repetition_penalty=args.repetition_penalty, skip_special_tokens=False,
-                                     stop_token_ids=[tok.convert_tokens_to_ids(end)],
-                                     max_tokens=min(args.max_new_tokens, args.context - len(ids) - 1,
-                                                    r.get('max_new_tokens') or int(args.length_factor * r['completion_tokens']) + 4096))
-                      for r, ids in batch]
-            for (r, _), result in zip(batch, llm.generate([dict(prompt_token_ids=ids) for _, ids in batch], params)):
-                o = result.outputs[0]
-                out.write(json.dumps(dict(id=r['id'], task=r['task'], completion=o.text.removesuffix(end),
-                                          ended=o.finish_reason == 'stop', new_tokens=len(o.token_ids),
-                                          **loops.describe(o.token_ids, o.finish_reason == 'stop'))) + '\n')
-            out.flush()
+            batch = rows[start:start + args.save_every]
+            for i, attempts in run_requests(llm.llm_engine, [request(i, r) for i, r in enumerate(batch)],
+                                            lambda i, text: usable(kind, batch[i]['task'], text.removesuffix(end)), args.retries):
+                r = batch[i]
+                out.write(json.dumps(dict(id=r['id'], task=r['task'], **record(attempts[-1]), rejected=attempts[-1]['rejected'],
+                                          earlier=[dict(record(a), rejected=a['rejected']) for a in attempts[:-1]])) + '\n')
+                out.flush()
 
 
 def generate_worker(gpu, rows, args, out_path):
@@ -121,7 +184,7 @@ def generate(args):
     kind = chat_formats.name(AutoTokenizer.from_pretrained(args.model, revision=args.revision, trust_remote_code=True))
     (args.output / 'generation.json').write_text(json.dumps(dict(
         chat_format=kind, model=str(args.model), revision=args.revision, temperature=args.temperature, top_p=args.top_p,
-        top_k=args.top_k, repetition_penalty=args.repetition_penalty, seed=args.seed), indent=2) + '\n')
+        top_k=args.top_k, repetition_penalty=args.repetition_penalty, seed=args.seed, retries=args.retries), indent=2) + '\n')
     if args.engine == 'vllm':
         generate_vllm(rows, args)
         return
@@ -243,6 +306,9 @@ def score(args):
         if 'loop' in o:
             m['looped'].append(o['loop'] is not None)
             m['ran_long'].append(not o['ended'] and o['loop'] is None)
+        if 'earlier' in o:
+            m['retried'].append(bool(o['earlier']))
+            m['generated_tokens'].append(o['new_tokens'] + sum(a['new_tokens'] for a in o['earlier']))
         m['teacher_tokens'].append(ref['completion_tokens'])
         teacher = decision(o['task'], ref['answer'])
         try:
@@ -268,8 +334,10 @@ def score(args):
     for task, m in sorted(tasks.items()):
         n = len(m['finished'])
         report[task] = dict(n=n, **{k: round(sum(v) / len(v), 4) for k, v in m.items() if v and k not in (
-            'new_tokens', 'teacher_tokens')}, mean_new_tokens=round(sum(m['new_tokens']) / n),
+            'new_tokens', 'teacher_tokens', 'generated_tokens')}, mean_new_tokens=round(sum(m['new_tokens']) / n),
             mean_teacher_tokens=round(sum(m['teacher_tokens']) / n))
+        if m['generated_tokens']:
+            report[task]['mean_generated_tokens'] = round(sum(m['generated_tokens']) / n)
         report[task]['valid_of_all'] = round(sum(m['valid']) / n, 4)
     (args.output / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps(report, indent=2))
@@ -295,6 +363,8 @@ def main():
     g.add_argument('--context', type=int, default=76800, help='vLLM: prompt + new tokens')
     g.add_argument('--gpu-memory-utilization', type=float, default=0.9)
     g.add_argument('--save-every', type=int, default=1000)
+    g.add_argument('--retries', type=int, default=0, help='vLLM: generate again, at most N times, when an output loops, '
+                   'reaches its length limit or has no usable answer')
     g.add_argument('--seed', type=int, default=42)
     g.add_argument('--top-p', type=float, default=0.95)
     g.add_argument('--temperature', type=float, default=1.0)
@@ -305,6 +375,8 @@ def main():
     s.add_argument('--output', type=Path, required=True)
     s.add_argument('--by-source', action='store_true', help="Report each task's sources separately")
     args = p.parse_args()
+    if args.command == 'generate' and args.retries and args.engine != 'vllm':
+        p.error('--retries needs --engine vllm')
     (generate if args.command == 'generate' else score)(args)
 
 

@@ -138,6 +138,11 @@ Each vLLM output is also checked for repetition (`loops.py`): `looped` counts ou
 or with small changes, and `ran_long` those that reached the length limit with new text. The outputs file records
 where each loop starts.
 
+With vLLM, an output is stopped as soon as it ends in an exact loop. `--retries N` (default 0) generates an output again,
+at most N times, when it looped, reached its length limit or has no usable answer (its reasoning never closed or its answer
+does not parse). The teacher's answer is never consulted. The last attempt is scored, the discarded ones are kept under
+`earlier`, and the report adds `retried` and `mean_generated_tokens`. Use 0 to measure how often a checkpoint fails.
+
 **`real_data`** builds the same kind of evaluation set from a grand retro run's teacher answers on real patients:
 matching, per-criterion checks, note-by-note workup, treatment checks and serial summaries. The files hold patient
 text, so `--output-dir` must be inside a `phi` folder; write the outputs there too. They are for evaluation only, never

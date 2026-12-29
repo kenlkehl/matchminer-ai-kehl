@@ -7,6 +7,7 @@ the answer, so ``near`` is only read for completions that did not end."""
 import numpy as np
 
 MAX_PERIOD, MIN_RUN, TAIL, GRAM = 1000, 200, 2048, 16
+CHECK_EVERY = 256  # new tokens between checks of an output still being generated
 
 
 def exact_loop(ids):
@@ -23,6 +24,18 @@ def exact_loop(ids):
         if n >= max(MIN_RUN, 3 * period) and (best is None or n > best['tokens']):
             best = dict(start=int(edges[2 * i]), period=period, tokens=n)
     return best
+
+
+def looping_now(ids):
+    """Whether the text so far ends in an exact loop, by ``exact_loop``'s thresholds; quick enough to ask while generating."""
+    t = np.asarray(ids[-(3 * MAX_PERIOD):])
+    if len(t) < MIN_RUN:
+        return False
+    for period in np.flatnonzero(t[-2::-1][:MAX_PERIOD] == t[-1]) + 1:
+        need = max(MIN_RUN, 3 * period)
+        if need <= len(t) and np.array_equal(t[-need + period:], t[-need:-period]):
+            return True
+    return False
 
 
 def copied(ids, n=GRAM):
