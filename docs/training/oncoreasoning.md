@@ -1,14 +1,49 @@
 # OncoReasoning: multi-task distillation of the teacher, with its reasoning
 
-OncoReasoning is a small generative model trained, as text generation, on every teacher task (patient summarization,
-trial cohort extraction, labeling) using the teacher's outputs **including its reasoning**. It is a full fine-tune of
-the reasoning model `LiquidAI/LFM3-1.7B` (revision `1da06bec6a819da10b54c67e5c90972b46d81871`, LFM Open License v1.0,
-the same license as the decision model's d1-2B).
+OncoReasoning is a small generative model trained, as text generation, on every task the teacher (Nemotron 3.5 Super)
+did on ClinicalTrials.gov, NCI PDQ and synthetic data, using its outputs **including its reasoning**. Since 2026-12-26
+it is a full fine-tune of the language model of `google/medgemma-2-E4B-it` (no vision or audio weights; Health AI
+Developer Foundations terms, and the model is gated: accept them on its page first), with examples of up to 75,000
+tokens. `LiquidAI/LFM3-1.7B`, the earlier base, still works
+(`--base-model LiquidAI/LFM3-1.7B --base-revision ... --attention flex_attention`).
 
 The stages live in `matchminer_ai.training.oncoreasoning`. They are standalone: `mmai-train` does not run them, and the
-package does not use the resulting model at runtime. They read synthetic (`no_phi`) data only.
+package does not use the resulting model at runtime. They read synthetic and public (`no_phi`) data only.
 
-## Tasks and sources
+## Tasks from the later runs
+
+`sources_runs.py` reads the runs made since the n=5000 training run. They used the current prompts and cover the stages
+that run did not have. Each request is rebuilt with the package code that sent it (a commit in
+`sources_runs.SNAPSHOTS` where the prompts have changed since) and checked against what the run stored; one that does
+not check out is skipped and counted. Only accepted first attempts are used.
+
+| Task | Teacher's work | Checked by |
+|---|---|---|
+| `patient_summary` | serial patient summaries, with the New treatment reasonable section | the segment's dates |
+| `ctgov_screen`, `ctgov_list`, `ctgov_criteria`, `ctgov_merge`, `ctgov_deboilerplate` | cohort extraction from every ctgov cancer-treatment listing | prompt template hashes; cohort text hash |
+| `synthetic_protocol` | full synthetic protocols | prompt set hash |
+| `patient_seeds`, `patient_events`, `synthetic_note` | synthetic patients: seeds, event histories, notes | the rendered prompt's hash |
+| `guideline` | every step of the NCI PDQ catalogs | stored verbatim |
+| `workup_note` | whether a note documents a guideline workup item | prompt set hash |
+| `treatment_check` | whether a proposed treatment is a guideline option | none stored; rebuilt from the run's own inputs |
+| `drug_screen`, `drug_synthesis` | GoodOption catalog: a trial's study drugs; the evidence synthesis of a drug or class | input fingerprint |
+| `extract_document`, `extract_patient` | structured extraction from one note, and from a patient's notes | extraction contract; the note's input hash (documents), note numbering (patients) |
+
+- **Answer-only tasks:** GoodOption and extraction runs did not keep the reasoning. Their examples are rendered with
+  thinking off. The records are turned back into the answer format the model was asked for.
+- **Left out:** anything from real patients; NCCN catalogs (license); outputs of other teachers, such as compiled
+  extraction queries; GoodOption drug classification and multi-round syntheses, whose requests or answers cannot be
+  rebuilt from what was stored.
+- **Paths:** `--runs runs.json` maps a run's name to its path (`sources_runs.RUNS` lists them and their defaults under
+  `<data root>/no_phi`). `workup_notes` and `treatment_check` have no default.
+- **Held-out data:** `--split train` never uses the patient corpus's test patients, the trial corpus's test trials, or
+  a hashed 5% of PDQ summaries and of drugs. `--split test` uses only those. The trials held out for the
+  real-patient evaluations are in neither.
+
+## Tasks from the n=5000 run
+
+`sources.py` reads that run's own artifacts. With `--versions cohort_list=protocol` (and the other `cohort_*` tasks) only
+the examples from synthetic protocols are used, since `ctgov_*` covers the listings with the current prompts.
 
 Every example is a request exactly as the teacher (Nemotron 3.5 Super) received it, and the teacher's accepted
 response: finish reason `stop`, no validation error, first attempt (a retry's request carries a failure notice).
@@ -33,19 +68,26 @@ the shared copies are paced (`--mb-per-s`).
 
 ## Format
 
-LFM3's chat template renders an assistant turn with `reasoning` as `<think>{reasoning}</think>{answer}<|im_end|>`.
-Each example is stored as token IDs: the prompt (the template with `add_generation_prompt=True, enable_thinking=True`,
-ending `<|im_start|>assistant\n<think>`) and the completion (`{reasoning}</think>{answer}<|im_end|>`). The loss is on
-the completion only. The teacher's system prompt is kept where it had one (the match labels).
+`chat_formats.py` writes each example with the student's own chat template. The prompt ends where generation starts and
+carries no loss; the loss is on the completion.
+
+| Student | Prompt ends | Completion |
+|---|---|---|
+| Gemma 4, MedGemma 2 | `<\|turn>model\n` | `<\|channel>thought\n{reasoning}\n<channel\|>{answer}<turn\|>`; `{answer}<turn\|>` with thinking off |
+| LFM3 | `<\|im_start\|>assistant\n<think>` | `{reasoning}</think>{answer}<\|im_end\|>` |
+
+Gemma turns thinking on in the system turn, so a served model reasons when `enable_thinking` is true and answers
+directly when it is false. The manifest records the tokenizer and chat template's hash, and `train` refuses data built
+for another.
 
 ## Stages
 
 ```bash
 # data (CPU; one process per task shard)
 python -m matchminer_ai.training.oncoreasoning.build_data --output-dir DATA \
-    --examples summary=200 label_match=300 ... --shards summary=8 label_match=16 ...
-# model (8 GPUs)
-torchrun --nproc_per_node 8 -m matchminer_ai.training.oncoreasoning.train --data-dir DATA --output-model MODEL
+    --runs runs.json --cache LOCAL_DISK --examples patient_summary=8000 label_match=14000 ... --shards patient_summary=3 ...
+# model (one large GPU, or torchrun --nproc_per_node N -m ... for several)
+python -m matchminer_ai.training.oncoreasoning.train --data-dir DATA --eval-data-dir HELDOUT --output-model MODEL
 ```
 
 **`build_data`** samples each task in a seeded random order until its budget (`--examples task=N` or
@@ -63,39 +105,59 @@ More `build_data` options:
   (`examples.jsonl` per part), for an evaluation set.
 - `--label-partitions task=k` keeps only label pairs in partitions 0 to k-1 of 100 (requires `--label-block-mb`), and
   `--match-earliest-round` keeps a match pair only from the earliest round that labeled it.
-- `--max-length` (131,072 tokens) drops longer examples, counted in the manifest.
+- `--max-length` (75,000 tokens) drops longer examples, counted in the manifest.
+- A stopped build resumes with the same command: finished parts are kept.
+- On a network filesystem use `--label-block-mb 8`: one seek per label record is very slow there.
 - Every summary shard reads one local cache of the notes and serial summaries (in `ONCOREASONING_CACHE`, default
   `/tmp`).
 
 **`train`** fully fine-tunes the model with transformers' `Trainer` (no LoRA): fp32 master weights, bf16 autocast,
-gradient checkpointing, fused AdamW, cosine schedule (defaults: learning rate 1e-5, 2% warmup, 1 epoch).
+gradient checkpointing, fused AdamW, cosine schedule (defaults: learning rate 1e-5, 2% warmup, 1 epoch). The token
+embedding tables stay frozen unless `--train-embeddings`. It resumes from its last checkpoint.
 
-- **Packing:** examples are packed into fixed rows of `--bin-tokens` (65,536). `position_ids` restart per example,
-  which LFM3 turns into per-document attention and per-document short-conv windows, so examples never see each other
-  (a packed document's logits equal its own run's to 1e-6).
+- **Packing:** examples are packed into fixed rows of `--bin-tokens` (76,800). `position_ids` restart per example, and
+  attention stays inside an example: for Gemma, `gemma_attention.py` (variable-length flash attention in the
+  sliding-window layers, memory-efficient attention per example in the global layers); for LFM3, its own packed masks.
+- **Speed and memory (GB300, E4B):** 5,000 to 8,000 tokens per second, slower with very long examples; about 140 GB.
 - **Loss:** next-token cross-entropy over the completion tokens only, with the vocabulary projection in checkpointed
-  chunks over those positions (`--ce-chunk`).
+  chunks over those positions (`--ce-chunk`) and the model's soft cap on logits applied.
 - **Inputs:** `--data-dir` takes several directories, and `DIR@task,task` uses only those tasks of `DIR`. Duplicate
   `(task, id)` examples are dropped.
-- **Logs:** per-task completion loss, real tokens per second and peak memory, besides `Trainer`'s.
+- **Logs:** per-task completion loss (also on `--eval-data-dir`, every `--eval-steps`), real tokens per second and peak memory, besides `Trainer`'s.
 - **Pilots:** `--max-steps N`; `--no-save` saves no model and writes no receipt. Otherwise the output gets a stage
   receipt of kind `oncoreasoning-model`.
 
 **`evaluate`** compares student completions with the teacher's accepted answers:
 
 ```bash
-python -m matchminer_ai.training.oncoreasoning.evaluate generate --eval-data EVAL --model MODEL --output OUT --gpus 8
+python -m matchminer_ai.training.oncoreasoning.evaluate generate --eval-data EVAL --model MODEL --output OUT
 python -m matchminer_ai.training.oncoreasoning.evaluate score --eval-data EVAL --output OUT
 ```
 
-Per task it reports `finished` (the completion closed its reasoning and ended), `valid` (the answer parses as that
-task's answer), `agree` (the decision fields equal the teacher's: screen yes/no, cohort count, merge groups, both
-per-line tags, the five match answers and the 0-6 score, boilerplate `excluded`, per-criterion yes/no), `token_f1`
-(bag-of-words F1 with the teacher's free text: criteria text, cohort names, summaries) and lengths.
+Each vLLM output is also checked for repetition (`loops.py`): `looped` counts outputs that repeat themselves, exactly
+or with small changes, and `ran_long` those that reached the length limit with new text. The outputs file records
+where each loop starts.
 
-## Evaluation data
+With vLLM, an output is stopped as soon as it ends in an exact loop. `--retries N` (default 0) generates an output again,
+at most N times, when it looped, reached its length limit or has no usable answer (its reasoning never closed or its answer
+does not parse). The teacher's answer is never consulted. The last attempt is scored, the discarded ones are kept under
+`earlier`, and the report adds `retried` and `mean_generated_tokens`. Use 0 to measure how often a checkpoint fails.
 
-No synthetic partition is reserved. An evaluation set is a
-`build_data --save-text --exclude-from <training data dirs>` build: the same verified adapters, a different `--seed`,
-and none of the training examples. Its metrics are in-distribution agreement with the teacher, not held-out or
-clinical validation.
+**`real_data`** builds the same kind of evaluation set from a grand retro run's teacher answers on real patients:
+matching, per-criterion checks, note-by-note workup, treatment checks and serial summaries. The files hold patient
+text, so `--output-dir` must be inside a `phi` folder; write the outputs there too. They are for evaluation only, never
+training. `score --by-source` reports trials and guidelines, or yes and no answers, separately.
+
+```bash
+python -m matchminer_ai.training.oncoreasoning.real_data --run RUN --teacher-tokenizer TOK \
+    --output-dir PHI_DIR/eval_set --base-model MODEL
+```
+
+Generation uses vLLM at the teacher's sampling settings (temperature 1, top-p 0.95), or `--engine transformers` for
+LFM3. Per task it reports `finished` (the completion closed its reasoning and ended), `valid` (the answer parses as that
+task's answer), `agree` (the decision fields equal the teacher's), `agree_count` (cohorts or extracted items),
+`token_f1` (bag-of-words F1 with the teacher's text) and lengths. Open-ended writing (protocols, patients, notes) is only
+scored for finishing.
+
+An evaluation set is a `build_data --split test --save-text` build. Its metrics are agreement with the teacher on
+synthetic and public data, not clinical validation.
