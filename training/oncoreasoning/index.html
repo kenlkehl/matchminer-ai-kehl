@@ -954,10 +954,21 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#tasks-and-sources" class="md-nav__link">
+  <a href="#tasks-from-the-later-runs" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Tasks and sources
+        Tasks from the later runs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tasks-from-the-n5000-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tasks from the n=5000 run
       
     </span>
   </a>
@@ -980,17 +991,6 @@
     <span class="md-ellipsis">
       
         Stages
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#evaluation-data" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Evaluation data
       
     </span>
   </a>
@@ -2318,10 +2318,21 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#tasks-and-sources" class="md-nav__link">
+  <a href="#tasks-from-the-later-runs" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Tasks and sources
+        Tasks from the later runs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tasks-from-the-n5000-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Tasks from the n=5000 run
       
     </span>
   </a>
@@ -2350,17 +2361,6 @@
   
 </li>
       
-        <li class="md-nav__item">
-  <a href="#evaluation-data" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Evaluation data
-      
-    </span>
-  </a>
-  
-</li>
-      
     </ul>
   
 </nav>
@@ -2382,13 +2382,90 @@
 
 
 <h1 id="oncoreasoning-multi-task-distillation-of-the-teacher-with-its-reasoning">OncoReasoning: multi-task distillation of the teacher, with its reasoning<a class="headerlink" href="#oncoreasoning-multi-task-distillation-of-the-teacher-with-its-reasoning" title="Permanent link">&para;</a></h1>
-<p>OncoReasoning is a small generative model trained, as text generation, on every teacher task (patient summarization,
-trial cohort extraction, labeling) using the teacher's outputs <strong>including its reasoning</strong>. It is a full fine-tune of
-the reasoning model <code>LiquidAI/LFM3-1.7B</code> (revision <code>1da06bec6a819da10b54c67e5c90972b46d81871</code>, LFM Open License v1.0,
-the same license as the decision model's d1-2B).</p>
+<p>OncoReasoning is a small generative model trained, as text generation, on every task the teacher (Nemotron 3.5 Super)
+did on ClinicalTrials.gov, NCI PDQ and synthetic data, using its outputs <strong>including its reasoning</strong>. Since 2026-12-26
+it is a full fine-tune of the language model of <code>google/medgemma-2-E4B-it</code> (no vision or audio weights; Health AI
+Developer Foundations terms, and the model is gated: accept them on its page first), with examples of up to 75,000
+tokens. <code>LiquidAI/LFM3-1.7B</code>, the earlier base, still works
+(<code>--base-model LiquidAI/LFM3-1.7B --base-revision ... --attention flex_attention</code>).</p>
 <p>The stages live in <code>matchminer_ai.training.oncoreasoning</code>. They are standalone: <code>mmai-train</code> does not run them, and the
-package does not use the resulting model at runtime. They read synthetic (<code>no_phi</code>) data only.</p>
-<h2 id="tasks-and-sources">Tasks and sources<a class="headerlink" href="#tasks-and-sources" title="Permanent link">&para;</a></h2>
+package does not use the resulting model at runtime. They read synthetic and public (<code>no_phi</code>) data only.</p>
+<h2 id="tasks-from-the-later-runs">Tasks from the later runs<a class="headerlink" href="#tasks-from-the-later-runs" title="Permanent link">&para;</a></h2>
+<p><code>sources_runs.py</code> reads the runs made since the n=5000 training run. They used the current prompts and cover the stages
+that run did not have. Each request is rebuilt with the package code that sent it (a commit in
+<code>sources_runs.SNAPSHOTS</code> where the prompts have changed since) and checked against what the run stored; one that does
+not check out is skipped and counted. Only accepted first attempts are used.</p>
+<table>
+<thead>
+<tr>
+<th>Task</th>
+<th>Teacher's work</th>
+<th>Checked by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>patient_summary</code></td>
+<td>serial patient summaries, with the New treatment reasonable section</td>
+<td>the segment's dates</td>
+</tr>
+<tr>
+<td><code>ctgov_screen</code>, <code>ctgov_list</code>, <code>ctgov_criteria</code>, <code>ctgov_merge</code>, <code>ctgov_deboilerplate</code></td>
+<td>cohort extraction from every ctgov cancer-treatment listing</td>
+<td>prompt template hashes; cohort text hash</td>
+</tr>
+<tr>
+<td><code>synthetic_protocol</code></td>
+<td>full synthetic protocols</td>
+<td>prompt set hash</td>
+</tr>
+<tr>
+<td><code>patient_seeds</code>, <code>patient_events</code>, <code>synthetic_note</code></td>
+<td>synthetic patients: seeds, event histories, notes</td>
+<td>the rendered prompt's hash</td>
+</tr>
+<tr>
+<td><code>guideline</code></td>
+<td>every step of the NCI PDQ catalogs</td>
+<td>stored verbatim</td>
+</tr>
+<tr>
+<td><code>workup_note</code></td>
+<td>whether a note documents a guideline workup item</td>
+<td>prompt set hash</td>
+</tr>
+<tr>
+<td><code>treatment_check</code></td>
+<td>whether a proposed treatment is a guideline option</td>
+<td>none stored; rebuilt from the run's own inputs</td>
+</tr>
+<tr>
+<td><code>drug_screen</code>, <code>drug_synthesis</code></td>
+<td>GoodOption catalog: a trial's study drugs; the evidence synthesis of a drug or class</td>
+<td>input fingerprint</td>
+</tr>
+<tr>
+<td><code>extract_document</code>, <code>extract_patient</code></td>
+<td>structured extraction from one note, and from a patient's notes</td>
+<td>extraction contract; the note's input hash (documents), note numbering (patients)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Answer-only tasks:</strong> GoodOption and extraction runs did not keep the reasoning. Their examples are rendered with
+  thinking off. The records are turned back into the answer format the model was asked for.</li>
+<li><strong>Left out:</strong> anything from real patients; NCCN catalogs (license); outputs of other teachers, such as compiled
+  extraction queries; GoodOption drug classification and multi-round syntheses, whose requests or answers cannot be
+  rebuilt from what was stored.</li>
+<li><strong>Paths:</strong> <code>--runs runs.json</code> maps a run's name to its path (<code>sources_runs.RUNS</code> lists them and their defaults under
+  <code>&lt;data root&gt;/no_phi</code>). <code>workup_notes</code> and <code>treatment_check</code> have no default.</li>
+<li><strong>Held-out data:</strong> <code>--split train</code> never uses the patient corpus's test patients, the trial corpus's test trials, or
+  a hashed 5% of PDQ summaries and of drugs. <code>--split test</code> uses only those. The trials held out for the
+  real-patient evaluations are in neither.</li>
+</ul>
+<h2 id="tasks-from-the-n5000-run">Tasks from the n=5000 run<a class="headerlink" href="#tasks-from-the-n5000-run" title="Permanent link">&para;</a></h2>
+<p><code>sources.py</code> reads that run's own artifacts. With <code>--versions cohort_list=protocol</code> (and the other <code>cohort_*</code> tasks) only
+the examples from synthetic protocols are used, since <code>ctgov_*</code> covers the listings with the current prompts.</p>
 <p>Every example is a request exactly as the teacher (Nemotron 3.5 Super) received it, and the teacher's accepted
 response: finish reason <code>stop</code>, no validation error, first attempt (a retry's request carries a failure notice).
 Requests not stored verbatim are rebuilt with the frozen code snapshot that sent them, which the dataset keeps, and
@@ -2441,16 +2518,38 @@ on the length of the record before it, not its own, so the sample is close to un
 <code>--label-block-mb</code> instead reads random non-overlapping blocks sequentially and keeps every record in them. Reads of
 the shared copies are paced (<code>--mb-per-s</code>).</p>
 <h2 id="format">Format<a class="headerlink" href="#format" title="Permanent link">&para;</a></h2>
-<p>LFM3's chat template renders an assistant turn with <code>reasoning</code> as <code>&lt;think&gt;{reasoning}&lt;/think&gt;{answer}&lt;|im_end|&gt;</code>.
-Each example is stored as token IDs: the prompt (the template with <code>add_generation_prompt=True, enable_thinking=True</code>,
-ending <code>&lt;|im_start|&gt;assistant\n&lt;think&gt;</code>) and the completion (<code>{reasoning}&lt;/think&gt;{answer}&lt;|im_end|&gt;</code>). The loss is on
-the completion only. The teacher's system prompt is kept where it had one (the match labels).</p>
+<p><code>chat_formats.py</code> writes each example with the student's own chat template. The prompt ends where generation starts and
+carries no loss; the loss is on the completion.</p>
+<table>
+<thead>
+<tr>
+<th>Student</th>
+<th>Prompt ends</th>
+<th>Completion</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gemma 4, MedGemma 2</td>
+<td><code>&lt;\|turn&gt;model\n</code></td>
+<td><code>&lt;\|channel&gt;thought\n{reasoning}\n&lt;channel\|&gt;{answer}&lt;turn\|&gt;</code>; <code>{answer}&lt;turn\|&gt;</code> with thinking off</td>
+</tr>
+<tr>
+<td>LFM3</td>
+<td><code>&lt;\|im_start\|&gt;assistant\n&lt;think&gt;</code></td>
+<td><code>{reasoning}&lt;/think&gt;{answer}&lt;\|im_end\|&gt;</code></td>
+</tr>
+</tbody>
+</table>
+<p>Gemma turns thinking on in the system turn, so a served model reasons when <code>enable_thinking</code> is true and answers
+directly when it is false. The manifest records the tokenizer and chat template's hash, and <code>train</code> refuses data built
+for another.</p>
 <h2 id="stages">Stages<a class="headerlink" href="#stages" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="c1"># data (CPU; one process per task shard)</span>
 python<span class="w"> </span>-m<span class="w"> </span>matchminer_ai.training.oncoreasoning.build_data<span class="w"> </span>--output-dir<span class="w"> </span>DATA<span class="w"> </span><span class="se">\</span>
-<span class="w">    </span>--examples<span class="w"> </span><span class="nv">summary</span><span class="o">=</span><span class="m">200</span><span class="w"> </span><span class="nv">label_match</span><span class="o">=</span><span class="m">300</span><span class="w"> </span>...<span class="w"> </span>--shards<span class="w"> </span><span class="nv">summary</span><span class="o">=</span><span class="m">8</span><span class="w"> </span><span class="nv">label_match</span><span class="o">=</span><span class="m">16</span><span class="w"> </span>...
-<span class="c1"># model (8 GPUs)</span>
-torchrun<span class="w"> </span>--nproc_per_node<span class="w"> </span><span class="m">8</span><span class="w"> </span>-m<span class="w"> </span>matchminer_ai.training.oncoreasoning.train<span class="w"> </span>--data-dir<span class="w"> </span>DATA<span class="w"> </span>--output-model<span class="w"> </span>MODEL
+<span class="w">    </span>--runs<span class="w"> </span>runs.json<span class="w"> </span>--cache<span class="w"> </span>LOCAL_DISK<span class="w"> </span>--examples<span class="w"> </span><span class="nv">patient_summary</span><span class="o">=</span><span class="m">8000</span><span class="w"> </span><span class="nv">label_match</span><span class="o">=</span><span class="m">14000</span><span class="w"> </span>...<span class="w"> </span>--shards<span class="w"> </span><span class="nv">patient_summary</span><span class="o">=</span><span class="m">3</span><span class="w"> </span>...
+<span class="c1"># model (one large GPU, or torchrun --nproc_per_node N -m ... for several)</span>
+python<span class="w"> </span>-m<span class="w"> </span>matchminer_ai.training.oncoreasoning.train<span class="w"> </span>--data-dir<span class="w"> </span>DATA<span class="w"> </span>--eval-data-dir<span class="w"> </span>HELDOUT<span class="w"> </span>--output-model<span class="w"> </span>MODEL
 </code></pre></div>
 <p><strong><code>build_data</code></strong> samples each task in a seeded random order until its budget (<code>--examples task=N</code> or
 <code>--tokens task=N</code>) is met, and writes:</p>
@@ -2467,37 +2566,53 @@ torchrun<span class="w"> </span>--nproc_per_node<span class="w"> </span><span cl
   (<code>examples.jsonl</code> per part), for an evaluation set.</li>
 <li><code>--label-partitions task=k</code> keeps only label pairs in partitions 0 to k-1 of 100 (requires <code>--label-block-mb</code>), and
   <code>--match-earliest-round</code> keeps a match pair only from the earliest round that labeled it.</li>
-<li><code>--max-length</code> (131,072 tokens) drops longer examples, counted in the manifest.</li>
+<li><code>--max-length</code> (75,000 tokens) drops longer examples, counted in the manifest.</li>
+<li>A stopped build resumes with the same command: finished parts are kept.</li>
+<li>On a network filesystem use <code>--label-block-mb 8</code>: one seek per label record is very slow there.</li>
 <li>Every summary shard reads one local cache of the notes and serial summaries (in <code>ONCOREASONING_CACHE</code>, default
   <code>/tmp</code>).</li>
 </ul>
 <p><strong><code>train</code></strong> fully fine-tunes the model with transformers' <code>Trainer</code> (no LoRA): fp32 master weights, bf16 autocast,
-gradient checkpointing, fused AdamW, cosine schedule (defaults: learning rate 1e-5, 2% warmup, 1 epoch).</p>
+gradient checkpointing, fused AdamW, cosine schedule (defaults: learning rate 1e-5, 2% warmup, 1 epoch). The token
+embedding tables stay frozen unless <code>--train-embeddings</code>. It resumes from its last checkpoint.</p>
 <ul>
-<li><strong>Packing:</strong> examples are packed into fixed rows of <code>--bin-tokens</code> (65,536). <code>position_ids</code> restart per example,
-  which LFM3 turns into per-document attention and per-document short-conv windows, so examples never see each other
-  (a packed document's logits equal its own run's to 1e-6).</li>
+<li><strong>Packing:</strong> examples are packed into fixed rows of <code>--bin-tokens</code> (76,800). <code>position_ids</code> restart per example, and
+  attention stays inside an example: for Gemma, <code>gemma_attention.py</code> (variable-length flash attention in the
+  sliding-window layers, memory-efficient attention per example in the global layers); for LFM3, its own packed masks.</li>
+<li><strong>Speed and memory (GB300, E4B):</strong> 5,000 to 8,000 tokens per second, slower with very long examples; about 140 GB.</li>
 <li><strong>Loss:</strong> next-token cross-entropy over the completion tokens only, with the vocabulary projection in checkpointed
-  chunks over those positions (<code>--ce-chunk</code>).</li>
+  chunks over those positions (<code>--ce-chunk</code>) and the model's soft cap on logits applied.</li>
 <li><strong>Inputs:</strong> <code>--data-dir</code> takes several directories, and <code>DIR@task,task</code> uses only those tasks of <code>DIR</code>. Duplicate
   <code>(task, id)</code> examples are dropped.</li>
-<li><strong>Logs:</strong> per-task completion loss, real tokens per second and peak memory, besides <code>Trainer</code>'s.</li>
+<li><strong>Logs:</strong> per-task completion loss (also on <code>--eval-data-dir</code>, every <code>--eval-steps</code>), real tokens per second and peak memory, besides <code>Trainer</code>'s.</li>
 <li><strong>Pilots:</strong> <code>--max-steps N</code>; <code>--no-save</code> saves no model and writes no receipt. Otherwise the output gets a stage
   receipt of kind <code>oncoreasoning-model</code>.</li>
 </ul>
 <p><strong><code>evaluate</code></strong> compares student completions with the teacher's accepted answers:</p>
-<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>matchminer_ai.training.oncoreasoning.evaluate<span class="w"> </span>generate<span class="w"> </span>--eval-data<span class="w"> </span>EVAL<span class="w"> </span>--model<span class="w"> </span>MODEL<span class="w"> </span>--output<span class="w"> </span>OUT<span class="w"> </span>--gpus<span class="w"> </span><span class="m">8</span>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>matchminer_ai.training.oncoreasoning.evaluate<span class="w"> </span>generate<span class="w"> </span>--eval-data<span class="w"> </span>EVAL<span class="w"> </span>--model<span class="w"> </span>MODEL<span class="w"> </span>--output<span class="w"> </span>OUT
 python<span class="w"> </span>-m<span class="w"> </span>matchminer_ai.training.oncoreasoning.evaluate<span class="w"> </span>score<span class="w"> </span>--eval-data<span class="w"> </span>EVAL<span class="w"> </span>--output<span class="w"> </span>OUT
 </code></pre></div>
-<p>Per task it reports <code>finished</code> (the completion closed its reasoning and ended), <code>valid</code> (the answer parses as that
-task's answer), <code>agree</code> (the decision fields equal the teacher's: screen yes/no, cohort count, merge groups, both
-per-line tags, the five match answers and the 0-6 score, boilerplate <code>excluded</code>, per-criterion yes/no), <code>token_f1</code>
-(bag-of-words F1 with the teacher's free text: criteria text, cohort names, summaries) and lengths.</p>
-<h2 id="evaluation-data">Evaluation data<a class="headerlink" href="#evaluation-data" title="Permanent link">&para;</a></h2>
-<p>No synthetic partition is reserved. An evaluation set is a
-<code>build_data --save-text --exclude-from &lt;training data dirs&gt;</code> build: the same verified adapters, a different <code>--seed</code>,
-and none of the training examples. Its metrics are in-distribution agreement with the teacher, not held-out or
-clinical validation.</p>
+<p>Each vLLM output is also checked for repetition (<code>loops.py</code>): <code>looped</code> counts outputs that repeat themselves, exactly
+or with small changes, and <code>ran_long</code> those that reached the length limit with new text. The outputs file records
+where each loop starts.</p>
+<p>With vLLM, an output is stopped as soon as it ends in an exact loop. <code>--retries N</code> (default 0) generates an output again,
+at most N times, when it looped, reached its length limit or has no usable answer (its reasoning never closed or its answer
+does not parse). The teacher's answer is never consulted. The last attempt is scored, the discarded ones are kept under
+<code>earlier</code>, and the report adds <code>retried</code> and <code>mean_generated_tokens</code>. Use 0 to measure how often a checkpoint fails.</p>
+<p><strong><code>real_data</code></strong> builds the same kind of evaluation set from a grand retro run's teacher answers on real patients:
+matching, per-criterion checks, note-by-note workup, treatment checks and serial summaries. The files hold patient
+text, so <code>--output-dir</code> must be inside a <code>phi</code> folder; write the outputs there too. They are for evaluation only, never
+training. <code>score --by-source</code> reports trials and guidelines, or yes and no answers, separately.</p>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>matchminer_ai.training.oncoreasoning.real_data<span class="w"> </span>--run<span class="w"> </span>RUN<span class="w"> </span>--teacher-tokenizer<span class="w"> </span>TOK<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--output-dir<span class="w"> </span>PHI_DIR/eval_set<span class="w"> </span>--base-model<span class="w"> </span>MODEL
+</code></pre></div>
+<p>Generation uses vLLM at the teacher's sampling settings (temperature 1, top-p 0.95), or <code>--engine transformers</code> for
+LFM3. Per task it reports <code>finished</code> (the completion closed its reasoning and ended), <code>valid</code> (the answer parses as that
+task's answer), <code>agree</code> (the decision fields equal the teacher's), <code>agree_count</code> (cohorts or extracted items),
+<code>token_f1</code> (bag-of-words F1 with the teacher's text) and lengths. Open-ended writing (protocols, patients, notes) is only
+scored for finishing.</p>
+<p>An evaluation set is a <code>build_data --split test --save-text</code> build. Its metrics are agreement with the teacher on
+synthetic and public data, not clinical validation.</p>
 
 
 
