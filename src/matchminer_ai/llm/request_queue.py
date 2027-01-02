@@ -42,10 +42,12 @@ class RequestQueue:
     """
 
     def __init__(self, backend: Any, runtimes: dict[Hashable, dict[str, Any]], *, chunk_size: int,
-                 chunks_in_flight: int, model_metadata_cache_dir: str | None = None):
+                 chunks_in_flight: int, model_metadata_cache_dir: str | None = None,
+                 dispatch_before: float | None = None):
         self.backend, self.runtimes = backend, runtimes
         self.chunk_size, self.chunks_in_flight = chunk_size, chunks_in_flight
         self.cache_dir = model_metadata_cache_dir
+        self.dispatch_before = dispatch_before
         self.waiting: dict[Hashable, deque] = {group: deque() for group in runtimes}
         self.added: dict[Hashable, list] | None = None  # items added by record, while it runs
         self.model_metadata: dict[str, Any] = {}
@@ -82,15 +84,27 @@ class RequestQueue:
         """The first group with waiting requests, and its queue (a group may be None)."""
         return next(((group, queue) for group, queue in self.waiting.items() if queue), None)
 
+    def _dispatch_open(self) -> bool:
+        return self.dispatch_before is None or time.time() < self.dispatch_before
+
+    def _run_metadata(self) -> dict[str, Any]:
+        if self.dispatch_before is None:
+            return self.model_metadata
+        pending = len(self)
+        return {**self.model_metadata, "pending_requests": pending,
+                "dispatch_stopped": bool(pending) and not self._dispatch_open()}
+
     def run(self, record: Record, progress: Callable[[], None] | None = None,
             progress_seconds: float = 10.0) -> dict[str, Any]:
-        """Send every queued request; return the model metadata.
+        """Send queued requests; return the model metadata.
 
-        ``progress()`` runs after each batch, or at most every ``progress_seconds`` while
+        With ``dispatch_before`` (a Unix timestamp), no new request or retry is dispatched at or after that time.
+        Accepted requests still drain; waiting requests and retries remain queued and are reported as
+        ``pending_requests``. ``progress()`` runs after each batch, or at most every ``progress_seconds`` while
         requests are sent one by one, and once at the end.
         """
         if not len(self):
-            return self.model_metadata
+            return self._run_metadata()
         if hasattr(self.backend, "open_request_session"):
             from .remote_inference import _run_sync
             _run_sync(lambda: self._stream(record, progress, progress_seconds))
@@ -98,7 +112,7 @@ class RequestQueue:
             self._batches(record, progress)
         if progress is not None:
             progress()
-        return self.model_metadata
+        return self._run_metadata()
 
     async def _stream(self, record, progress, progress_seconds):
         window = self.chunk_size * self.chunks_in_flight
@@ -122,7 +136,7 @@ class RequestQueue:
             in_flight, reported = 0, time.monotonic()
             while in_flight or len(self):
                 allowed = limit()
-                while in_flight < allowed and (picked := self._next()) is not None:
+                while in_flight < allowed and self._dispatch_open() and (picked := self._next()) is not None:
                     group, queue = picked
                     item, messages = queue.popleft()
                     runtime = self.runtimes[group]
@@ -130,6 +144,8 @@ class RequestQueue:
                     task = asyncio.ensure_future(session.generate(prompt, runtime))
                     task.add_done_callback(lambda task, item=item: finished.put_nowait((item, task)))
                     in_flight += 1
+                if not in_flight:
+                    break  # the deadline closed dispatch with requests still waiting; none were accepted to drain
                 done = [await finished.get()]
                 while not finished.empty():
                     done.append(finished.get_nowait())
@@ -145,7 +161,8 @@ class RequestQueue:
         with ThreadPoolExecutor(max_workers=self.chunks_in_flight) as executor:
             running = {}
             while running or len(self):
-                while len(running) < self.chunks_in_flight and (picked := self._next()) is not None:
+                while (len(running) < self.chunks_in_flight and self._dispatch_open()
+                       and (picked := self._next()) is not None):
                     group, queue = picked
                     chunk = [queue.popleft() for _ in range(min(self.chunk_size, len(queue)))]
                     runtime = self.runtimes[group]
@@ -153,6 +170,8 @@ class RequestQueue:
                         self.backend.generate_llm_outputs,
                         prompt_list=build_prompt_list([messages for _, messages in chunk], llm_config=runtime),
                         llm_config=runtime, model_metadata_cache_dir=self.cache_dir)] = chunk
+                if not running:
+                    break  # the deadline closed dispatch; accepted batches have all drained
                 finished, _ = wait(running, return_when=FIRST_COMPLETED)
                 for future in finished:
                     chunk = running.pop(future)
