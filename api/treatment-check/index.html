@@ -2142,6 +2142,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#synthetic-rule-cases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Synthetic rule cases
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#configuration" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2362,6 +2373,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#synthetic-rule-cases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Synthetic rule cases
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#configuration" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2428,8 +2450,10 @@
 <h1 id="guideline-treatment-check">Guideline Treatment Check<a class="headerlink" href="#guideline-treatment-check" title="Permanent link">&para;</a></h1>
 <p><code>matchminer_ai.matching.treatment_check</code> asks an LLM whether a proposed treatment is one of a guideline space's
 treatment options. A space is one population of a guideline catalog (NCCN Guidelines, NCI PDQ or DFCI Pathways), with
-the options its source lists. The check compares the proposal with those options only. It does not judge whether the
-treatment is good care, and it does not add options from the model's own knowledge.</p>
+the options its source lists. Except for the explicit trial-administration rule below, the check compares the proposal
+with those options only. It does not judge whether the treatment is good care, and it does not add options from the
+model's own knowledge. An option naming systemic therapy as a category accepts any systemic anticancer treatment as
+a <code>same</code> match, subject to that option's conditions.</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">matchminer_ai.matching</span><span class="w"> </span><span class="kn">import</span> <span class="n">check_proposed_treatment_with_llm</span>
 
 <span class="n">result</span> <span class="o">=</span> <span class="n">check_proposed_treatment_with_llm</span><span class="p">(</span><span class="n">space</span><span class="p">,</span> <span class="s2">"carboplatin, pemetrexed and pembrolizumab"</span><span class="p">,</span>
@@ -2443,23 +2467,27 @@ the patient summary (optional) and the proposal (at most 2,000 characters). The 
 <ol>
 <li><strong>Reads the proposal</strong> into its drugs (generic names; brand names, abbreviations and regimen acronyms expanded)
    and local treatments. A proposal is too vague only when it names no drug, regimen, drug class or type of local
-   treatment at all.</li>
+   treatment at all. It also answers <code>on_clinical_trial</code>: true only when the proposal names a treatment and explicitly
+   says it is given on a clinical trial. A bare trial mention, consideration of enrollment, or a listed trial option
+   does not set the flag; "not on" or "outside" a trial is negative.</li>
 <li><strong>Compares it with each option:</strong> <code>same</code> when the proposal is the option or one of the choices it allows (the
    same drugs in any order and under any name; a drug of a class the option names; one of the alternatives it
    offers; a more specific form of its local treatment; a substitution the space lists), or <code>partial</code> when it shares
    a main component but adds, leaves out or replaces one, or differs in a dose or schedule the option specifies. An
-   open-ended option ("other agents including irinotecan") allows only what it names. Partial matches are returned
-   only when no option is the same.</li>
+   open-ended option ("other agents including irinotecan") allows only what it names. A systemic-therapy category
+   option accepts any systemic anticancer drug, regimen or class as <code>same</code>; local treatments alone do not qualify.
+   Partial matches are returned only when no option is the same.</li>
 <li><strong>Checks each matched option's own conditions</strong> against the summary: <code>met</code>, <code>not_met</code>, <code>unclear</code> or <code>none</code>.
    Conditions that restate the space's population are not checked (the space was chosen for the patient), nor are
    DFCI Pathways' navigation conditions, which define the space itself. Without a summary, conditions are <code>unclear</code>.</li>
 </ol>
 <p>On a remote backend the answer is decoded under <code>ANSWER_SCHEMA</code> (structured outputs), and it is always validated:
 option numbers must exist and appear once, a partial match must say what differs, an unclear or unmet condition must
-be named, and a proposal that matches an option cannot be too vague. An invalid answer is asked again with the
-validation error, up to <code>max_attempts</code>.</p>
+be named, and a proposal that matches an option cannot be too vague. <code>on_clinical_trial</code> is required and boolean; it
+cannot be true with an empty component list or with <code>proposal_too_vague=true</code>. An invalid answer is asked again with
+the validation error, up to <code>max_attempts</code>.</p>
 <h2 id="the-verdict">The verdict<a class="headerlink" href="#the-verdict" title="Permanent link">&para;</a></h2>
-<p>The verdict comes from the matches, in code:</p>
+<p>The verdict comes from the answer and matches, in code:</p>
 <table>
 <thead>
 <tr>
@@ -2468,6 +2496,10 @@ validation error, up to <code>max_attempts</code>.</p>
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>listed</code></td>
+<td><code>on_clinical_trial=true</code>: a named treatment explicitly given on a trial always counts as listed, even with no matching option or an unmet option condition</td>
+</tr>
 <tr>
 <td><code>listed</code></td>
 <td>a <code>same</code> match whose conditions are met or that has none</td>
@@ -2499,18 +2531,40 @@ validation error, up to <code>max_attempts</code>.</p>
 </tbody>
 </table>
 <p><code>same</code> matches in other categories decide first, so an on-pathway match outranks an off-pathway one.</p>
+<h2 id="synthetic-rule-cases">Synthetic rule cases<a class="headerlink" href="#synthetic-rule-cases" title="Permanent link">&para;</a></h2>
+<p><code>training.treatment_check proposals</code> adds deterministic, code-written cases when a space has a suitable option:
+<code>trial_administered</code> (<code>&lt;treatment&gt; as part of a clinical trial</code>), <code>trial_negative</code> (<code>&lt;treatment&gt; outside a clinical
+trial</code>), <code>systemic_category</code> (<code>Systemic therapy</code>) and <code>systemic_member</code> (<code>Chemotherapy</code>). These templates
+need no LLM and do not read any existing relabeled dataset.</p>
+<p>To add them to an existing synthetic set without modifying it:</p>
+<div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>matchminer_ai.training.treatment_check<span class="w"> </span>extend<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--source-dir<span class="w"> </span>OLD_SYNTHETIC_SET<span class="w"> </span>--data-dir<span class="w"> </span>NEW_SYNTHETIC_SET
+</code></pre></div>
+<p><code>extend</code> copies pairs and proposals only. It deliberately does not copy labels: every destination check must be
+relabeled with the current prompt. Rerunning resumes without duplicate proposals. Real patient data remains
+evaluation-only and is never a training input.</p>
 <h2 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">&para;</a></h2>
 <p>Section <code>guideline_treatment_check</code>: <code>structured_outputs</code>, <code>max_attempts</code>, the sampling profile, the reasoning effort
 and the model (<code>local</code>, <code>remote</code>), like the other LLM checks. The dashboard sends it to the browser session's
 <strong>Guideline treatment checks</strong> connection when the session's <strong>Checks with</strong> toggle is on LLM
 (<code>POST /api/guidelines/treatment-check</code> with <code>method: "llm"</code>, the default when omitted).</p>
 <h2 id="with-the-decision-model">With the decision model<a class="headerlink" href="#with-the-decision-model" title="Permanent link">&para;</a></h2>
-<p><a href="../treatment-check-decision-model/">The decision-model check</a> asks the same questions of the decision model (MatchEval-1226 with a treatment-check LoRA adapter trained on this check's answers), per option, and derives the verdict by the same rules, with no LLM.</p>
+<p><a href="../treatment-check-decision-model/">The decision-model check</a> asks MatchEval the global <code>vague</code> and
+<code>on_clinical_trial</code> questions plus the per-option questions, and derives the verdict with no LLM. The default pinned
+adapter revision <code>313a513755b369ee6b6d62f2ddeee050b7a76613</code> was trained on the revised labels and complete question
+set. Older revisions <code>31bbf56a8d6d943086741b00307a46b97b412d99</code> and
+<code>ec86d0f623a7d7abad569634ec0d069d631bdb52</code> predate the binary trial target and are not compatible with this question
+set. Training preparation rejects labels without <code>on_clinical_trial</code>; evaluation reports the new target's metrics
+alongside the per-option and verdict metrics.</p>
 <h2 id="evaluation">Evaluation<a class="headerlink" href="#evaluation" title="Permanent link">&para;</a></h2>
 <p>The prompt was developed on a pilot of real NCCN, PDQ and DFCI Pathways spaces with fabricated summaries and
 proposals, chosen to probe regimen acronyms, brand names, class and umbrella options, added or missing drugs, dose
 differences, option conditions, off-pathway regimens, vague proposals and an instruction inside the proposal, with
-Nemotron 3.5 Super and Claude Haiku 5.5. It has not been evaluated against clinicians' judgments.</p>
+Nemotron 3.5 Super and Claude Haiku 5.5. It has not been evaluated against clinicians' judgments. Those results apply
+to the earlier prompt, not to this trial/systemic revision. The revision has since been used to label the synthetic
+PDQ training set; the resulting decision-adapter metrics are reported in the
+<a href="../treatment-check-decision-model/#published-adapter">decision-model guide</a>. They are not clinician judgments or an
+evaluation of the LLM itself.</p>
 
 
 <div class="doc doc-object doc-function">
@@ -2648,9 +2702,10 @@ default preset when omitted. With <code>debug_mode</code> the last attempt's ans
             <td>
               <div class="doc-md-description">
                 <p><code>verdict</code> (one of <code>VERDICTS</code>; None when no attempt validated), <code>headline</code>, <code>proposal</code>,
-<code>proposal_components</code>, <code>proposal_too_vague</code>, <code>matches</code> (each <code>index</code>, <code>option</code> with the option's
-<code>name</code>, <code>category</code> and <code>conditions</code>, <code>fit</code>, <code>differences</code>, <code>conditions</code>, <code>conditions_note</code>;
-closest first), <code>reason</code>, <code>finish_reason</code>, <code>attempts</code> and <code>parse_status</code> (<code>parsed</code> or
+<code>proposal_components</code>, <code>proposal_too_vague</code>, <code>on_clinical_trial</code>, <code>matches</code> (each <code>index</code>,
+<code>option</code> with the option's <code>name</code>, <code>category</code> and <code>conditions</code>, <code>fit</code>, <code>differences</code>,
+<code>conditions</code>, <code>conditions_note</code>; closest first), <code>reason</code>, <code>finish_reason</code>, <code>attempts</code> and
+<code>parse_status</code> (<code>parsed</code> or
 <code>parse_failed: &lt;the last validation error&gt;</code>); with <code>debug_mode</code> also <code>answer_text</code> and
 <code>reasoning_text</code>.</p>
               </div>
@@ -2662,21 +2717,7 @@ closest first), <code>reason</code>, <code>finish_reason</code>, <code>attempts<
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/matching/treatment_check.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">231</span>
-<span class="normal">232</span>
-<span class="normal">233</span>
-<span class="normal">234</span>
-<span class="normal">235</span>
-<span class="normal">236</span>
-<span class="normal">237</span>
-<span class="normal">238</span>
-<span class="normal">239</span>
-<span class="normal">240</span>
-<span class="normal">241</span>
-<span class="normal">242</span>
-<span class="normal">243</span>
-<span class="normal">244</span>
-<span class="normal">245</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">245</span>
 <span class="normal">246</span>
 <span class="normal">247</span>
 <span class="normal">248</span>
@@ -2729,7 +2770,22 @@ closest first), <code>reason</code>, <code>finish_reason</code>, <code>attempts<
 <span class="normal">295</span>
 <span class="normal">296</span>
 <span class="normal">297</span>
-<span class="normal">298</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">check_proposed_treatment_with_llm</span><span class="p">(</span>
+<span class="normal">298</span>
+<span class="normal">299</span>
+<span class="normal">300</span>
+<span class="normal">301</span>
+<span class="normal">302</span>
+<span class="normal">303</span>
+<span class="normal">304</span>
+<span class="normal">305</span>
+<span class="normal">306</span>
+<span class="normal">307</span>
+<span class="normal">308</span>
+<span class="normal">309</span>
+<span class="normal">310</span>
+<span class="normal">311</span>
+<span class="normal">312</span>
+<span class="normal">313</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">check_proposed_treatment_with_llm</span><span class="p">(</span>
     <span class="n">space</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
     <span class="n">proposal</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
@@ -2759,9 +2815,10 @@ closest first), <code>reason</code>, <code>finish_reason</code>, <code>attempts<
 <span class="sd">    -------</span>
 <span class="sd">    dict</span>
 <span class="sd">        ``verdict`` (one of ``VERDICTS``; None when no attempt validated), ``headline``, ``proposal``,</span>
-<span class="sd">        ``proposal_components``, ``proposal_too_vague``, ``matches`` (each ``index``, ``option`` with the option's</span>
-<span class="sd">        ``name``, ``category`` and ``conditions``, ``fit``, ``differences``, ``conditions``, ``conditions_note``;</span>
-<span class="sd">        closest first), ``reason``, ``finish_reason``, ``attempts`` and ``parse_status`` (``parsed`` or</span>
+<span class="sd">        ``proposal_components``, ``proposal_too_vague``, ``on_clinical_trial``, ``matches`` (each ``index``,</span>
+<span class="sd">        ``option`` with the option's ``name``, ``category`` and ``conditions``, ``fit``, ``differences``,</span>
+<span class="sd">        ``conditions``, ``conditions_note``; closest first), ``reason``, ``finish_reason``, ``attempts`` and</span>
+<span class="sd">        ``parse_status`` (``parsed`` or</span>
 <span class="sd">        ``parse_failed: &lt;the last validation error&gt;``); with ``debug_mode`` also ``answer_text`` and</span>
 <span class="sd">        ``reasoning_text``.</span>
 <span class="sd">    """</span>
@@ -2776,10 +2833,10 @@ closest first), <code>reason</code>, <code>finish_reason</code>, <code>attempts<
                          <span class="n">model_metadata_cache_dir</span><span class="o">=</span><span class="n">resolved</span><span class="o">.</span><span class="n">model_metadata_cache_dir</span><span class="p">)</span>
     <span class="n">state</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">record</span><span class="p">(</span><span class="n">attempt</span><span class="p">,</span> <span class="n">answer</span><span class="p">,</span> <span class="n">reasoning</span><span class="p">,</span> <span class="n">finish_reason</span><span class="p">,</span> <span class="n">_provenance</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">record</span><span class="p">(</span><span class="n">attempt</span><span class="p">,</span> <span class="n">answer</span><span class="p">,</span> <span class="n">reasoning</span><span class="p">,</span> <span class="n">finish_reason</span><span class="p">,</span> <span class="n">provenance</span><span class="p">):</span>
         <span class="n">finish</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">finish_reason</span> <span class="ow">or</span> <span class="s2">"stop"</span><span class="p">)</span>
         <span class="n">state</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">attempts</span><span class="o">=</span><span class="n">attempt</span><span class="p">,</span> <span class="n">answer_text</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">answer</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">),</span> <span class="n">reasoning_text</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">reasoning</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">),</span>
-                     <span class="n">finish_reason</span><span class="o">=</span><span class="n">finish</span><span class="p">)</span>
+                     <span class="n">finish_reason</span><span class="o">=</span><span class="n">finish</span><span class="p">,</span> <span class="n">response_metadata</span><span class="o">=</span><span class="nb">dict</span><span class="p">(</span><span class="n">provenance</span> <span class="ow">or</span> <span class="p">{}))</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="n">state</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">parsed</span><span class="o">=</span><span class="n">parse_treatment_check</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">answer</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">options</span><span class="p">),</span> <span class="n">finish</span><span class="p">),</span> <span class="n">error</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
         <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>

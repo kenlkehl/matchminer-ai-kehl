@@ -2192,6 +2192,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#published-adapter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Published adapter
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#matchminer_ai.matching.treatment_check_decision.check_proposed_treatments_with_decision_model" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2373,6 +2384,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#published-adapter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Published adapter
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#matchminer_ai.matching.treatment_check_decision.check_proposed_treatments_with_decision_model" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2407,14 +2429,19 @@
 <p><code>matchminer_ai.matching.treatment_check_decision</code> answers the <a href="../treatment-check/">guideline treatment check</a> with the
 decision model instead of an LLM: is a proposed treatment one of a guideline space's treatment options, and do that
 option's own conditions hold for the patient? The answers are probabilities read in one forward pass, with no LLM.</p>
+<p><strong>Version boundary:</strong> this version always asks the binary <code>on_clinical_trial</code> target and uses the revised
+broad-systemic-category rule. The default pinned adapter revision
+<code>313a513755b369ee6b6d62f2ddeee050b7a76613</code> was trained on the revised labels and this complete question set. Older
+revisions <code>31bbf56a8d6d943086741b00307a46b97b412d99</code> and <code>ec86d0f623a7d7abad569634ec0d069d631bdb52</code> predate that
+target and are not compatible. Preparation, training, evaluation and inference all use the same complete question set.</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">matchminer_ai</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_default_preset</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">matchminer_ai.matching.treatment_check_decision</span><span class="w"> </span><span class="kn">import</span> <span class="n">check_proposed_treatments_with_decision_model</span>
 
-<span class="n">config</span> <span class="o">=</span> <span class="n">load_default_preset</span><span class="p">()</span>  <span class="c1"># MatchEval-1226 with the published treatment-check adapter, both pinned</span>
+<span class="n">config</span> <span class="o">=</span> <span class="n">load_default_preset</span><span class="p">()</span>  <span class="c1"># pins the compatible base model, adapter revision, and prompts</span>
 <span class="n">results</span><span class="p">,</span> <span class="n">metadata</span> <span class="o">=</span> <span class="n">check_proposed_treatments_with_decision_model</span><span class="p">(</span>
     <span class="p">[{</span><span class="s2">"space"</span><span class="p">:</span> <span class="n">space</span><span class="p">,</span> <span class="s2">"proposal"</span><span class="p">:</span> <span class="s2">"FOLFOX + bev"</span><span class="p">,</span> <span class="s2">"patient_summary"</span><span class="p">:</span> <span class="n">summary</span><span class="p">}],</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">)</span>
-<span class="c1"># results[0]: verdict, headline, proposal_too_vague, p_too_vague, matches (index, option, fit, conditions and the</span>
-<span class="c1"># P(yes) behind them), scores (every question's P(yes))</span>
+<span class="c1"># results[0]: verdict, headline, proposal_too_vague, on_clinical_trial, p_too_vague, p_on_clinical_trial, matches</span>
+<span class="c1"># (index, option, fit, conditions and the P(yes) behind them), scores (every question's P(yes))</span>
 </code></pre></div>
 <h2 id="state-and-questions">State and questions<a class="headerlink" href="#state-and-questions" title="Permanent link">&para;</a></h2>
 <p>One state per check: a condensed form of the LLM check's rules, then the space's source, name and population, its
@@ -2431,6 +2458,10 @@ proposal (<code>decision.treatment_check.state.txt</code>). Its questions:</p>
 <tr>
 <td><code>vague</code></td>
 <td>the proposal names no drug, regimen, drug class or type of local treatment</td>
+</tr>
+<tr>
+<td><code>on_clinical_trial</code></td>
+<td>the proposal names a treatment and explicitly says it is given, administered or received on a clinical trial</td>
 </tr>
 <tr>
 <td><code>same_&lt;n&gt;</code></td>
@@ -2451,15 +2482,18 @@ proposal (<code>decision.treatment_check.state.txt</code>). Its questions:</p>
 </tbody>
 </table>
 <p>The answers become the LLM check's answer shape: the options read as the same (or, with none the same, those read as
-partly matching), each with conditions <code>met</code>, <code>not_met</code> or <code>unclear</code>. The verdict then comes from the LLM check's own
-rules (<code>treatment_verdict</code>), so the verdicts mean the same as the LLM check's. <code>prompts_digest()</code> hashes the texts;
-results record it with the model, the adapter and the cutoffs.</p>
+partly matching), each with conditions <code>met</code>, <code>not_met</code> or <code>unclear</code>. A positive trial answer forces <code>listed</code> while
+ordinary matches and conditions remain reported. The verdict otherwise comes from the LLM check's own rules
+(<code>treatment_verdict</code>). <code>prompts_digest()</code> hashes the texts; results record it with the model, the adapter and the
+cutoffs.</p>
 <h2 id="settings">Settings<a class="headerlink" href="#settings" title="Permanent link">&para;</a></h2>
 <p>The <code>treatment_check_decision_model</code> preset section: <code>model_name</code>/<code>revision</code> (MatchEval-1226, pinned), <code>adapter</code>/
 <code>adapter_revision</code> (the published <a href="https://huggingface.co/ksg-dfci/MatchEval-TreatmentCheck-LoRA-1226">ksg-dfci/MatchEval-TreatmentCheck-LoRA-1226</a>, pinned; <code>null</code> asks the questions
 zero-shot; a local adapter directory, or a Hub repository pinned to a commit; the adapter is merged into a private copy of the model, so match scoring is unchanged), <code>device</code>, <code>dtype</code>,
-<code>token_budget</code>, <code>batch_size</code> and the <code>cutoffs</code> (<code>vague</code>, <code>same</code>, <code>partial</code>, <code>met</code>, <code>not_met</code>; P(yes) at or above each
-reads as yes). Without an adapter the questions are asked zero-shot, which MatchEval was not trained for.</p>
+<code>token_budget</code>, <code>batch_size</code> and the <code>cutoffs</code> (<code>vague</code>, <code>on_clinical_trial</code>, <code>same</code>, <code>partial</code>, <code>met</code>, <code>not_met</code>;
+P(yes) at or above each reads as yes). The default pinned adapter revision is compatible; the older revisions named
+above require their older code and prompts. Without an adapter the questions are asked zero-shot, which MatchEval was
+not trained for.</p>
 <h2 id="in-the-dashboard">In the dashboard<a class="headerlink" href="#in-the-dashboard" title="Permanent link">&para;</a></h2>
 <p>The Treatment tab of Patient-centric Guidelines runs it when the session's <strong>Checks with</strong> toggle is on
 <strong>MatchEval + adapter</strong> (the default; <code>POST /api/guidelines/treatment-check</code> with <code>method: "decision_model"</code>), as a
@@ -2468,29 +2502,96 @@ job on the app's decision-model device, with the preset section plus the site co
 <code>engine: "decision_model"</code> and <code>model</code> (model, revision, adapter, adapter fingerprint, cutoffs); see the
 <a href="../../apps/dashboard/#guideline-checks-matcheval-or-llm">dashboard</a>.</p>
 <h2 id="training">Training<a class="headerlink" href="#training" title="Permanent link">&para;</a></h2>
-<p><code>python -m matchminer_ai.training.treatment_check pairs|proposals|label|prepare|train|evaluate</code> trains the adapter:</p>
+<p><code>python -m matchminer_ai.training.treatment_check pairs|proposals|extend|label|prepare|train|evaluate</code> trains the adapter:</p>
 <ul>
 <li><strong>Pairs:</strong> synthetic patients sampled per split (the synthetic run's patient split), each with the nearest NCI PDQ
   guideline space that lists treatment options (TrialSpace cosine between the summary and the spaces' cohort-style
   key criteria). Given pairs (<code>--pairs-file</code>) make an evaluation set on another guideline source.</li>
 <li><strong>Proposals:</strong> six per pair: two of the space's own options (one changed on purpose: a drug added, left out or
   replaced, or another form of local treatment), an option of another space of the same guideline summary, an option
-  of another cancer's guideline, the treatment the patient's summary names, and a broad or vague phrase. The LLM
-  rewrites the options as an oncologist might type them (<code>treatment_check.proposal_rewrite.txt</code>) and reads the
-  summary's treatment (<code>treatment_check.proposal_from_summary.txt</code>).</li>
+  of another cancer's guideline, the treatment the patient's summary names, and a broad or vague phrase. It also adds
+  deterministic trial-administered, trial-negative and systemic-category cases when the space has a suitable option.
+  The LLM rewrites the options as an oncologist might type them (<code>treatment_check.proposal_rewrite.txt</code>) and reads the
+  summary's treatment (<code>treatment_check.proposal_from_summary.txt</code>). <code>extend</code> adds the rule cases to an existing
+  pair/proposal set without copying its old labels.</li>
 <li><strong>Labels:</strong> the package's own LLM check of every proposal (<code>check_proposed_treatments_with_llm</code>).</li>
 <li><strong>Examples:</strong> each labeled proposal's state with every question, as the check asks them, and the loss on the ones
-  its answer settles (<code>answer_labels</code>): <code>vague</code> and <code>same_&lt;n&gt;</code> always; <code>partial_&lt;n&gt;</code> only when no option is the same
-  (the LLM reports partial matches only then); <code>met_&lt;n&gt;</code> and <code>not_met_&lt;n&gt;</code> only for matched options. Questions
-  answered together see each other, so asking only the settled ones would give the answer away.</li>
+  its answer settles (<code>answer_labels</code>): <code>vague</code>, <code>on_clinical_trial</code> and <code>same_&lt;n&gt;</code> always; <code>partial_&lt;n&gt;</code> only when no
+  option is the same (the LLM reports partial matches only then); <code>met_&lt;n&gt;</code> and <code>not_met_&lt;n&gt;</code> only for matched options.
+  Every example therefore has a yes/no trial label. Questions answered together see each other, so asking only the
+  settled ones would give the answer away. Preparation rejects label files that predate <code>on_clinical_trial</code>.</li>
 <li><strong>Training and evaluation:</strong> the shared LoRA training (<code>training.decision_lora</code>); evaluation reports each question
   family's AUROC, average precision and agreement, and the verdict's agreement with the teacher's, overall and per
   proposal kind.</li>
 </ul>
-<p><strong>Published adapter</strong> (<a href="https://huggingface.co/ksg-dfci/MatchEval-TreatmentCheck-LoRA-1226">card</a>): trained on
-PDQ, evaluated on NCCN spaces (agreement with the teacher, cutoffs 0.5): verdict agreement 0.72 with synthetic
-patients and 0.75 with real patients, against 0.37 and 0.33 for base d1-2B zero-shot; which option a proposal is
-reads well (AUROC 0.99), its conditions less so (<code>not_met</code> recall about 0.47).</p>
+<h2 id="published-adapter">Published adapter<a class="headerlink" href="#published-adapter" title="Permanent link">&para;</a></h2>
+<p>The <a href="https://huggingface.co/ksg-dfci/MatchEval-TreatmentCheck-LoRA-1226">model card</a> for revision
+<code>313a513755b369ee6b6d62f2ddeee050b7a76613</code> reports training on 23,770 states from 3,000 synthetic patients paired with
+NCI PDQ spaces, and evaluation on held-out synthetic PDQ states. Cutoffs are the uncalibrated default of 0.5:</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th style="text-align: right;">Validation (1,590 states)</th>
+<th style="text-align: right;">Test (2,380 states)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>on_clinical_trial</code> AUROC</td>
+<td style="text-align: right;">0.9997</td>
+<td style="text-align: right;">0.9998</td>
+</tr>
+<tr>
+<td><code>on_clinical_trial</code> agreement</td>
+<td style="text-align: right;">0.9981</td>
+<td style="text-align: right;">0.9962</td>
+</tr>
+<tr>
+<td><code>on_clinical_trial</code> precision</td>
+<td style="text-align: right;">0.9899</td>
+<td style="text-align: right;">0.9802</td>
+</tr>
+<tr>
+<td><code>on_clinical_trial</code> recall</td>
+<td style="text-align: right;">0.9949</td>
+<td style="text-align: right;">0.9900</td>
+</tr>
+<tr>
+<td><code>same</code> AUROC</td>
+<td style="text-align: right;">0.9989</td>
+<td style="text-align: right;">0.9982</td>
+</tr>
+<tr>
+<td><code>met</code> AUROC</td>
+<td style="text-align: right;">0.9373</td>
+<td style="text-align: right;">0.9403</td>
+</tr>
+<tr>
+<td><code>not_met</code> AUROC</td>
+<td style="text-align: right;">0.9286</td>
+<td style="text-align: right;">0.9549</td>
+</tr>
+<tr>
+<td>Overall verdict agreement</td>
+<td style="text-align: right;">0.8629</td>
+<td style="text-align: right;">0.8609</td>
+</tr>
+<tr>
+<td>Listed/not-listed agreement</td>
+<td style="text-align: right;">0.9591</td>
+<td style="text-align: right;">0.9639</td>
+</tr>
+<tr>
+<td>Trial-administered verdict agreement</td>
+<td style="text-align: right;">0.9900</td>
+<td style="text-align: right;">0.9900</td>
+</tr>
+</tbody>
+</table>
+<p>These are <strong>synthetic PDQ results only</strong>. This revision has not been evaluated on NCCN spaces or real patient records.
+The older revisions named above used the previous question set; their historical metrics do not describe this
+revision.</p>
 <p>Research use only: the verdict compares a proposal with the listed options only. It does not judge whether a
 treatment is good care, and it is a screening signal for review.</p>
 
@@ -2512,25 +2613,15 @@ treatment is good care, and it is a screening signal for review.</p>
 <p><code>requests</code>: mappings with <code>space</code> (a guideline catalog record: <code>name</code>, <code>clinical_space_summary</code>,
 <code>treatment_options</code>, <code>source</code>), <code>proposal</code> and optional <code>patient_summary</code>, as for
 :func:<code>~matchminer_ai.matching.treatment_check.check_proposed_treatments_with_llm</code>. Returns one result per request,
-in order: <code>verdict</code> (one of <code>VERDICTS</code>), <code>headline</code>, <code>proposal</code>, <code>proposal_too_vague</code>, <code>matches</code>
-(each <code>index</code>, <code>option</code>, <code>fit</code>, <code>conditions</code> and the P(yes) behind them; closest first),
-<code>p_too_vague</code> and <code>scores</code> (every question's P(yes)); and the metadata.</p>
+in order: <code>verdict</code> (one of <code>VERDICTS</code>), <code>headline</code>, <code>proposal</code>, <code>proposal_too_vague</code>,
+<code>on_clinical_trial</code>, <code>matches</code> (each <code>index</code>, <code>option</code>, <code>fit</code>, <code>conditions</code> and the P(yes) behind
+them; closest first), <code>p_too_vague</code>, <code>p_on_clinical_trial</code> and <code>scores</code> (every question's P(yes)); and the
+metadata. Every check asks the trial question and therefore requires an adapter trained on the revised labels.</p>
 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/matchminer_ai/matching/treatment_check_decision.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">199</span>
-<span class="normal">200</span>
-<span class="normal">201</span>
-<span class="normal">202</span>
-<span class="normal">203</span>
-<span class="normal">204</span>
-<span class="normal">205</span>
-<span class="normal">206</span>
-<span class="normal">207</span>
-<span class="normal">208</span>
-<span class="normal">209</span>
-<span class="normal">210</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">210</span>
 <span class="normal">211</span>
 <span class="normal">212</span>
 <span class="normal">213</span>
@@ -2552,7 +2643,20 @@ in order: <code>verdict</code> (one of <code>VERDICTS</code>), <code>headline</c
 <span class="normal">229</span>
 <span class="normal">230</span>
 <span class="normal">231</span>
-<span class="normal">232</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">check_proposed_treatments_with_decision_model</span><span class="p">(</span>
+<span class="normal">232</span>
+<span class="normal">233</span>
+<span class="normal">234</span>
+<span class="normal">235</span>
+<span class="normal">236</span>
+<span class="normal">237</span>
+<span class="normal">238</span>
+<span class="normal">239</span>
+<span class="normal">240</span>
+<span class="normal">241</span>
+<span class="normal">242</span>
+<span class="normal">243</span>
+<span class="normal">244</span>
+<span class="normal">245</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">check_proposed_treatments_with_decision_model</span><span class="p">(</span>
     <span class="n">requests</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">config</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -2563,9 +2667,10 @@ in order: <code>verdict</code> (one of <code>VERDICTS</code>), <code>headline</c
 <span class="sd">    ``requests``: mappings with ``space`` (a guideline catalog record: ``name``, ``clinical_space_summary``,</span>
 <span class="sd">    ``treatment_options``, ``source``), ``proposal`` and optional ``patient_summary``, as for</span>
 <span class="sd">    :func:`~matchminer_ai.matching.treatment_check.check_proposed_treatments_with_llm`. Returns one result per request,</span>
-<span class="sd">    in order: ``verdict`` (one of ``VERDICTS``), ``headline``, ``proposal``, ``proposal_too_vague``, ``matches``</span>
-<span class="sd">    (each ``index``, ``option``, ``fit``, ``conditions`` and the P(yes) behind them; closest first),</span>
-<span class="sd">    ``p_too_vague`` and ``scores`` (every question's P(yes)); and the metadata."""</span>
+<span class="sd">    in order: ``verdict`` (one of ``VERDICTS``), ``headline``, ``proposal``, ``proposal_too_vague``,</span>
+<span class="sd">    ``on_clinical_trial``, ``matches`` (each ``index``, ``option``, ``fit``, ``conditions`` and the P(yes) behind</span>
+<span class="sd">    them; closest first), ``p_too_vague``, ``p_on_clinical_trial`` and ``scores`` (every question's P(yes)); and the</span>
+<span class="sd">    metadata. Every check asks the trial question and therefore requires an adapter trained on the revised labels."""</span>
     <span class="n">settings</span> <span class="o">=</span> <span class="n">treatment_check_settings</span><span class="p">(</span><span class="n">config</span><span class="p">)</span>
     <span class="n">calls</span><span class="p">,</span> <span class="n">options</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">request</span> <span class="ow">in</span> <span class="n">requests</span><span class="p">:</span>
@@ -2580,6 +2685,7 @@ in order: <code>verdict</code> (one of <code>VERDICTS</code>), <code>headline</c
         <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">({</span>
             <span class="s2">"verdict"</span><span class="p">:</span> <span class="n">verdict</span><span class="p">,</span> <span class="s2">"headline"</span><span class="p">:</span> <span class="n">HEADLINES</span><span class="p">[</span><span class="n">verdict</span><span class="p">],</span> <span class="s2">"proposal"</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">request</span><span class="p">[</span><span class="s2">"proposal"</span><span class="p">])</span><span class="o">.</span><span class="n">strip</span><span class="p">(),</span>
             <span class="s2">"proposal_too_vague"</span><span class="p">:</span> <span class="n">answer</span><span class="p">[</span><span class="s2">"proposal_too_vague"</span><span class="p">],</span> <span class="s2">"p_too_vague"</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="s2">"vague"</span><span class="p">],</span>
+            <span class="s2">"on_clinical_trial"</span><span class="p">:</span> <span class="n">answer</span><span class="p">[</span><span class="s2">"on_clinical_trial"</span><span class="p">],</span> <span class="s2">"p_on_clinical_trial"</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="s2">"on_clinical_trial"</span><span class="p">],</span>
             <span class="s2">"matches"</span><span class="p">:</span> <span class="p">[{</span><span class="o">**</span><span class="n">m</span><span class="p">,</span> <span class="s2">"option"</span><span class="p">:</span> <span class="n">opts</span><span class="p">[</span><span class="n">m</span><span class="p">[</span><span class="s2">"index"</span><span class="p">]</span> <span class="o">-</span> <span class="mi">1</span><span class="p">],</span> <span class="s2">"p_same"</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="sa">f</span><span class="s2">"same_</span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'index'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">],</span>
                          <span class="s2">"p_partial"</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="sa">f</span><span class="s2">"partial_</span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'index'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">],</span> <span class="s2">"p_conditions_met"</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="sa">f</span><span class="s2">"met_</span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'index'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">],</span>
                          <span class="s2">"p_conditions_not_met"</span><span class="p">:</span> <span class="n">s</span><span class="p">[</span><span class="sa">f</span><span class="s2">"not_met_</span><span class="si">{</span><span class="n">m</span><span class="p">[</span><span class="s1">'index'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">]}</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">answer</span><span class="p">[</span><span class="s2">"matches"</span><span class="p">]],</span>
