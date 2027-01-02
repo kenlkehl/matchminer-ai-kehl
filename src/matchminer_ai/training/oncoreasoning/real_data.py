@@ -88,14 +88,19 @@ def iter_treatment(run, rng, stats):
     summaries = timepoint_summaries(run).drop_duplicates('summary_key').set_index('summary_key').cancer_history_summary
     checks = [json.loads(x) for x in (run / 'treatment' / 'checks.jsonl').open()]
     rng.shuffle(checks)
+    required = ANSWER_SCHEMA['required']
     for check in checks:
         r = check['result']
         if not r.get('verdict') or r.get('attempts') != 1 or r.get('finish_reason') != 'stop':
             stats['not_accepted'] = stats.get('not_accepted', 0) + 1
             continue
+        missing = [k for k in required if k not in r]
+        if missing:
+            raise ValueError(f"real treatment-check answers lack {', '.join(missing)}; regenerate the evaluation "
+                             "answers with the current prompt (real data remains evaluation-only)")
         row = rows.loc[check['timepoint_id']]
         keys = ANSWER_SCHEMA['properties']['matches']['items']['required']
-        answer = {k: [{q: m[q] for q in keys} for m in r[k]] if k == 'matches' else r[k] for k in ANSWER_SCHEMA['required']}
+        answer = {k: [{q: m[q] for q in keys} for m in r[k]] if k == 'matches' else r[k] for k in required}
         yield example('treatment_check', r['verdict'], check['timepoint_id'], treatment_check_messages(
             spaces[check['space_trial_id']], row.proposal, summaries[row.summary_key]), '', json.dumps(answer))
 

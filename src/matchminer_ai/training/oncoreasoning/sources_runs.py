@@ -537,6 +537,11 @@ def iter_treatment_check(ctx):
     root = ctx.path('treatment_check')
     pairs = {r['patient_id']: r for r in _jsonl(root / 'pairs.jsonl')}
     labels = [x for x in _jsonl(root / 'labels.jsonl') if ('test' if x['split'] == 'test' else 'train') == ctx.split]
+    required = ANSWER_SCHEMA['required']
+    for x in labels:
+        missing = [k for k in required if k not in x]
+        if missing:
+            raise ValueError(f"treatment-check labels lack {', '.join(missing)}; relabel with the current prompt")
     for x in ctx.order(labels):
         if x['attempts'] != 1 or x['finish_reason'] != 'stop' or not x['verdict'] or not x['reasoning'].strip():
             ctx.count('not_accepted')
@@ -544,7 +549,7 @@ def iter_treatment_check(ctx):
         pair = pairs[x['patient_id']]
         yield example(ctx.task, x['kind'], f"{x['patient_id']}:{x['kind']}",
                       treatment_check_messages(pair['space'], x['proposal'], pair['patient_summary']), x['reasoning'],
-                      json.dumps({k: x[k] for k in ANSWER_SCHEMA['required']}, ensure_ascii=False))
+                      json.dumps({k: x[k] for k in required}, ensure_ascii=False))
 
 
 # ------------------------------------------------------------------------------------------------- GoodOption

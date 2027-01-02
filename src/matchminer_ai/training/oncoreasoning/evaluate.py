@@ -266,7 +266,11 @@ def decision(task, answer):
             raise ValueError('done is not yes/no')
         return dict(answer=obj['done'])
     if task == 'treatment_check':
-        return dict(vague=bool(obj['proposal_too_vague']), matches=sorted((int(m['index']), m['fit']) for m in obj['matches']))
+        on_trial = obj.get('on_clinical_trial', False)  # older evaluation answers predate the flag
+        if not isinstance(on_trial, bool):
+            raise ValueError('on_clinical_trial is not boolean')
+        return dict(vague=bool(obj['proposal_too_vague']), on_clinical_trial=on_trial,
+                    matches=sorted((int(m['index']), m['fit']) for m in obj['matches']))
     if task == 'drug_screen':
         return dict(entries=sorted((int(i['index']), i['research_disposition'], i['role']) for i in obj['interventions']))
     if task in ('drug_synthesis', 'extract_document', 'extract_patient', 'guideline'):

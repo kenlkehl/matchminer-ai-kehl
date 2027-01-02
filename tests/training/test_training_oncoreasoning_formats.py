@@ -101,7 +101,9 @@ def test_hashed_split_is_stable_and_small(runs):
     ('ctgov_screen', '{"cancer_treatment_trial": "yes"}', dict(answer='yes')),
     ('workup_note', '{"explanation": "e", "done": "no"}', dict(answer='no')),
     ('treatment_check', json.dumps(dict(proposal_too_vague=False, matches=[dict(index=2, fit='same')])),
-     dict(vague=False, matches=[(2, 'same')])),
+     dict(vague=False, on_clinical_trial=False, matches=[(2, 'same')])),
+    ('treatment_check', json.dumps(dict(proposal_too_vague=False, on_clinical_trial=True, matches=[])),
+     dict(vague=False, on_clinical_trial=True, matches=[])),
     ('patient_summary', 'Age: 60\nNew treatment reasonable: Yes. Progression.',
      dict(text='Age: 60\nNew treatment reasonable: Yes. Progression.', answer='yes')),
 ])
@@ -114,3 +116,5 @@ def test_an_answer_without_its_decision_is_invalid():
         evaluate.decision('patient_summary', 'Age: 60')
     with pytest.raises(ValueError):
         evaluate.decision('workup_note', '{"done": "maybe"}')
+    with pytest.raises(ValueError, match='on_clinical_trial'):
+        evaluate.decision('treatment_check', '{"proposal_too_vague": false, "on_clinical_trial": "false", "matches": []}')
