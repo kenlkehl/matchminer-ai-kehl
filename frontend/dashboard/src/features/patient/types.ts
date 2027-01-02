@@ -146,6 +146,8 @@ interface TreatmentCheckBase {
   headline: string;
   proposal: string;
   proposal_too_vague: boolean | null;
+  /** Present in current LLM and decision-model answers; absent only from older servers. */
+  on_clinical_trial?: boolean | null;
   matches: TreatmentMatch[];
   summary_used: boolean;
 }
@@ -170,6 +172,8 @@ export interface DecisionTreatmentCheck extends TreatmentCheckBase {
   engine: "decision_model";
   label: string;
   p_too_vague: number;
+  on_clinical_trial: boolean;
+  p_on_clinical_trial: number;
   model: {
     model_name: string;
     revision: string | null;

@@ -6,8 +6,10 @@ For one guideline space (an NCCN, PDQ or DFCI Pathways catalog record: its name,
 asks the LLM which listed options the proposal corresponds to, each ``same`` (the option or one of the choices it
 allows) or ``partial`` (a shared main component, with what differs), and whether each matched option's own
 conditions hold for the patient (``met``, ``not_met``, ``unclear`` or ``none``). The answer is validated in code and
-asked again with the validation error, up to ``max_attempts``. The verdict comes from the matches, in code:
+asked again with the validation error, up to ``max_attempts``. The verdict comes from the answer, in code:
 
+- ``listed`` when ``on_clinical_trial`` is true: a named treatment explicitly given on a clinical trial always
+  counts as listed, even without a matching option;
 - ``too_vague``: the proposal names no drug, regimen, drug class or type of local treatment;
 - ``listed``: a ``same`` match whose conditions are met or that has none;
 - ``listed_conditions_unclear``: a ``same`` match whose conditions the summary does not settle (and none met);
@@ -17,10 +19,11 @@ asked again with the validation error, up to ``max_attempts``. The verdict comes
 - ``partly_listed``: only ``partial`` matches;
 - ``not_listed``: no listed option corresponds to the proposal.
 
-``same`` matches in other categories decide first, so an on-pathway match outranks an off-pathway one. The check
-compares with the listed options only: it does not judge whether the treatment is good care, and the space's own
-population (it was chosen for the patient) is not re-checked. The space, the summary and the proposal go to the
-configured endpoint.
+``same`` matches in other categories decide first, so an on-pathway match outranks an off-pathway one. An option
+naming systemic therapy as a category accepts any systemic anticancer treatment as a ``same`` match, subject to its
+conditions. Except for the explicit trial-administration rule, the check compares with the listed options only: it
+does not judge whether the treatment is good care, and the space's own population (it was chosen for the patient) is
+not re-checked. The space, the summary and the proposal go to the configured endpoint.
 """
 
 from __future__ import annotations
@@ -64,10 +67,11 @@ _STRING = {"type": "string"}
 ANSWER_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["proposal_components", "proposal_too_vague", "matches", "reason"],
+    "required": ["proposal_components", "proposal_too_vague", "on_clinical_trial", "matches", "reason"],
     "properties": {
         "proposal_components": {"type": "array", "items": _STRING},
         "proposal_too_vague": {"type": "boolean"},
+        "on_clinical_trial": {"type": "boolean"},
         "matches": {"type": "array", "items": {
             "type": "object",
             "additionalProperties": False,
@@ -164,6 +168,12 @@ def parse_treatment_check(text: str, option_count: int, finish_reason: str = "st
         raise ValueError("proposal_components must be a list of strings")
     if not isinstance(answer["proposal_too_vague"], bool):
         raise ValueError("proposal_too_vague must be true or false")
+    if not isinstance(answer["on_clinical_trial"], bool):
+        raise ValueError("on_clinical_trial must be true or false")
+    if answer["on_clinical_trial"] and not any(c.strip() for c in components):
+        raise ValueError("on_clinical_trial requires a named drug or regimen in proposal_components")
+    if answer["on_clinical_trial"] and answer["proposal_too_vague"]:
+        raise ValueError("a named treatment given on a clinical trial is not too vague")
     if not isinstance(answer["reason"], str) or not answer["reason"].strip():
         raise ValueError("give a reason")
     if not isinstance(answer["matches"], list):
@@ -195,12 +205,16 @@ def parse_treatment_check(text: str, option_count: int, finish_reason: str = "st
         raise ValueError("a proposal that matches an option is not too vague: set proposal_too_vague to false, or "
                          "leave matches empty")
     return {"proposal_components": [c.strip() for c in components if c.strip()],
-            "proposal_too_vague": answer["proposal_too_vague"], "matches": matches,
+            "proposal_too_vague": answer["proposal_too_vague"],
+            "on_clinical_trial": answer["on_clinical_trial"], "matches": matches,
             "reason": answer["reason"].strip()}
 
 
 def treatment_verdict(answer: Mapping[str, Any], options: list[Mapping[str, Any]]) -> str:
     """The verdict (see the module) from a validated answer and the space's options."""
+    # Current LLM and decision-model answers always carry the flag; older direct callers may omit it.
+    if answer.get("on_clinical_trial", False):
+        return "listed"
     if answer["proposal_too_vague"]:
         return "too_vague"
     same = [m for m in answer["matches"] if m["fit"] == "same"]
@@ -258,9 +272,10 @@ def check_proposed_treatment_with_llm(
     -------
     dict
         ``verdict`` (one of ``VERDICTS``; None when no attempt validated), ``headline``, ``proposal``,
-        ``proposal_components``, ``proposal_too_vague``, ``matches`` (each ``index``, ``option`` with the option's
-        ``name``, ``category`` and ``conditions``, ``fit``, ``differences``, ``conditions``, ``conditions_note``;
-        closest first), ``reason``, ``finish_reason``, ``attempts`` and ``parse_status`` (``parsed`` or
+        ``proposal_components``, ``proposal_too_vague``, ``on_clinical_trial``, ``matches`` (each ``index``,
+        ``option`` with the option's ``name``, ``category`` and ``conditions``, ``fit``, ``differences``,
+        ``conditions``, ``conditions_note``; closest first), ``reason``, ``finish_reason``, ``attempts`` and
+        ``parse_status`` (``parsed`` or
         ``parse_failed: <the last validation error>``); with ``debug_mode`` also ``answer_text`` and
         ``reasoning_text``.
     """
@@ -275,10 +290,10 @@ def check_proposed_treatment_with_llm(
                          model_metadata_cache_dir=resolved.model_metadata_cache_dir)
     state: dict[str, Any] = {}
 
-    def record(attempt, answer, reasoning, finish_reason, _provenance):
+    def record(attempt, answer, reasoning, finish_reason, provenance):
         finish = str(finish_reason or "stop")
         state.update(attempts=attempt, answer_text=str(answer or ""), reasoning_text=str(reasoning or ""),
-                     finish_reason=finish)
+                     finish_reason=finish, response_metadata=dict(provenance or {}))
         try:
             state.update(parsed=parse_treatment_check(str(answer or ""), len(options), finish), error=None)
         except ValueError as exc:
@@ -308,6 +323,7 @@ def _result(proposal: str, options: list[dict], state: Mapping[str, Any], *, deb
         "proposal": proposal.strip(),
         "proposal_components": parsed["proposal_components"] if parsed else [],
         "proposal_too_vague": parsed["proposal_too_vague"] if parsed else None,
+        "on_clinical_trial": parsed["on_clinical_trial"] if parsed else None,
         "matches": [{**m, "option": options[m["index"] - 1]} for m in parsed["matches"]] if parsed else [],
         "reason": parsed["reason"] if parsed else "",
         "finish_reason": state.get("finish_reason", ""),
@@ -315,7 +331,8 @@ def _result(proposal: str, options: list[dict], state: Mapping[str, Any], *, deb
         "parse_status": "parsed" if parsed else f"parse_failed: {state.get('error')}",
     }
     if debug:
-        result.update(answer_text=state.get("answer_text", ""), reasoning_text=state.get("reasoning_text", ""))
+        result.update(answer_text=state.get("answer_text", ""), reasoning_text=state.get("reasoning_text", ""),
+                      response_metadata=dict(state.get("response_metadata") or {}))
     return result
 
 
@@ -326,20 +343,24 @@ def check_proposed_treatments_with_llm(
     max_concurrent_requests: int = 64,
     on_result: Callable[[int, dict[str, Any]], None] | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    dispatch_before: float | None = None,
+) -> tuple[list[dict[str, Any] | None], dict[str, Any]]:
     """:func:`check_proposed_treatment_with_llm` for many checks at once (the same messages, validation, retries
     and verdicts), with up to ``max_concurrent_requests`` in flight, or the server registry's ceilings added up
     (``remote.server_urls_file``) when that is more.
 
     ``requests``: mappings with ``space``, ``proposal`` and optional ``patient_summary``. Returns one result per
     request, in order, and the model metadata. ``on_result(index, result)`` runs as each check settles (one at a time),
-    for callers that write as they go; with ``debug_mode`` the results keep the answer text and reasoning.
+    for callers that write as they go; with ``debug_mode`` the results keep the answer text and reasoning. With
+    ``dispatch_before`` (a Unix timestamp), requests left at the deadline drain only if already accepted; their
+    results stay ``None`` and the metadata reports ``completed`` and ``undispatched`` counts.
     """
     resolved = config or load_default_preset()
     runtime, settings = _runtime(resolved)
     header = reasoning_system_prompt(runtime.get("model_name"))
     queue = RequestQueue(get_llm_backend(resolved), {None: runtime}, chunk_size=max(1, int(max_concurrent_requests)),
-                         chunks_in_flight=1, model_metadata_cache_dir=resolved.model_metadata_cache_dir)
+                         chunks_in_flight=1, model_metadata_cache_dir=resolved.model_metadata_cache_dir,
+                         dispatch_before=dispatch_before)
     messages, options = [], []
     for index, request in enumerate(requests):
         m = treatment_check_messages(request["space"], request["proposal"], request.get("patient_summary"))
@@ -351,11 +372,11 @@ def check_proposed_treatments_with_llm(
     results: list[dict[str, Any] | None] = [None] * len(requests)
     settled = [0]
 
-    def record(key, answer, reasoning, finish_reason, _provenance):
+    def record(key, answer, reasoning, finish_reason, provenance):
         index, attempt = key
         finish = str(finish_reason or "stop")
         state = dict(attempts=attempt, answer_text=str(answer or ""), reasoning_text=str(reasoning or ""),
-                     finish_reason=finish)
+                     finish_reason=finish, response_metadata=dict(provenance or {}))
         try:
             state.update(parsed=parse_treatment_check(str(answer or ""), len(options[index]), finish), error=None)
         except ValueError as exc:
@@ -375,7 +396,8 @@ def check_proposed_treatments_with_llm(
             progress_callback(settled[0], len(requests))
 
     metadata = dict(queue.run(record, progress)) if requests else {}
-    return results, {**metadata, "structured_outputs": settings["structured"], "requests": len(requests)}
+    return results, {**metadata, "structured_outputs": settings["structured"], "requests": len(requests),
+                     "completed": settled[0], "undispatched": sum(result is None for result in results)}
 
 
 __all__ = [

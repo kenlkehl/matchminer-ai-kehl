@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A LoRA adapter for the guideline treatment check (``matching.treatment_check_decision``).
 
-``python -m matchminer_ai.training.treatment_check pairs|proposals|label|prepare|train|evaluate``
+``python -m matchminer_ai.training.treatment_check pairs|proposals|extend|label|prepare|train|evaluate``
 
 Is a proposed treatment one of a guideline space's treatment options? The teacher is the package's own LLM check
 (``matching.treatment_check``: the same prompts, answer schema, validation and retries), on synthetic patients paired
@@ -12,15 +12,19 @@ with NCI PDQ guideline spaces; the adapter learns its answers per option. Each d
   options (TrialSpace cosine between the summary and the spaces' cohort-style key criteria, no rerank); or given pairs
   (``--pairs-file``: ``patient_id``, the summary as ``patient_summary`` or ``cancer_history_summary``,
   ``space_trial_id``), looked up in ``--catalogs``. ``--as-split`` names every pair's split (an evaluation set).
-- ``proposals``: about six proposed treatments per pair (``KINDS``): two of the space's own options, one of them
-  changed on purpose; an option of another space of the same guideline summary; an option of another cancer's
-  guideline; the treatment the patient's summary names; and a broad or vague phrase. The LLM rewrites the four
+- ``proposals``: the six original proposed treatments per pair (``KINDS``), plus code-written trial-administration,
+  trial-negative and systemic-category cases when the space has a suitable option. The LLM rewrites the four original
   options as an oncologist might type them (``treatment_check.proposal_rewrite.txt``) and reads the summary's
-  treatment (``treatment_check.proposal_from_summary.txt``); the vague phrases are fixed (``VAGUE``).
-- ``label``: the LLM check of every proposal (space, summary, proposal), on the server registry; resumable.
-- ``prepare``: ``examples.jsonl``, one row per labeled proposal: the state and the questions its answer settles,
-  rendered by ``matching.treatment_check_decision`` (``answer_labels``), with the options, the teacher's verdict and
-  token counts. States over ``--max-length`` tokens with one question are dropped and counted.
+  treatment (``treatment_check.proposal_from_summary.txt``); the vague phrases and new rule cases are fixed templates.
+- ``extend``: copy an existing synthetic pair/proposal set into a new folder and add only the code-written rule cases.
+  The source and its labels are not modified or copied; every check in the destination needs a fresh label.
+- ``label``: the LLM check of every proposal (space, summary, proposal), on the server registry; resumable. Labels
+  from before ``on_clinical_trial`` was added are refused rather than mixed into a new run. Each label records the
+  actual endpoint/model, and ``label-runs.jsonl`` preserves every phase's settings (including a dispatch deadline).
+- ``prepare``: ``examples.jsonl``, one row per labeled proposal: the state and every question, with loss on the
+  answers its teacher settles, rendered by ``matching.treatment_check_decision`` (``answer_labels``), plus the
+  options, the teacher's verdict and token counts. This includes the global ``on_clinical_trial`` yes/no target on
+  every example. States over ``--max-length`` tokens with one question are dropped and counted.
 - ``train``: the shared LoRA training (``training.decision_lora``) on the train split, on MatchEval-1226.
 - ``evaluate``: the decision model (with or without an adapter) on a split: per question family AUROC, average
   precision and agreement against the teacher, and the verdict (from every question's answer, by the check's own
@@ -45,7 +49,12 @@ from matchminer_ai.training.decision_lora import (BASE_MODEL, BASE_REVISION, add
                                                   train_adapter)
 
 SPLITS = ('train', 'validation', 'test')
-KINDS = ('own', 'own_changed', 'sibling', 'other_cancer', 'patient', 'vague')
+KINDS = ('own', 'own_changed', 'sibling', 'other_cancer', 'patient', 'vague', 'trial_administered',
+         'trial_negative', 'systemic_category', 'systemic_member')
+ON_TRIAL_TEMPLATE = '{treatment} as part of a clinical trial'
+OFF_TRIAL_TEMPLATE = '{treatment} outside a clinical trial'
+SYSTEMIC_CATEGORY_PROPOSAL = 'Systemic therapy'
+SYSTEMIC_MEMBER_PROPOSAL = 'Chemotherapy'
 # Broad or vague phrases: some are too vague (no drug, regimen, class or type of local treatment), some are broad
 # categories the check compares at their own level; the teacher decides which.
 VAGUE = ('the usual treatment', 'standard of care', 'something gentler', 'continue current management',
@@ -66,7 +75,7 @@ SET_SIZE = 16  # MatchEval's questions per sequence (d1_set_size), for token cou
 
 
 def _family(name: str) -> str:
-    return name.rsplit('_', 1)[0] if name != 'vague' else 'vague'
+    return name if name in ('vague', 'on_clinical_trial') else name.rsplit('_', 1)[0]
 
 
 def _space_record(row) -> dict:
@@ -176,10 +185,10 @@ def _llm_config(args, out):
     config = load_default_preset()
     config.model_metadata_cache_dir = str(out / 'model_metadata')
     config.debug_mode = True  # keep each answer's text and reasoning with its label
-    remote = dict(enabled=True, provider='openai', request_timeout=args.request_timeout)
+    remote = dict(enabled=True, provider='openai', request_timeout=args.request_timeout, use_endpoint_pool=True)
     remote['adaptive_concurrency'] = {**dict(config.remote.get('adaptive_concurrency') or {}), 'enabled': False}
     if args.servers_file:
-        remote.update(server_urls=[], server_urls_file=str(Path(args.servers_file).resolve()), use_endpoint_pool=True)
+        remote.update(server_urls=[], server_urls_file=str(Path(args.servers_file).resolve()))
     else:
         remote.update(server_urls=list(args.endpoint))
     config.remote.update(remote)
@@ -229,6 +238,48 @@ def _ask(prompts, config, *, effort, max_in_flight, on_answer, progress):
     queue.run(record, lambda: progress(settled[0], len(prompts)))
 
 
+def _is_systemic_category(option) -> bool:
+    """Whether an option is a broad systemic-therapy heading, not a regimen or a narrower drug class.
+
+    PDQ often prefixes a particular regimen with its line (``First-line systemic therapy — nivolumab``), and some
+    regimen names mention prior systemic therapy. Neither is an open category. The explicit forms below cover the
+    broad headings in the source catalogs without treating those specific options as open to every systemic drug.
+    """
+    name = ' '.join(str(option.get('name') or '').lower().split())
+    if not name or 'non-systemic' in name or 'not systemic' in name or 'no prior systemic therapy' in name:
+        return False
+    return (name == 'systemic therapy' or name.startswith(('systemic therapy for ', 'systemic therapy ('))
+            or 'other systemic therapy' in name)
+
+
+def _rule_proposals(row, rng):
+    """Deterministic synthetic proposals for the trial-administration and systemic-category rules.
+
+    These templates are deliberately code-written: generating them needs no LLM and no existing relabeled data.
+    """
+    base = dict(patient_id=row['patient_id'], split=row['split'])
+    space = row['space']
+    options = space['treatment_options']
+    candidates = [(i, o) for i, o in enumerate(options)
+                  if o['name'].strip() and 'clinical trial' not in o['name'].lower()
+                  and not _is_systemic_category(o)]
+    if candidates:
+        i, option = candidates[rng.randrange(len(candidates))]
+        for kind, template in (('trial_administered', ON_TRIAL_TEMPLATE),
+                               ('trial_negative', OFF_TRIAL_TEMPLATE)):
+            yield dict(base, kind=kind, seed_space=space['space_trial_id'], seed_option=i + 1,
+                       seed_text=option['name'], instruction=None,
+                       proposal=template.format(treatment=option['name']))
+    for i, option in enumerate(options):
+        if not _is_systemic_category(option):
+            continue
+        for kind, proposal in (('systemic_category', SYSTEMIC_CATEGORY_PROPOSAL),
+                               ('systemic_member', SYSTEMIC_MEMBER_PROPOSAL)):
+            yield dict(base, kind=kind, seed_space=space['space_trial_id'], seed_option=i + 1,
+                       seed_text=option['name'], instruction=None, proposal=proposal)
+        break  # one category option per pair is enough; do not multiply near-duplicate checks
+
+
 def proposals(args):
     from matchminer_ai.llm.prompts import load_prompt_text
 
@@ -276,6 +327,9 @@ def proposals(args):
         if (row['patient_id'], 'vague') not in done:
             fixed.append(dict(base, kind='vague', seed_space=None, seed_option=None, seed_text=None, instruction=None,
                               proposal=rng.choice(VAGUE)))
+        for record in _rule_proposals(row, rng):
+            if (row['patient_id'], record['kind']) not in done:
+                fixed.append(record)
     print(f'{len(rows)} pairs: {len(asks)} proposals to write, {len(fixed)} fixed ({len(done)} written before)',
           flush=True)
     lock, counts, started = threading.Lock(), Counter(), time.time()
@@ -303,6 +357,48 @@ def proposals(args):
     print(f'done: {dict(counts)}', flush=True)
 
 
+def extend(args):
+    """Copy a synthetic pair/proposal set and add the code-written rule cases, without labeling or LLM calls.
+
+    The source is never modified and its labels are deliberately not copied: every check in the new folder must be
+    labeled again with the current prompt. Rerunning resumes the additional proposals in the destination folder.
+    """
+    import shutil
+
+    source, data = Path(args.source_dir), Path(args.data_dir)
+    if source.resolve() == data.resolve():
+        raise ValueError('extend needs a new data directory; the source is read-only')
+    data.mkdir(parents=True, exist_ok=True)
+    for name in ('pairs.jsonl', 'pairs.json', 'proposals.jsonl'):
+        target = data / name
+        if not target.exists():
+            shutil.copyfile(source / name, target)
+    selected = set(Path(args.ids).read_text().split()) if args.ids else None
+    rows = [r for r in read_jsonl(data / 'pairs.jsonl') if selected is None or r['patient_id'] in selected]
+    path = data / 'proposals.jsonl'
+    done = {(p['patient_id'], p['kind']) for p in read_jsonl(path)}
+    added = Counter()
+    with path.open('a') as handle:
+        for row in rows:
+            rng = random.Random(f'{args.seed}-{row["patient_id"]}-rule-cases')
+            for record in _rule_proposals(row, rng):
+                key = (row['patient_id'], record['kind'])
+                if key in done:
+                    continue
+                handle.write(json.dumps(record) + '\n')
+                done.add(key)
+                added[record['kind']] += 1
+        handle.flush()
+    manifest = dict(source_dir=str(source.resolve()), seed=args.seed, ids=args.ids and str(Path(args.ids).resolve()),
+                    selected_pairs=len(rows), added=dict(sorted(added.items())),
+                    templates=dict(on_trial=ON_TRIAL_TEMPLATE, off_trial=OFF_TRIAL_TEMPLATE,
+                                   systemic_category=SYSTEMIC_CATEGORY_PROPOSAL,
+                                   systemic_member=SYSTEMIC_MEMBER_PROPOSAL),
+                    labels='not copied; relabel every check with the current prompt')
+    write_json(data / 'extend.json', manifest)
+    print(json.dumps(manifest, indent=1), flush=True)
+
+
 # --------------------------------------------------------------------------- #
 # labels
 # --------------------------------------------------------------------------- #
@@ -327,26 +423,39 @@ def label(args):
     path = data / 'labels.jsonl'
     done = set()
     if path.exists():
-        done = {(x['patient_id'], x['kind']) for x in read_jsonl(path) if x.get('verdict')}
+        previous = read_jsonl(path)
+        if any('on_clinical_trial' not in x for x in previous):
+            raise ValueError('existing labels predate on_clinical_trial; relabel in a new data directory')
+        done = {(x['patient_id'], x['kind']) for x in previous if x.get('verdict')}
     todo = [p for key, p in sorted(_proposals(data).items()) if key not in done and p['patient_id'] in rows]
     if args.splits:
         todo = [p for p in todo if p['split'] in args.splits.split(',')]
+    dispatch_before = getattr(args, 'dispatch_before', None)
+    started = time.time()
     print(f'{len(todo)} checks to ask ({len(done)} answered before)', flush=True)
-    write_json(data / 'labels.json', dict(model=args.model, reasoning_effort=args.reasoning_effort,
-                                          max_tokens=args.max_tokens, prompts='guideline.treatment_check.*'))
+    run_metadata = dict(model=args.model, reasoning_effort=args.reasoning_effort, max_tokens=args.max_tokens,
+                        prompts='guideline.treatment_check.*', dispatch_before_unix=dispatch_before,
+                        servers_file=args.servers_file and str(Path(args.servers_file).resolve()),
+                        endpoints=list(args.endpoint), started_unix=started)
+    write_json(data / 'labels.json', run_metadata)
+    with (data / 'label-runs.jsonl').open('a') as history:
+        history.write(json.dumps(run_metadata) + '\n')
     config = _llm_config(args, data)
-    lock, counts, started = threading.Lock(), Counter(), time.time()
+    lock, counts = threading.Lock(), Counter()
     handle = path.open('a')
 
     def on_result(i, result):
         p = todo[i]
+        provenance = result.get('response_metadata') or {}
         line = dict(patient_id=p['patient_id'], kind=p['kind'], split=p['split'], proposal=p['proposal'],
                     verdict=result['verdict'], proposal_too_vague=result['proposal_too_vague'],
+                    on_clinical_trial=result['on_clinical_trial'],
                     matches=[{k: m[k] for k in ('index', 'fit', 'differences', 'conditions', 'conditions_note')}
                              for m in result['matches']],
                     proposal_components=result['proposal_components'], reason=result['reason'],
                     parse_status=result['parse_status'], attempts=result['attempts'],
-                    finish_reason=result['finish_reason'], reasoning=result.get('reasoning_text', ''))
+                    finish_reason=result['finish_reason'], reasoning=result.get('reasoning_text', ''),
+                    teacher_provenance={k: provenance.get(k) for k in ('endpoint', 'request_model', 'model_root')})
         with lock:
             handle.write(json.dumps(line) + '\n')
             handle.flush()
@@ -360,15 +469,22 @@ def label(args):
     try:
         for start in range(0, len(todo), args.chunk):
             chunk = todo[start:start + args.chunk]
-            check_proposed_treatments_with_llm(
+            _, metadata = check_proposed_treatments_with_llm(
                 [dict(space=rows[p['patient_id']]['space'], proposal=p['proposal'],
                       patient_summary=rows[p['patient_id']]['patient_summary']) for p in chunk],
                 config=config, max_concurrent_requests=args.max_in_flight,
                 on_result=lambda i, r, o=start: on_result(o + i, r),
-                progress_callback=lambda s, t, o=start: progress(o + s, len(todo)))
+                progress_callback=lambda s, t, o=start: progress(o + s, len(todo)),
+                dispatch_before=dispatch_before)
+            if metadata.get('undispatched'):
+                print(f'dispatch deadline reached: {metadata["undispatched"]} checks in this chunk were not settled; '
+                      'accepted requests drained and the rest remain resumable', flush=True)
+                break
     finally:
         handle.close()
-    print(f'done: {dict(counts)}', flush=True)
+    settled = sum(counts.values())
+    print(f'done: {dict(counts)}; settled {settled}/{len(todo)} this run; '
+          f'{len(todo) - settled} left for a resumed run', flush=True)
 
 
 # --------------------------------------------------------------------------- #
@@ -377,13 +493,14 @@ def label(args):
 
 
 def prepare(args):
-    from transformers import AutoTokenizer
     from matchminer_ai.matching import treatment_check_decision as tc
 
     data = Path(args.data_dir)
     rows = {r['patient_id']: r for r in read_jsonl(data / 'pairs.jsonl')}
     labels = {}
     for x in read_jsonl(data / 'labels.jsonl'):
+        if 'on_clinical_trial' not in x:
+            raise ValueError('labels predate on_clinical_trial; relabel with the current prompt before prepare')
         if x.get('verdict'):
             labels[(x['patient_id'], x['kind'])] = x
     examples, skipped = [], Counter()
@@ -402,6 +519,7 @@ def prepare(args):
                              proposal=x['proposal'], verdict=x['verdict'],
                              state=tc.check_state(space, x['proposal'], row['patient_summary']),
                              questions=tc.check_questions(space), answers=answers))
+    from transformers import AutoTokenizer
     tokenizer = AutoTokenizer.from_pretrained(args.base_model, revision=args.base_revision)
 
     def lengths(texts):
@@ -444,16 +562,20 @@ def train(args):
     notice = (
         f"# Modification notice\n\nA LoRA adapter trained by MatchMiner-AI (`matchminer_ai.training.treatment_check`) "
         f"on [{args.base_model}](https://huggingface.co/{args.base_model}) at revision {args.base_revision}, itself a "
-        "fine-tune of LiquidAI/d1-2B, for the guideline treatment check (is a proposed treatment one of a guideline "
-        "space's treatment options, and do that option's own conditions hold for the patient?). Trained on synthetic "
+        "fine-tune of LiquidAI/d1-2B, for the guideline treatment check (is a proposed treatment explicitly given on "
+        "a clinical trial, is it one of a guideline space's treatment options, and do that option's own conditions "
+        "hold for the patient?). Trained on synthetic "
         "patients, NCI PDQ guideline spaces and proposed treatments, with labels from an LLM. The LFM Open License "
         "v1.0 (`LICENSE`) applies, including its commercial-use limitation.\n\nResearch use only: its answers are "
         "screening signals for human review, not judgments of care.\n")
     train_adapter(args, rows, prepared, notice=notice, contract_extra=dict(
-        task='guideline treatment check (per option: same, partial, conditions met, conditions not met; too vague)',
-        polarity=('vague: yes = too vague to compare; same_n: yes = option n or one of its choices; partial_n: yes = '
-                  'with no option the same, a closest partial match; met_n: yes = a matched option\'s conditions hold '
-                  'or none stated; not_met_n: yes = a matched option\'s condition shown not to hold')))
+        task=('guideline treatment check (trial administration; too vague; per option: same, partial, conditions met, '
+              'conditions not met)'),
+        polarity=('vague: yes = too vague to compare; on_clinical_trial: yes = the proposal names a treatment and '
+                  'explicitly says it was given, administered or received as part of a clinical trial; same_n: yes = '
+                  'option n or one of its choices; partial_n: yes = with no option the same, a closest partial match; '
+                  'met_n: yes = a matched option\'s conditions hold or none stated; not_met_n: yes = a matched '
+                  'option\'s condition shown not to hold')))
 
 
 def evaluate(args):
@@ -463,6 +585,9 @@ def evaluate(args):
     from matchminer_ai.matching.treatment_check import VERDICTS, treatment_verdict
 
     data = Path(args.data_dir)
+    prepared = json.loads((data / 'prepared.json').read_text())
+    if prepared['prompts_sha256'] != tc.prompts_digest():
+        raise ValueError('The treatment-check decision-model prompts changed since prepare; prepare again')
     examples = [e for e in read_jsonl(data / 'examples.jsonl') if e['split'] == args.split]
     if args.limit:
         examples = random.Random(args.seed).sample(examples, min(args.limit, len(examples)))
@@ -508,6 +633,19 @@ def evaluate(args):
     print(json.dumps(result, indent=1), flush=True)
 
 
+def _iso_unix_time(value):
+    """An ISO-8601 timestamp with an explicit timezone, as Unix time for RequestQueue."""
+    from datetime import datetime
+
+    try:
+        parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f'invalid ISO-8601 timestamp: {value!r}') from exc
+    if parsed.tzinfo is None:
+        raise argparse.ArgumentTypeError('the dispatch deadline must include a timezone offset')
+    return parsed.timestamp()
+
+
 def _llm_arguments(c):
     c.add_argument('--data-dir', required=True)
     c.add_argument('--servers-file', help='A server registry (servers.json; re-read live)')
@@ -536,10 +674,18 @@ def parser():
     b.add_argument('--catalogs', nargs='+', help="The pairs' catalogs (default: as pairs.json records)")
     b.add_argument('--proposal-effort', default='low', help='Reasoning effort for writing the proposals')
     b.add_argument('--seed', type=int, default=23)
+    x = sub.add_parser('extend')
+    x.add_argument('--source-dir', required=True, help='Existing synthetic pairs/proposals (read-only)')
+    x.add_argument('--data-dir', required=True, help='New destination; labels are not copied')
+    x.add_argument('--ids', help='Optional file of patient IDs to extend (default: all)')
+    x.add_argument('--seed', type=int, default=23)
     c = sub.add_parser('label')
     _llm_arguments(c)
     c.add_argument('--splits', help='Only these splits (comma-separated)')
     c.add_argument('--chunk', type=int, default=20000)
+    c.add_argument('--dispatch-before', type=_iso_unix_time,
+                   help='Stop dispatching new requests at this ISO-8601 time (timezone required); drain accepted '
+                        'requests and leave the rest resumable')
     r = sub.add_parser('prepare')
     r.add_argument('--data-dir', required=True)
     r.add_argument('--base-model', default=BASE_MODEL)
@@ -565,7 +711,7 @@ def parser():
 
 def main(argv=None):
     args = parser().parse_args(argv)
-    {'pairs': pairs, 'proposals': proposals, 'label': label, 'prepare': prepare, 'train': train,
+    {'pairs': pairs, 'proposals': proposals, 'extend': extend, 'label': label, 'prepare': prepare, 'train': train,
      'evaluate': evaluate}[args.command](args)
 
 

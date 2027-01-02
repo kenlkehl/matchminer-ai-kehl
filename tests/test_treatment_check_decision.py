@@ -17,24 +17,30 @@ SPACE = {
 
 
 def test_answer_labels_follow_the_checks_reporting_rules():
-    same = {"proposal_too_vague": False, "matches": [{"index": 2, "fit": "same", "conditions": "unclear"}]}
+    same = {"proposal_too_vague": False, "on_clinical_trial": False,
+            "matches": [{"index": 2, "fit": "same", "conditions": "unclear"}]}
     labels = tc.answer_labels(same, 3)
-    assert labels["vague"] == "no" and [labels[f"same_{n}"] for n in (1, 2, 3)] == ["no", "yes", "no"]
+    assert labels["vague"] == "no" and labels["on_clinical_trial"] == "no"
+    assert [labels[f"same_{n}"] for n in (1, 2, 3)] == ["no", "yes", "no"]
     # With an option the same, the LLM leaves partial matches out: no partial labels; conditions for matches only.
     assert not any(k.startswith("partial_") for k in labels)
     assert (labels["met_2"], labels["not_met_2"]) == ("no", "no") and "met_1" not in labels
-    partial = {"proposal_too_vague": False, "matches": [{"index": 1, "fit": "partial", "conditions": "none"}]}
+    partial = {"proposal_too_vague": False, "on_clinical_trial": True,
+               "matches": [{"index": 1, "fit": "partial", "conditions": "none"}]}
     labels = tc.answer_labels(partial, 3)
+    assert labels["on_clinical_trial"] == "yes"
     assert [labels[f"partial_{n}"] for n in (1, 2, 3)] == ["yes", "no", "no"] and labels["met_1"] == "yes"
-    vague = tc.answer_labels({"proposal_too_vague": True, "matches": []}, 3)
+    vague = tc.answer_labels({"proposal_too_vague": True, "on_clinical_trial": False, "matches": []}, 3)
     assert vague["vague"] == "yes" and vague["same_1"] == "no" and vague["partial_1"] == "no"
+    with pytest.raises(KeyError, match="on_clinical_trial"):
+        tc.answer_labels({"proposal_too_vague": False, "matches": []}, 3)
 
 
 def test_decision_answer_gives_the_checks_verdicts():
     from matchminer_ai.matching.treatment_check import treatment_verdict
 
     def scores(**yes):
-        s = {"vague": 0.0}
+        s = {"vague": 0.0, "on_clinical_trial": 0.0}
         for family in ("same", "partial", "met", "not_met"):
             for n in (1, 2, 3):
                 s[f"{family}_{n}"] = 0.0
@@ -53,6 +59,11 @@ def test_decision_answer_gives_the_checks_verdicts():
     assert verdict(scores(same_1=0.9, partial_2=0.9, met_1=0.9)) == "listed"
     assert verdict(scores()) == "not_listed"
     assert verdict(scores(vague=0.95, same_1=0.9)) == "too_vague"
+    assert verdict(scores(on_clinical_trial=0.9)) == "listed"
+    assert verdict(scores(on_clinical_trial=0.9, same_2=0.9, not_met_2=0.8)) == "listed"
+    # A vague proposal cannot also satisfy the trial target's requirement to name a treatment.
+    assert verdict(scores(vague=0.95, on_clinical_trial=0.9)) == "too_vague"
+    assert tc.decision_answer(scores(vague=0.95, on_clinical_trial=0.9), 3)["on_clinical_trial"] is False
 
 
 def test_state_and_questions_keep_the_checks_layout_and_literal_braces():
@@ -62,7 +73,9 @@ def test_state_and_questions_keep_the_checks_layout_and_literal_braces():
     assert options in state and "Metastatic {EGFR}-mutant NSCLC" in state  # the LLM check's own option lines
     assert state.endswith("Proposed treatment: osimertinib {80 mg}")
     questions = tc.check_questions(SPACE)
-    assert list(questions)[:4] == ["vague", "same_1", "same_2", "same_3"] and len(questions) == 1 + 4 * 3
+    assert list(questions)[:5] == ["vague", "on_clinical_trial", "same_1", "same_2", "same_3"]
+    assert len(questions) == 2 + 4 * 3
+    assert "clinical trial" in questions["on_clinical_trial"]
     assert questions["not_met_2"].startswith("Option [2] (Carboplatin and pemetrexed) matches")
     with pytest.raises(ValueError, match="proposed treatment"):
         tc.check_state(SPACE, "  ")
@@ -78,7 +91,8 @@ class Model:
             answers = {}
             for name, q in questions.items():
                 named = q["instructions"].split("(", 1)[-1].split(")", 1)[0].lower()
-                yes = name.startswith(("same_", "met_")) and named in proposal
+                yes = ((name == "on_clinical_trial" and "clinical trial" in proposal) or
+                       (name.startswith(("same_", "met_")) and named in proposal))
                 answers[name] = {"noul": 0.9 if yes else 0.1}
             out.append({"answers": answers, "usage": {"input_tokens": 10}})
         return out
@@ -88,11 +102,16 @@ def test_check_with_the_decision_model(monkeypatch):
     monkeypatch.setattr("matchminer_ai.patients.workup_notes.load_note_decision_model", lambda settings: Model())
     results, metadata = tc.check_proposed_treatments_with_decision_model(
         [{"space": SPACE, "proposal": "Osimertinib 80 mg daily", "patient_summary": "EGFR L858R."},
-         {"space": SPACE, "proposal": "Docetaxel"}])
+         {"space": SPACE, "proposal": "Docetaxel"},
+         {"space": SPACE, "proposal": "Docetaxel on a clinical trial"}])
     assert results[0]["verdict"] == "listed" and results[0]["matches"][0]["option"]["name"] == "Osimertinib"
     assert results[0]["matches"][0]["p_same"] == pytest.approx(0.9)
+    assert results[0]["on_clinical_trial"] is False and results[0]["p_on_clinical_trial"] == pytest.approx(0.1)
     assert results[1]["verdict"] == "not_listed" and results[1]["matches"] == []
-    assert metadata["requests"] == 2 and metadata["prompts_sha256"] == tc.prompts_digest()
+    assert results[2]["verdict"] == "listed" and results[2]["matches"] == []
+    assert results[2]["on_clinical_trial"] is True and results[2]["p_on_clinical_trial"] == pytest.approx(0.9)
+    assert "on_clinical_trial" in results[2]["scores"]
+    assert metadata["requests"] == 3 and metadata["prompts_sha256"] == tc.prompts_digest()
 
 
 def test_lora_collator_asks_every_question_with_loss_on_labeled_ones():

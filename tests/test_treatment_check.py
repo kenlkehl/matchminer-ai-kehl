@@ -9,7 +9,7 @@ import pytest
 from conftest import prompt_text
 from matchminer_ai import load_default_preset
 from matchminer_ai.matching import check_proposed_treatment_with_llm
-from matchminer_ai.matching.treatment_check import ANSWER_SCHEMA, treatment_verdict
+from matchminer_ai.matching.treatment_check import ANSWER_SCHEMA, parse_treatment_check, treatment_verdict
 
 SPACE = {
     "name": "Fabricated metastatic colorectal cancer, first line",
@@ -29,9 +29,10 @@ def match(index, fit="same", conditions="none", note="", differences=""):
     return {"index": index, "fit": fit, "differences": differences, "conditions": conditions, "conditions_note": note}
 
 
-def answer(matches, vague=False):
+def answer(matches, vague=False, on_trial=False):
     return json.dumps({"proposal_components": ["fluorouracil", "leucovorin", "oxaliplatin"],
-                       "proposal_too_vague": vague, "matches": matches, "reason": "Fabricated reason."})
+                       "proposal_too_vague": vague, "on_clinical_trial": on_trial,
+                       "matches": matches, "reason": "Fabricated reason."})
 
 
 class Backend:
@@ -71,6 +72,7 @@ def test_one_request_with_the_numbered_options_and_a_verdict_from_code(monkeypat
                                                config=config)
     assert result["verdict"] == "listed" and result["headline"] == "One of this space's treatment options"
     assert result["matches"][0]["option"]["name"] == "FOLFOX" and result["proposal"] == "mFOLFOX6"
+    assert result["on_clinical_trial"] is False
     assert result["attempts"] == 1 and result["parse_status"] == "parsed"
     [(text, runtime)] = backend.calls
     assert "[1] FOLFOX\n    Category: On-pathway regimen" in text and "[3] Pembrolizumab" in text
@@ -82,9 +84,12 @@ def test_one_request_with_the_numbered_options_and_a_verdict_from_code(monkeypat
 
 
 def test_the_verdict_comes_from_the_matches():
-    def verdict(matches, vague=False):
-        return treatment_verdict({"proposal_too_vague": vague, "matches": matches}, OPTIONS)
+    def verdict(matches, vague=False, on_trial=False):
+        return treatment_verdict({"proposal_too_vague": vague, "on_clinical_trial": on_trial,
+                                  "matches": matches}, OPTIONS)
 
+    assert verdict([], on_trial=True) == "listed"  # no matching option is needed for the trial rule
+    assert verdict([match(3, conditions="not_met", note="MSS")], on_trial=True) == "listed"  # always listed
     assert verdict([], vague=True) == "too_vague"
     assert verdict([]) == "not_listed"
     assert verdict([match(1, "partial", differences="adds bevacizumab")]) == "partly_listed"
@@ -108,3 +113,36 @@ def test_invalid_answers_are_asked_again_with_the_error(monkeypatch, config):
     use(monkeypatch, Backend(answer([match(3, conditions="unclear", note="MSI status not documented")])))
     result = check_proposed_treatment_with_llm(SPACE, "pembrolizumab", config=config)  # no summary
     assert result["verdict"] == "listed_conditions_unclear" and result["matches"][0]["conditions_note"]
+
+
+def test_trial_administration_is_listed_even_without_a_match(monkeypatch, config):
+    backend = Backend(answer([], on_trial=True))
+    use(monkeypatch, backend)
+    result = check_proposed_treatment_with_llm(SPACE, "FOLFOX as part of a clinical trial", config=config)
+    assert result["verdict"] == "listed" and result["on_clinical_trial"] is True and result["matches"] == []
+
+
+def test_trial_flag_validation_and_old_answer_compatibility():
+    parsed = parse_treatment_check(answer([], on_trial=True), len(OPTIONS))
+    assert parsed["on_clinical_trial"] is True
+    with pytest.raises(ValueError, match="not too vague"):
+        parse_treatment_check(answer([], vague=True, on_trial=True), len(OPTIONS))
+    empty = json.loads(answer([], on_trial=True))
+    empty["proposal_components"] = []
+    with pytest.raises(ValueError, match="requires a named drug or regimen"):
+        parse_treatment_check(json.dumps(empty), len(OPTIONS))
+    old = json.loads(answer([]))
+    del old["on_clinical_trial"]
+    with pytest.raises(ValueError, match="lacks on_clinical_trial"):
+        parse_treatment_check(json.dumps(old), len(OPTIONS))
+    # Older direct treatment_verdict callers may omit the flag; parsed and decision-model answers always include it.
+    assert treatment_verdict({"proposal_too_vague": False, "matches": []}, OPTIONS) == "not_listed"
+
+
+def test_prompt_states_the_trial_and_systemic_category_rules():
+    from matchminer_ai.llm.prompts import load_prompt_text
+
+    prompt = load_prompt_text("guideline.treatment_check.system.txt")
+    assert "on_clinical_trial" in prompt and "A bare \"clinical trial\"" in prompt
+    assert "every systemic anticancer treatment" in prompt
+    assert "The option's own conditions still apply" in prompt

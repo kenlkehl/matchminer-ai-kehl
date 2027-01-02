@@ -263,6 +263,7 @@ function DecisionDetails({ check }: { check: DecisionTreatmentCheck }) {
       <summary className="cursor-pointer text-gray-600">MatchEval&apos;s probabilities</summary>
       <ul className="mt-1 flex flex-col gap-0.5 text-gray-700">
         <li>P(too vague to compare) {probability(check.p_too_vague)}</li>
+        <li>P(given on a clinical trial) {probability(check.p_on_clinical_trial)}</li>
         {check.matches.map((m) => (
           <li key={m.index}>
             Option {m.index}: {matchProbabilities(m)}

@@ -7,10 +7,14 @@ patient summary and the proposal, after a condensed form of the LLM check's rule
 (``decision.treatment_check.state.txt``). Its questions:
 
 - ``vague``: is the proposal too vague to compare (no drug, regimen, drug class or type of local treatment)?
+- ``on_clinical_trial``: does the proposal name a treatment and explicitly say it was given on a clinical trial?
 - ``same_<n>``: is the proposal option n, or one of the choices it allows?
 - ``partial_<n>``: with no option the same, does the proposal partly match option n (as one of the closest)?
 - ``met_<n>``: for a matched option, does the summary show its own conditions hold (or does it state none)?
 - ``not_met_<n>``: for a matched option, does the summary show one of its conditions does not hold?
+
+Every use asks the trial question and assumes an adapter retrained on the revised question set; the published 1226
+adapter predates this target and is not compatible with this version.
 
 The answers become the LLM check's answer shape (matches with ``fit`` and ``conditions``), and the verdict comes from
 the same code rules (:func:`~matchminer_ai.matching.treatment_check.treatment_verdict`). The state and question texts
@@ -34,12 +38,13 @@ SECTION = "treatment_check_decision_model"
 PROMPTS = {
     "state": "decision.treatment_check.state.txt",
     "vague": "decision.treatment_check.vague.txt",
+    "on_clinical_trial": "decision.treatment_check.on_clinical_trial.txt",
     "same": "decision.treatment_check.same.txt",
     "partial": "decision.treatment_check.partial.txt",
     "met": "decision.treatment_check.conditions_met.txt",
     "not_met": "decision.treatment_check.conditions_not_met.txt",
 }
-FAMILIES = ("vague", "same", "partial", "met", "not_met")
+FAMILIES = ("vague", "on_clinical_trial", "same", "partial", "met", "not_met")
 CUTOFFS = {family: 0.5 for family in FAMILIES}
 DEFAULTS = {"model_name": "ksg-dfci/MatchEval-1226", "revision": "6de6f5ece6c2ef387f1076a80066d23335fd46f0",
             "adapter": "ksg-dfci/MatchEval-TreatmentCheck-LoRA-1226",
@@ -81,10 +86,9 @@ def check_state(space: Mapping[str, Any], proposal: str, patient_summary: str | 
 
 
 def check_questions(space: Mapping[str, Any]) -> dict[str, str]:
-    """Every question of a check: ``vague``, then ``same_<n>``, ``partial_<n>``, ``met_<n>`` and ``not_met_<n>`` for
-    each option n (from 1)."""
-    questions = {"vague": _prompt("vague")}
-    for family in FAMILIES[1:]:
+    """Every question of a check: the global targets, then each option's four questions (from 1)."""
+    questions = {"vague": _prompt("vague"), "on_clinical_trial": _prompt("on_clinical_trial")}
+    for family in FAMILIES[2:]:
         template = _prompt(family)
         for number, option in enumerate(_options(space), 1):
             questions[f"{family}_{number}"] = _fill(template, number=str(number),
@@ -93,15 +97,18 @@ def check_questions(space: Mapping[str, Any]) -> dict[str, str]:
 
 
 def answer_labels(answer: Mapping[str, Any], option_count: int) -> dict[str, str]:
-    """The yes/no label of each question an LLM check's validated answer settles (training's targets).
+    """The yes/no label of each question an LLM answer settles (training's targets).
 
-    ``vague`` always; ``same_<n>`` for every option; ``partial_<n>`` only when no option is the same (the LLM then
-    reports the closest partial matches, so an unreported option is no); ``met_<n>`` and ``not_met_<n>`` only for
-    matched options (the LLM checks conditions for those only)."""
+    ``vague`` and ``on_clinical_trial`` always; ``same_<n>`` for every option; ``partial_<n>`` only when no option is
+    the same (the LLM then reports the closest partial matches, so an unreported option is no); ``met_<n>`` and
+    ``not_met_<n>`` only for matched options (the LLM checks conditions for those only). The trial field is required:
+    stale answers are not silently given a negative label.
+    """
     yes = {True: "yes", False: "no"}
     matches = {m["index"]: m for m in answer["matches"]}
     same = {i for i, m in matches.items() if m["fit"] == "same"}
-    labels = {"vague": yes[bool(answer["proposal_too_vague"])]}
+    labels = {"vague": yes[bool(answer["proposal_too_vague"])],
+              "on_clinical_trial": yes[bool(answer["on_clinical_trial"])]}
     for n in range(1, option_count + 1):
         labels[f"same_{n}"] = yes[n in same]
         if not same:
@@ -114,12 +121,14 @@ def answer_labels(answer: Mapping[str, Any], option_count: int) -> dict[str, str
 
 def decision_answer(scores: Mapping[str, float], option_count: int,
                     cutoffs: Mapping[str, float] | None = None) -> dict[str, Any]:
-    """The LLM check's answer shape from the questions' P(yes): ``proposal_too_vague`` and ``matches`` (the options
-    read as the same, or with none the same, those read as partly matching; each with ``conditions`` ``met``,
-    ``not_met`` or ``unclear``), closest first."""
+    """The LLM check's answer shape from the questions' P(yes): ``proposal_too_vague``,
+    ``on_clinical_trial`` and ``matches`` (the options read as the same, or with none the same, those read as partly
+    matching; each with ``conditions`` ``met``, ``not_met`` or ``unclear``), closest first."""
     cut = {**CUTOFFS, **dict(cutoffs or {})}
+    on_trial = scores["on_clinical_trial"] >= cut["on_clinical_trial"]
     if scores["vague"] >= cut["vague"]:
-        return {"proposal_too_vague": True, "matches": []}
+        # The LLM answer contract makes these mutually exclusive: a trial-positive proposal names a treatment.
+        return {"proposal_too_vague": True, "on_clinical_trial": False, "matches": []}
     same = [n for n in range(1, option_count + 1) if scores[f"same_{n}"] >= cut["same"]]
     if same:
         chosen, fit, key = same, "same", "same"
@@ -131,7 +140,7 @@ def decision_answer(scores: Mapping[str, float], option_count: int,
         conditions = ("met" if scores[f"met_{n}"] >= cut["met"] else
                       "not_met" if scores[f"not_met_{n}"] >= cut["not_met"] else "unclear")
         matches.append({"index": n, "fit": fit, "conditions": conditions})
-    return {"proposal_too_vague": False, "matches": matches}
+    return {"proposal_too_vague": False, "on_clinical_trial": on_trial, "matches": matches}
 
 
 def treatment_check_settings(config: Any = None) -> dict[str, Any]:
@@ -166,7 +175,8 @@ def identity(settings: Mapping[str, Any]) -> dict[str, Any]:
     adapter = settings.get("adapter")
     return {"model_name": name(settings["model_name"]), "revision": None if local else settings["revision"],
             "adapter": name(adapter) if adapter else None, "adapter_fingerprint": _adapter_fingerprint(settings),
-            "prompts_sha256": prompts_digest(), "set_size": settings["set_size"], "cutoffs": dict(settings["cutoffs"])}
+            "prompts_sha256": prompts_digest(), "set_size": settings["set_size"],
+            "cutoffs": dict(settings["cutoffs"])}
 
 
 def answer_states(
@@ -207,9 +217,10 @@ def check_proposed_treatments_with_decision_model(
     ``requests``: mappings with ``space`` (a guideline catalog record: ``name``, ``clinical_space_summary``,
     ``treatment_options``, ``source``), ``proposal`` and optional ``patient_summary``, as for
     :func:`~matchminer_ai.matching.treatment_check.check_proposed_treatments_with_llm`. Returns one result per request,
-    in order: ``verdict`` (one of ``VERDICTS``), ``headline``, ``proposal``, ``proposal_too_vague``, ``matches``
-    (each ``index``, ``option``, ``fit``, ``conditions`` and the P(yes) behind them; closest first),
-    ``p_too_vague`` and ``scores`` (every question's P(yes)); and the metadata."""
+    in order: ``verdict`` (one of ``VERDICTS``), ``headline``, ``proposal``, ``proposal_too_vague``,
+    ``on_clinical_trial``, ``matches`` (each ``index``, ``option``, ``fit``, ``conditions`` and the P(yes) behind
+    them; closest first), ``p_too_vague``, ``p_on_clinical_trial`` and ``scores`` (every question's P(yes)); and the
+    metadata. Every check asks the trial question and therefore requires an adapter trained on the revised labels."""
     settings = treatment_check_settings(config)
     calls, options = [], []
     for request in requests:
@@ -224,6 +235,7 @@ def check_proposed_treatments_with_decision_model(
         results.append({
             "verdict": verdict, "headline": HEADLINES[verdict], "proposal": str(request["proposal"]).strip(),
             "proposal_too_vague": answer["proposal_too_vague"], "p_too_vague": s["vague"],
+            "on_clinical_trial": answer["on_clinical_trial"], "p_on_clinical_trial": s["on_clinical_trial"],
             "matches": [{**m, "option": opts[m["index"] - 1], "p_same": s[f"same_{m['index']}"],
                          "p_partial": s[f"partial_{m['index']}"], "p_conditions_met": s[f"met_{m['index']}"],
                          "p_conditions_not_met": s[f"not_met_{m['index']}"]} for m in answer["matches"]],

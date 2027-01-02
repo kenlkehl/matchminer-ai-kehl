@@ -14,9 +14,10 @@ space). The browser session's "Checks with: MatchEval + adapter | LLM" choice pi
   the app's decision-model device. Nothing leaves the app. Each check is a job of the session in the guideline
   checks' job manager (one at a time).
 
-Either way the verdict is derived in code with the same rules (see the package modules), and neither job replaces
-the session's guideline workspace job. The answer goes back to the browser and is kept nowhere else; nothing
-patient-derived is logged.
+Either way the verdict is derived in code, and neither job replaces the session's guideline workspace job. Both
+engines ask the trial-administration question and its positive answer forces ``listed``. The decision-model version
+requires an adapter retrained on that target; the published 1226 adapter predates it. The answer goes back to the
+browser and is kept nowhere else; nothing patient-derived is logged.
 """
 from __future__ import annotations
 
