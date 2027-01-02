@@ -13,8 +13,9 @@ patient summary and the proposal, after a condensed form of the LLM check's rule
 - ``met_<n>``: for a matched option, does the summary show its own conditions hold (or does it state none)?
 - ``not_met_<n>``: for a matched option, does the summary show one of its conditions does not hold?
 
-Every use asks the trial question and assumes an adapter retrained on the revised question set; the published 1226
-adapter predates this target and is not compatible with this version.
+Every use asks the trial question. The default adapter revision ``313a513755b369ee6b6d62f2ddeee050b7a76613`` was
+trained on this revised question set. Older revisions ``31bbf56a8d6d943086741b00307a46b97b412d99`` and
+``ec86d0f623a7d7abad569634ec0d069d631bdb52`` predate the trial target and are not compatible with this version.
 
 The answers become the LLM check's answer shape (matches with ``fit`` and ``conditions``), and the verdict comes from
 the same code rules (:func:`~matchminer_ai.matching.treatment_check.treatment_verdict`). The state and question texts
@@ -48,7 +49,7 @@ FAMILIES = ("vague", "on_clinical_trial", "same", "partial", "met", "not_met")
 CUTOFFS = {family: 0.5 for family in FAMILIES}
 DEFAULTS = {"model_name": "ksg-dfci/MatchEval-1226", "revision": "6de6f5ece6c2ef387f1076a80066d23335fd46f0",
             "adapter": "ksg-dfci/MatchEval-TreatmentCheck-LoRA-1226",
-            "adapter_revision": "ec86d0f623a7d7abad569634ec0d069d631bdb52", "backend": "transformers", "device": "auto", "dtype": "auto",
+            "adapter_revision": "313a513755b369ee6b6d62f2ddeee050b7a76613", "backend": "transformers", "device": "auto", "dtype": "auto",
             "token_budget": 65536, "batch_size": 16, "set_size": None, "compile": False, "self_check": "error",
             "cutoffs": CUTOFFS}
 _LOCK = threading.Lock()  # one batch on the decision model at a time (jobs run in threads)

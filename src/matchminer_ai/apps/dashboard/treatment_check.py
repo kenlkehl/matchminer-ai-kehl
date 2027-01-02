@@ -15,9 +15,10 @@ space). The browser session's "Checks with: MatchEval + adapter | LLM" choice pi
   checks' job manager (one at a time).
 
 Either way the verdict is derived in code, and neither job replaces the session's guideline workspace job. Both
-engines ask the trial-administration question and its positive answer forces ``listed``. The decision-model version
-requires an adapter retrained on that target; the published 1226 adapter predates it. The answer goes back to the
-browser and is kept nowhere else; nothing patient-derived is logged.
+engines ask the trial-administration question and its positive answer forces ``listed``. The decision-model version's
+default adapter revision ``313a513755b369ee6b6d62f2ddeee050b7a76613`` includes that target; older revisions
+``31bbf56a8d6d943086741b00307a46b97b412d99`` and ``ec86d0f623a7d7abad569634ec0d069d631bdb52`` predate it and are
+incompatible. The answer goes back to the browser and is kept nowhere else; nothing patient-derived is logged.
 """
 from __future__ import annotations
 

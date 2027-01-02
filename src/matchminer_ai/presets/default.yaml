@@ -642,13 +642,13 @@ trial_tags_decision_model:
 # The guideline treatment check with the decision model (matching.treatment_check_decision; no LLM): is a proposed
 # treatment one of a guideline space's options? MatchEval-1226 with the treatment-check LoRA adapter
 # (training.treatment_check, published as ksg-dfci/MatchEval-TreatmentCheck-LoRA-1226), merged into a private copy so
-# match scoring is unchanged. Replace the adapter pins with the retrained adapter before using this revised question
-# set; adapter: null asks the questions zero-shot.
+# match scoring is unchanged. The pinned adapter revision includes the revised question set; adapter: null asks the
+# questions zero-shot.
 treatment_check_decision_model:
   model_name: "ksg-dfci/MatchEval-1226"
   revision: "6de6f5ece6c2ef387f1076a80066d23335fd46f0"
   adapter: "ksg-dfci/MatchEval-TreatmentCheck-LoRA-1226"
-  adapter_revision: "ec86d0f623a7d7abad569634ec0d069d631bdb52"
+  adapter_revision: "313a513755b369ee6b6d62f2ddeee050b7a76613"
   backend: transformers
   device: auto
   dtype: auto
@@ -657,10 +657,10 @@ treatment_check_decision_model:
   set_size: null
   compile: false
   self_check: error
-  # This question set requires an adapter retrained on the revised labels; the published 1226 adapter predates the
-  # clinical-trial target. P(yes) at or above each cutoff reads as yes: too vague; explicitly given on a clinical
-  # trial; the same as option n; with none the same, a partial match of option n; a matched option's conditions shown
-  # to hold (or none stated); shown not to hold (else unclear).
+  # The pinned adapter was trained on this complete question set, including the clinical-trial target. P(yes) at or
+  # above each cutoff reads as yes: too vague; explicitly given on a clinical trial; the same as option n; with none
+  # the same, a partial match of option n; a matched option's conditions shown to hold (or none stated); shown not to
+  # hold (else unclear).
   cutoffs:
     vague: 0.5
     on_clinical_trial: 0.5

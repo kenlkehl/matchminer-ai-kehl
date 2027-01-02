@@ -88,10 +88,12 @@ and the model (`local`, `remote`), like the other LLM checks. The dashboard send
 ## With the decision model
 
 [The decision-model check](treatment-check-decision-model.md) asks MatchEval the global `vague` and
-`on_clinical_trial` questions plus the per-option questions, and derives the verdict with no LLM. This version requires
-an adapter retrained on the revised labels: the published 1226 adapter predates the binary trial target and is not
-compatible with this question set. Training preparation rejects labels without `on_clinical_trial`; evaluation reports
-the new target's metrics alongside the per-option and verdict metrics.
+`on_clinical_trial` questions plus the per-option questions, and derives the verdict with no LLM. The default pinned
+adapter revision `313a513755b369ee6b6d62f2ddeee050b7a76613` was trained on the revised labels and complete question
+set. Older revisions `31bbf56a8d6d943086741b00307a46b97b412d99` and
+`ec86d0f623a7d7abad569634ec0d069d631bdb52` predate the binary trial target and are not compatible with this question
+set. Training preparation rejects labels without `on_clinical_trial`; evaluation reports the new target's metrics
+alongside the per-option and verdict metrics.
 
 ## Evaluation
 
@@ -99,7 +101,9 @@ The prompt was developed on a pilot of real NCCN, PDQ and DFCI Pathways spaces w
 proposals, chosen to probe regimen acronyms, brand names, class and umbrella options, added or missing drugs, dose
 differences, option conditions, off-pathway regimens, vague proposals and an instruction inside the proposal, with
 Nemotron 3.5 Super and Claude Haiku 5.5. It has not been evaluated against clinicians' judgments. Those results apply
-to the earlier prompt, not to this trial/systemic revision; the revision still needs fresh synthetic labels and
-evaluation before its metrics can be stated.
+to the earlier prompt, not to this trial/systemic revision. The revision has since been used to label the synthetic
+PDQ training set; the resulting decision-adapter metrics are reported in the
+[decision-model guide](treatment-check-decision-model.md#published-adapter). They are not clinician judgments or an
+evaluation of the LLM itself.
 
 ::: matchminer_ai.matching.treatment_check.check_proposed_treatment_with_llm
